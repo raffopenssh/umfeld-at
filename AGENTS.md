@@ -84,6 +84,8 @@ Tiers (`docs/api-tiers.md`)
    obs 32 MB), 2 POST/s per token, `neWriteBudgetGate` (4 GiB/day per token, 429), string
    fields ≤ 64 chars; NE routes log via `apiMiddleware` (`peer=contrib:<name>`). `/{kg}/obs`
    additionally needs `isNEWriter`.
+2a. The feedback list is public: writes with object identifiers / register words are refused (400 "resubmit"),
+   the public GET skips stored rows that hit (`api_feedback_ban.go`, `TestFeedbackWordBan`).
 3. No handler reads parcel data; the retired cadastre paths are plain 404. `osm/geometry` takes
    `bbox=` (and `kg=` on the private tier); there is no `parcel=`, water is `cat=water,water_area`
    — clip client-side with bevdirect if parcel lines are wanted.

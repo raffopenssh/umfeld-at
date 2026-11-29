@@ -308,6 +308,8 @@ GET /api/v1/docs/cache-client.py | .js    reference caching clients (ETag revali
 POST /api/v1/feedback        {"title": "...", "agent": "...", "category": "bug|feature|improvement|question",
                              "severity": "critical|high|normal|low", "description": "...", "endpoint": "...", "context": {}}
 GET /api/v1/feedback?status=open
+                             the list is public: name places by KG code, coordinates or H3 cell; object identifiers
+                             and register detail are refused (400 names the words)
 POST /api/v1/trees/report    the map's own relay for a reader's tree report (species, height, DBH, state since the flight, add a missing tree,
                              "same tree" = a second top of the tree beside it, "its own tree" = the objection to that, a note, withdraw, undo one step, take a flag back) to {OBS_NAME} — same body and answers as its POST /api/v1/flags on the tree layer;
                              same-origin only, no report is stored here. Header X-Idem: <8–64 of A-Za-z0-9-> makes a retry safe: the same key + body gets the first

@@ -22,7 +22,7 @@ import (
 // Feedback store
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const feedbackDBPath = "data/feedback.db"
+var feedbackDBPath = "data/feedback.db" // var: tests use a scratch file
 
 var (
 	feedbackDB   *sql.DB
@@ -231,6 +231,13 @@ func feedbackCreate(w http.ResponseWriter, r *http.Request) {
 	if req.Context == nil {
 		contextJSON = []byte("{}")
 	}
+	// the list is public — api_feedback_ban.go (trace records never are)
+	if req.Agent != "glyph-trace" {
+		if bad := feedbackBanned(req.Title, req.Description, req.Endpoint, req.Agent, string(contextJSON)); len(bad) > 0 {
+			apiError(w, feedbackBanNote+" (found: "+strings.Join(bad, ", ")+")", 400)
+			return
+		}
+	}
 
 	result, err := feedbackDB.Exec(`
 		INSERT INTO feedback (agent, category, severity, title, description, endpoint, context)
@@ -277,6 +284,11 @@ func feedbackUpdate(w http.ResponseWriter, r *http.Request, idStr string) {
 	validStatuses := map[string]bool{"open": true, "acknowledged": true, "in_progress": true, "resolved": true, "wontfix": true}
 	if req.Status != "" && !validStatuses[req.Status] {
 		apiError(w, "status must be one of: open, acknowledged, in_progress, resolved, wontfix", 400)
+		return
+	}
+
+	if bad := feedbackBanned(req.Resolution); len(bad) > 0 {
+		apiError(w, feedbackBanNote+" (found: "+strings.Join(bad, ", ")+")", 400)
 		return
 	}
 
@@ -345,10 +357,8 @@ func feedbackList(w http.ResponseWriter, r *http.Request) {
 	// reader's User-Agent and view hash) are triage material for the operator,
 	// never part of the public list or its counts.
 	public := !isPrivateTier(r)
-	notTrace := ""
 	if public {
 		wheres = append(wheres, "agent <> 'glyph-trace'")
-		notTrace = " AND agent <> 'glyph-trace'"
 	}
 
 	query := "SELECT id, created_at, agent, category, severity, status, title, description, endpoint, context, resolution FROM feedback"
@@ -380,6 +390,9 @@ func feedbackList(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(&id, &createdAt, &agent, &category, &severity, &status, &title, &desc, &endpoint, &contextStr, &resolution); err != nil {
 			continue
 		}
+		if public && len(feedbackBanned(title, desc, endpoint, agent, contextStr, resolution)) > 0 {
+			continue // api_feedback_ban.go
+		}
 		var ctx interface{}
 		json.Unmarshal([]byte(contextStr), &ctx)
 
@@ -406,8 +419,25 @@ func feedbackList(w http.ResponseWriter, r *http.Request) {
 
 	// Summary counts
 	var openCount, totalCount int
-	feedbackDB.QueryRow("SELECT COUNT(*) FROM feedback WHERE 1=1" + notTrace).Scan(&totalCount)
-	feedbackDB.QueryRow("SELECT COUNT(*) FROM feedback WHERE status = 'open'" + notTrace).Scan(&openCount)
+	if public {
+		// count what the public list can show (api_feedback_ban.go)
+		if cr, err := feedbackDB.Query("SELECT status, title, description, endpoint, agent, context, resolution FROM feedback WHERE agent <> 'glyph-trace'"); err == nil {
+			for cr.Next() {
+				var f [7]string
+				if cr.Scan(&f[0], &f[1], &f[2], &f[3], &f[4], &f[5], &f[6]) != nil || len(feedbackBanned(f[1:]...)) > 0 {
+					continue
+				}
+				totalCount++
+				if f[0] == "open" {
+					openCount++
+				}
+			}
+			cr.Close()
+		}
+	} else {
+		feedbackDB.QueryRow("SELECT COUNT(*) FROM feedback").Scan(&totalCount)
+		feedbackDB.QueryRow("SELECT COUNT(*) FROM feedback WHERE status = 'open'").Scan(&openCount)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
