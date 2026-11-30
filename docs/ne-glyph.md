@@ -920,6 +920,25 @@ pinned (locate stage 2), the crowns are in height colours and the view is ≥ `S
 | **Weak signal** | no request: everything reads the apex tiles in memory. Walking, the apex tile 120 m ahead is fetched early (`sgAhead`, not while the peer's group is shut). Tile under the reader never arrived + network shut → the label says `no signal · the trees here are not loaded yet` instead of showing nothing | `sgAhead`, `sgShow` |
 | **Link** | `;sight` is written while the finder runs. Read on a phone: the locate button pulses (`.ask`), one hint, and **one tap** goes the whole way (`sg.auto` → `lcPin` on the first fix; the iOS compass permission is asked inside that tap). Never without the tap (Datenschutz 2.6). A failed start keeps the wish for the retry; switching the finder off drops it. Desktop (no coarse pointer): nothing asked, one hint, the token stays in the address to pass on | `sgLink`, `sgLinked`, `applyHash` |
 
+### The guide and the tallest in range (`sg.G`, 2026-11-30)
+
+The finder answers "which ring is this tree"; the guide answers the reverse, "where is that ring". No new chrome:
+the same line, the same dial, the same clock words.
+
+| What | How | Where |
+|---|---|---|
+| **Choose** | a tap on any ring **but** the one in sight (or the one already guided to — those open their card as ever) while the finder runs. Ends by `×` at the line's end, by `lcOff`, or by itself once the reader arrived and walked on 20 m | `sgTapTree` (map click, before `apTap`), `sgGuideTo`, `sgStop` |
+| **Line** | what guides leads, bold: `◔ 110 m away · 2 o'clock · beech 30 m tall ×` (12 = `110 m ahead`; no heading: `110 m SE`, the map is north-up; arrived: `here · …`). The identity trails and is what the ellipsis takes at 360 px. A tap on the line = the tree's card; ≥ 100 m in 5 m steps | `sgShow` (branch `g`), `sgWay`, `sgD` |
+| **Map** | the ring gets a second hairline (`.sgr.go`), a dotted way (`.sgw`, accent dots in a page-colour rim) runs dot → ring: one HTML element in `.glyph-lc`, one transform per frame, width written only when the length changes. The guide also runs zoomed out and with the dot off screen (`sgWantG`) | `sgSync` |
+| **Self-contained** | `G` holds its own place / height / name — the apex tile may be culled on the way; `sgFind` re-resolves the apex (≤ 2 m) for the card and for a guide read from a link | `sgFind` |
+| **Tallest near** | nothing in sight for 1.5 s → the line offers `● tallest near · 30 m tall · 130 m SE ›`, a tap guides there. The **trees icon of the height scale** (accent while the finder runs) does it on demand: tallest within `SG_FAR` 250 m, again = 2nd, 3rd (≥ 20 m apart: no twin, no clump-mate), then off. The scale's height window / the filter apply; a tree arrived at is not offered again. The apex tiles the range reaches into are asked for (≤ 4, every 5 s) | `sgNear`, `sgTallGo`, `sgFar`, `sgAround`, `sgTallest` |
+| **Link** | `;to=lon,lat` after `;sight` (only then). Read: the guide waits for the reader's pin like the rest of the finder | `sgLinkTo`, `applyHash` |
+
+Not in the find box (considered, 2026-11-30): the find box answers names typed; "tallest near" has no name to type
+and depends on a pinned position — a row there would be a mode in a list of places.
+Hooks: `neGlyph.guide(lon,lat)` · `guide('tallest')` · `guide(null)`; `sight().guide` `{lon,lat,h,src,at,arrived,d,line}`,
+`sight().near`; soak step *guide*; `TestGlyphSight` (`sgGuide`, `sgWay`, `sgTallest`).
+
 ### The finder's stage (`sgStage` / `sgUnstage`, 2026-11-30)
 
 Pinning sets three more things, none asked, all put back by `lcOff` (only what the finder itself changed, `lc.tr`):

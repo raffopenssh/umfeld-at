@@ -76,6 +76,17 @@ assert.strictEqual(sgClock(0,0),12);assert.strictEqual(sgClock(14,0),12);assert.
 assert.strictEqual(sgClock(17,12),12);assert.strictEqual(sgClock(20,12),1);assert.strictEqual(sgClock(12,1),1);assert.strictEqual(sgClock(-3,1),12);
 o=pick([T('r',5,10,12)],{h:0,tol:0,acc:3,cur:null});assert.ok(Math.abs(o.t.brg-26.57)<.1,'brg '+o.t.brg);assert.strictEqual(sgClock(o.t.brg,0),1);
 o=pick([T('l',-5,-10,12)],{h:180,tol:0,acc:3,cur:null});assert.strictEqual(sgClock(o.t.brg,0),1);
+/* the guide: distance and bearing to one chosen tree, relative to the heading; arrival grows with a vague fix and is sticky (1.6 ×) */
+var g=sgGuide(30,30,{h:0,acc:5});assert.ok(Math.abs(g.d-42.43)<.01);assert.ok(Math.abs(g.b-45)<.01);assert.ok(Math.abs(g.brg-45)<.01);assert.strictEqual(g.at,false);
+g=sgGuide(-10,0,{h:350,acc:5});assert.ok(Math.abs(g.brg+80)<.01,'brg '+g.brg);assert.strictEqual(sgWay(g,sgClock(g.brg,0)),'9\u202fo\u2019clock');
+g=sgGuide(0,50,{h:5,acc:5});assert.strictEqual(sgWay(g,sgClock(g.brg,0)),'ahead');
+g=sgGuide(0,-50,{h:null,acc:5});assert.strictEqual(g.brg,null);assert.strictEqual(sgWay(g,0),'S');assert.strictEqual(sgCompass(315),'NW');assert.strictEqual(sgCompass(359),'N');
+assert.strictEqual(sgGuide(0,2.9,{h:0,acc:3}).at,true);assert.strictEqual(sgGuide(0,4,{h:0,acc:3}).at,false);assert.strictEqual(sgGuide(0,4,{h:0,acc:10}).at,true);assert.strictEqual(sgGuide(0,4.5,{h:0,acc:3,was:true}).at,true);assert.strictEqual(sgGuide(0,9,{h:0,acc:30,was:true}).at,false);
+assert.strictEqual(sgWay(sgGuide(0,1,{h:0,acc:3}),0),'here');
+/* the tallest in range: by height, twins and clump-mates dropped, the visited skipped, never beyond SG_FAR */
+var TT=[T('a',10,10,30),T('a2',10.2,10,30),T('b',14,12,29),T('c',-100,50,28),T('d',0,200,27),T('far',0,260,45)];
+var L=sgTallest(TT,3,20);assert.deepStrictEqual(L.map(function(c){return c.id}),['a','c','d']);
+L=sgTallest(TT,1,20,{a:1,a2:1});assert.strictEqual(L[0].id,'b');assert.strictEqual(sgTallest([T('far',0,260,45)],3,20).length,0);
 /* beyond 30 m never */
 assert.strictEqual(pick([T('x',0,35,30)],{h:0,tol:0,acc:5,cur:null}).t,null);
 `

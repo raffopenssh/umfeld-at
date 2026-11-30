@@ -170,6 +170,11 @@ export async function run(o) {
             await sleep(700); const sg = G.sight(), row = document.querySelector('.glyph-tip .tsh.sg'), chip = document.querySelector('.glyph-sg.on'), ring = lg.querySelector('.sgr.on');
             want(P + 'tree in sight: heights on, ;sight in the link, label and ring agree', sg.want === true && /;trees=h/.test(location.hash) && /;sight(;|$)/.test(location.hash) && (sg.tree ? !!ring && /\d\s?m tall/.test(sg.text) && !!(row || chip) && !lg.closest('svg') : !ring && !row && !chip), { sg, hash: location.hash });
           }
+          { /* the guide (sgGuideTo): the tallest tree in range becomes the target — double ring, dotted way, the line leads with the distance, ;to= in the link; off puts all of it back */
+            const g = G.guide('tallest'); await sleep(500); const sg = G.sight();
+            if (g) { want(P + 'guide: tallest in range, line + ring + way + ;to= in the link', !!sg.guide && sg.guide.src === 'tall' && sg.guide.h > 0 && (sg.guide.at ? /^here/.test(sg.text) : /^\d+\s?m /.test(sg.text) && sg.guide.line) && /tall/.test(sg.text) && !!lg.querySelector('.sgr.go.on') && /;sight;to=-?[\d.]+,-?[\d.]+/.test(location.hash), { sg, hash: location.hash });
+              G.guide(null); await sleep(300); want(P + 'guide off: no ring, no way, no ;to=', !G.sight().guide && !lg.querySelector('.sgr.go') && !lg.querySelector('.sgw.on') && !/;to=/.test(location.hash), { sg: G.sight(), hash: location.hash }); }
+          }
           { /* the finder's stage (sgStage): photo at 0.9 over a coarse sheet asked first, the finder's look, the card folded — and none of it in the link (;sight implies it) */
             const st = G.state(), og = [...document.querySelectorAll('svg.glyph .hi .ov-ortho g[data-z]')].map(g => +g.dataset.z), tipc = document.querySelector('.glyph-tip').classList;
             want(P + 'finder stage: photo 0.9, coarse sheet beneath, folded card, short link', st.ortho === true && st.orthoOp === 0.9 && document.querySelector('svg.glyph').classList.contains('sgf') && og.length >= 2 && og[0] < og[og.length - 1] && og.every((z, i) => !i || z > og[i - 1]) && (!tipc.contains('on') || tipc.contains('min') || !!document.querySelector('.glyph-tip .tr')) && !/;ortho|;screen|;min/.test(location.hash), { ortho: st.ortho, op: st.orthoOp, og, tip: tipc.value, hash: location.hash });

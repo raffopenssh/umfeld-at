@@ -511,6 +511,9 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           the phone points at is ringed and named ("beech 19.8 m tall · 8 m away · 1 o'clock":
                           species where known, the tree's height, the distance to it). Nothing is
                           asked without that tap; on a desktop the link just shows the place and the trees.
+      ;to=lon,lat         with ;sight: the tree the finder guides to (a tap on a ring chooses it; the trees icon of
+                          the height scale chooses the tallest within 250 m). A dotted way on the map and the line
+                          "110 m away · 2 o'clock · beech 30 m tall" lead there; × ends it.
       ;trees=h            the same trees coloured by HEIGHT, to read stand structure: a ramp over 3–45 m (bright =
                           tall on a dark page, dark = tall on a light one), the ground stepped back. Far out a
                           hexagon takes the colour of its top height (9 of 10 tree tops stand below); once a hexagon
