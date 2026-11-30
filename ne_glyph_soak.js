@@ -20,6 +20,7 @@
      diff('a') / diff('a', specs)                 re-fetch and compare with the stored ones: status, meta keys, bytes, changed pixels
      stress(kg?, o?)                              long-session path: lod-1 walk past the tile budget (lowered to 24 cost units via neGlyph.keep for the walk), eviction, under-lod hiding,
                                                   decode queue, left=0, no JS error. run() includes it unless {stress:false}.
+     jump(kg?, o?)                                zoom-out jumps from deep in with fades running: the page must keep its animation frames (svg.jmp). run() includes it unless {jump:false}.
      offline(hash?, o?)                           fail-soft: injects faults via neGlyph.fault ('offline' = every fetch rejects, '5xx' = every
                                                   fetch answers 503, 'peer' = only cross-origin peers 503), interacts (pin, view, pan, trees,
                                                   subsidy), and checks: no uncaught error, no busy button left, the card shows the muted
@@ -51,7 +52,7 @@ export async function run(o) {
     if (extra) await sleep(extra);
     lat('settle', performance.now() - t); return G.state();
   };
-  const go = async (h) => { const t = performance.now(); await G.go(h); const t1 = performance.now(); const s = await settle(); lat('go', performance.now() - t); R.states.push([h, Math.round(t1 - t), Math.round(performance.now() - t1)]); return s; };
+  const go = async (h) => { const t = performance.now(); await G.go(h); const alive = await framesGuard(want, h); const t1 = performance.now(); let s = await settle(); if (!alive) s = await settle(); lat('go', performance.now() - t); R.states.push([h, Math.round(t1 - t), Math.round(performance.now() - t1)]); return s; };
 
   /* ── 1. server side: overview JSON, KG index, DOM dots ─────────────────────────── */
   const gj = await fetchJ('/api/v1/ne/glyph', 'glyph');
@@ -268,6 +269,7 @@ export async function run(o) {
       /* budget stress: a walk at lod 1 across > HI_KEEP tiles of three views — eviction must hold the budget, left must come back to 0,
          nothing may paint under the lod in use, no JS error (this is the "phone freezes after a while" path, docs/ne-glyph.md §paint budget) */
       section(P + 'interact'); if (o.stress !== false) { const r = await stress(kg, { settle: SET, _want: want, P }); if (typeof r === 'string') R.lines.push(r); section(P + 'stress'); }
+      if (o.jump !== false) { const r = await jump(kg, { settle: SET, _want: want, P }); if (typeof r === 'string') R.lines.push(r); section(P + 'jump'); }
     }
   }
   if (o.offline !== false) { const r = await offline(null, { settle: SET, _want: want, _warn: R.warn }); if (typeof r === 'string') R.lines.push(r); section('offline'); }
@@ -428,6 +430,39 @@ export async function stress(kg, o) {
 /* ── matrix(kg, o): every profile × overlay combination by share link, each through layersOf — the view-model contract
    (docs/ne-glyph.md §view model). lods: [1] default (z=400); 2 (z=20) and 0 (z=200) add the change/subsidy combos only (trees need
    the near tiles, relief fades past 300×). One line per failing combo; `verbose` lists each combo as it passes. ── */
+/* jump: a zoom-OUT in one step (a link, back, the find box) from deep in, with fades running — the page must keep its animation frames.
+   Chromium composites a fading SVG group as a layer rastered at the scale of the moment; carried across a 16×–167× jump out, the compositor
+   draws millions of missing-tile quads and the page gets no frame for minutes (setVB → vbJump switches transitions and animations off for
+   the frame of the jump, svg.jmp). Each case: go deep, start fades, jump without settling, count frames. ~8 s. run() includes it ({jump:false} skips). */
+export async function jump(kg, o) {
+  o = o || {}; kg = kg || '63330'; const G = window.neGlyph; if (!G) return 'FAIL no window.neGlyph — run on the landing page /';
+  const t0 = Date.now(), R = { ok: 0, fail: 0, lines: [] }, SET = o.settle || 20000, P = (o.P || '') + 'jump ';
+  const want = o._want || ((k, cond, d) => { if (cond) { R.ok++; if (o.verbose) R.lines.push('ok ' + k); } else { R.fail++; R.lines.push('FAIL ' + k + (d != null ? ': ' + str(d) : '')); } return !!cond; });
+  const h0 = location.hash, svg = document.querySelector('svg.glyph'), seen = [];
+  const cases = [
+    ['street level with tree heights → the KG card', ['#kg=' + kg + ';full;trees=h;z=4000'], '#kg=' + kg + ';open'],
+    ['z 400 with overlays still fading in → the KG card', ['#kg=' + kg + ';full;z=400', '!#kg=' + kg + ';v=obs;change;full;subsidy;z=400'], '#kg=' + kg + ';open'],
+    ['street level, observed + change → Austria', ['#kg=' + kg + ';v=obs;change;full;z=4000'], '#z=1' /* a bare # is no view at all: the page stays where it is */],
+    ['z 400 → the KG card (settled)', ['#kg=' + kg + ';full;z=400'], '#kg=' + kg + ';open'],
+    ['z 300 with the view still fading → street level (zoom-in)', ['#kg=' + kg + ';v=obs;full;trees;z=300', '!#kg=' + kg + ';full;trees;subsidy;z=300'], '#kg=' + kg + ';full;trees=h;z=4000'],
+    ['Austria → street level (zoom-in)', ['#z=1'], '#kg=' + kg + ';full;v=obs;z=4000'],
+  ];
+  for (const [name, pre, to] of cases) {
+    for (const h of pre) { if (h[0] === '!') await G.go(h.slice(1)); /* not settled: its fades are what the jump must not carry */ else { await G.go(h); await G.settled(SET); } }
+    /* the invariant itself, not only its symptom: the write that changes the scale sets .jmp, and with it set nothing inside the map is mid-fade */
+    const z0 = G.state().z, inv = { jmp: false, run: [] }, mo = new MutationObserver(() => { if (inv.jmp || !svg.classList.contains('jmp')) return; inv.jmp = true; inv.run = document.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.target && svg.contains(a.effect.target)).map(a => (a.transitionProperty || a.animationName || '?') + ' ' + (a.effect.target.getAttribute('class') || a.effect.target.tagName)); });
+    mo.observe(svg, { attributes: true, attributeFilter: ['class'] }); await G.go(to); await sleep(0); mo.disconnect();
+    want(P + name + ': the scale change switched the fades off (.jmp set, no animation running in the map)', inv.jmp && !inv.run.length, inv);
+    const n = await framesIn(1500); seen.push(n);
+    if (!want(P + name + ': frames keep coming', n >= 5, { frames_in_1500ms: n, z_from: z0, z_to: G.state().z })) { const w = await framesBack(240000); R.lines.push('  frames ' + (w < 0 ? 'still gone after 240 s' : 'back after ' + w + ' ms')); }
+    await G.settled(SET); await sleep(100);
+    want(P + name + ': the jump class is gone once it has landed', !svg.classList.contains('jmp'), svg.getAttribute('class'));
+  }
+  await G.go(h0 || '#'); await G.settled(SET);
+  if (o._want) return null;
+  return `jump ${kg} ${R.fail ? 'FAIL' : 'PASS'} ${R.ok + R.fail} checks, ${R.fail} failed · ${((Date.now() - t0) / 1000).toFixed(1)}s · frames in 1.5 s after each jump: ${seen.join(' ')}` + (R.lines.length ? '\n' + R.lines.join('\n') : '');
+}
+
 export async function matrix(kg, o) {
   o = o || {}; kg = kg || '63330'; const G = window.neGlyph; if (!G) return 'FAIL no window.neGlyph — run on the landing page /';
   const t0 = Date.now(), R = { ok: 0, fail: 0, lines: [], warn: [] }, SET = o.settle || 20000, P = (o.P || '') + 'matrix ';
@@ -667,4 +702,11 @@ function parseMeta(h) { const m = {}; h.split(';').forEach(kv => { const p = kv.
 function pickState(s) { return { view: s.view, change: s.change, full: s.full, trees: s.trees, relief: s.relief, ortho: s.ortho, orthoOp: s.orthoOp, roads: s.roads, roadsOp: s.roadsOp, subsidy: s.subsidy, z: Math.round(s.z), pin: s.pin }; }
 function str(x) { try { return typeof x === 'string' ? x : JSON.stringify(x); } catch (e) { return String(x); } }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+/* frames: how many animation frames the page gets in ms. None = the compositor is not drawing (docs/ne-glyph.md §Soak "No frames"):
+   image decodes and the tile queue stand still behind it, so every tile check that follows would fail for the wrong reason. */
+function framesIn(ms) { return new Promise(r => { let n = 0, on = true; const f = () => { n++; if (on) requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => { on = false; r(n); }, ms); }); }
+function frameAlive(ms) { return new Promise(r => { let ok = false; requestAnimationFrame(() => { ok = true; r(true); }); setTimeout(() => ok || r(false), ms); }); }
+async function framesBack(max) { const t = performance.now(); while (performance.now() - t < max) { if (await framesIn(500) >= 2) return Math.round(performance.now() - t); } return -1; }
+/* one line instead of twenty: no frame within 2.5 s of a step → FAIL 'frames …' naming the state, then wait (≤ 4 min) until they are back so the checks after it test tiles again */
+async function framesGuard(want, at) { if (await frameAlive(2500)) return true; const w = await framesBack(240000); want('frames · the page got no animation frame at ' + at, false, (w < 0 ? 'none for 240 s' : 'back after ' + w + ' ms') + ' — a compositor stall, not a tile bug: node scripts/glyph_soak_probe.js names it'); return false; }
 function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

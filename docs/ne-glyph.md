@@ -873,8 +873,58 @@ import('/api/v1/ne/glyph/soak.js?'+Date.now()).then(m=>m.run({spots:2, seed:7}))
 
 Options: `rounds` (1), `spots` KGs per round (2), `kgs:[…]` explicit codes, `seed`, `verbose`
 (list every ok), `settle` ms (20000), `trees|relief|subsidy|ortho:false` to skip an overlay, `offline:false`
-to skip the fail-soft step (~30 s per round, three fault modes). Full result
+to skip the fail-soft step (~30 s per round, three fault modes). `jump:false` skips the zoom-out jump step (§No frames), `matrix|stress|locate|filter|pack:false` the sections of those names. Full result
 object in `window.neGlyphSoak.last`. ~30 s per KG warm, ~60 s cold (lod-2 tiles render in 3–12 s).
+
+### No frames — when a soak fails by the dozen (`scripts/glyph_soak_probe.js`)
+
+**Read this first when a soak prints a block of `not stuck` / `decode drained` / `tiles complete` FAILs in
+one section.** Twenty tile failures in a row are almost never twenty tile bugs: the page stopped getting
+animation frames, and image decodes and the tile queue stand still behind them (timers keep running, so the
+soak walks on). The soak now says so itself — `go()` checks for a frame after every step and prints **one**
+line `FAIL frames · the page got no animation frame at <hash>: back after N ms`, waits until frames are back,
+and settles again. The order that works, each step seconds, never a second full soak:
+
+1. **Probe** — `node scripts/glyph_soak_probe.js` runs the same soak in a fresh headless Chromium on an
+   emulated phone (390×780 @2, touch) with a frame meter, and stops at the first 3 s without a frame with the
+   hash, the page state, the `dbg` tail, the running animations and the busiest threads (`top -H`; thread
+   `Compositor` at 100 % = the compositor is drawing, not the page scripting). Exit 0 ok · 2 stall · 1 FAIL.
+2. **Shrink** — pass run() options as JSON to cut the walk (`'{"kgs":["40137","44117"],"matrix":false,"pack":false,"offline":false}'`;
+   a section that can be switched off without losing the stall is not part of it), then replace the soak by a
+   scenario of two or three `go()`s: `-e "await go('#kg=40137;full;z=4000'); await G.go('#kg=40137;open'); return 1"`
+   or `-f file.js` (body of an async function; `G` = `neGlyph`, `m` = the soak module, `sl(ms)`, `go(hash)` =
+   go + settled). `G.go` without `go` = a step that is **not** settled — fades still running are often the point.
+3. **Bisect with the page's own switches** — `KX=tr` (no transitions in the map), `KX=an`, `KX=wc`, `KX=ap`,
+   `KX=flt`… (`ne_glyph_kx.js`, §Field diagnostics) put `?kx=` on the URL: the switch that cures the stall names
+   the moving part, no code touched. `PARAMS=trace` / `PARAMS=dbg` add any other page flag; `FLAGS="--disable-gpu"`
+   swaps the raster path (a stall that goes with it is the harness's, one that stays is the page's);
+   `DESKTOP=1`, `VIEW=384x721@2.8`, `CPU=4` vary the device.
+4. **Trace** — `TRACE=/tmp/t.json` records cc/viz from the scenario's start (keep the scenario short; tracing
+   shortens a stall), `node scripts/glyph_soak_probe.js --trace /tmp/t.json` reads it: slices > 0.2 s, the slices
+   **still open** at the end (the stall itself), and the layers with the largest on-screen extent. A layer of
+   millions of px, or one whose tilings sit far from its ideal scale, is the culprit.
+5. **Guard** — the scenario that stalled becomes a case of `m.jump` (or a new soak step) before the fix goes in.
+
+Probe env in one line: `URL VIEW DESKTOP FLAGS KX PARAMS STALL ONSTALL=exit|wait TRACE MAXS CPU CHROME PORT QUIET`.
+Timeline output = one digit per second (9 = ≥ 54 fps, 0 = none) + the hash, so a half-dead page shows too.
+
+**The stall of 2026-11-30 (scale jump with a fade running) — a page bug, fixed.** Full soak on a phone
+viewport from a sight link at z 4000: 23 FAILs in `kg44117 states`, no frame for ~2.5 min from `#kg=44117;open`.
+Chromium composites an SVG group with a running opacity transition as a layer in **user units**, rastered at the
+scale of the moment — the hex sheet `.hx` (6632×3398 units) at ×210 = 1.39 M × 0.71 M px, compositing reason
+*active accelerated opacity transition*. Leaving full resolution starts exactly those fades (`.hx` .5 s, `.hi`
+.4 s) and `setVB` then writes the far viewBox in one step; the tiling of the deep scale has to cover 16–167× the
+length and the compositor thread spins in `ProxyImpl::ScheduledActionDraw → MainFrame.Draw` for minutes. Proof:
+the trace (open Draw slice, the two layers), `Compositor` at 100 % in `top -H`, gone with `KX=tr`. Fix: `setVB`
+calls `vbJump()` when one write changes the viewBox width by more than 1.5× **in either direction** — class `jmp` on the svg switches every
+transition and animation in the map off for the two frames that commit the jump (`svg.glyph.jmp *`). A pinch or
+wheel step stays under 1.5× and keeps its fades. Same family as the WebView freeze (§Field diagnostics,
+`NOLIVE`): a composited layer of the magnified SVG. **Rule: nothing inside `svg.glyph` may be mid-fade, or hold
+`will-change`, across a viewBox write that changes the scale a lot** — a new transition on a map group is covered
+by `jmp`, a new way of writing the viewBox must go through `setVB`. Guard: `m.jump(kg)` (six jumps, two of them zoom-in; each also checks the rule itself — `jmp` set at the write, nothing in the map mid-fade — four jumps out: street
+level → KG card, z 400 with overlays still fading in → KG card, street level → Austria, settled z 400 → card;
+≥ 5 frames in the 1.5 s after each, `jmp` gone after landing; ~20 s; in `run`, `{jump:false}` skips).
+The first cut covered zooming out only; the final soak then stalled once on the way IN (z 300 with overlays fading → the sight link at z 4000, the end of the offline step; same compositor signature, reproduced 1 in 2 with the probe scenario *locate fed → `m.offline()`*, 0 in 6 after) — hence both directions. A `#` alone is no view: test jumps to Austria with `#z=1`.
 
 **Faster runs.** The server's tile rendering is the wall clock, not the checks: drive one page per
 KG in the same browser (`run({kgs:[kg], spots:1, seed})` in each) — two WebKit pages finish in
@@ -898,6 +948,8 @@ All from one `const m = await import('/api/v1/ne/glyph/soak.js?'+Date.now())` on
 | `m.snap(name[, specs])` | `await m.snap('before')` | stores the tiles on screen (cached, in view, of the current LOD, every view) — or the given specs — in the Cache API under `name`; survives reload **and** server restart; one line per tile `key status WxH sha n=`. |
 | `m.diff(name[, specs])` | `await m.diff('before')` | re-fetches and compares each with the stored one: status, every meta key (`n 3309→3308 · lu …`), bytes, and **changed pixels** (`px 493992/1126624 (43.85%) bbox x0,y0,x1,y1`) → `same` or `CHANGED …` per tile. |
 | `m.stress(kg?)` | `await m.stress('63330')` | long-session path: lod-1 spiral walk (views alternate) past the tile budget (lowered to 24 cost units for the walk, `{keep:n}` / `{steps:n}` override) → budget held (`mem.load`), `left=0`, under-LOD hidden, decode drained, eviction ran, no JS error; one line `keep/peak/evicted/shownMax/maxLeft`. ~20 s. |
+| `m.jump(kg?)` | `await m.jump('40137')` | scale jumps (out and in) with fades running: the page keeps its animation frames (§No frames); one line with the frames counted after each jump. ~20 s. |
+| soak probe | `node scripts/glyph_soak_probe.js [json \| -e code \| -f file \| --trace file]` | the soak or a scenario in a fresh emulated phone with a frame meter; stops at a stall with hash, state, threads; `KX=` bisects, `TRACE=` records (§No frames). |
 | `m.offline(hash?)` | `await m.offline('#kg=63330;full;v=obs;trees;z=300')` | fail-soft under faults (§offline): for `offline`, `5xx`, `peer` — inject, then pin / view / trees / subsidy / relief / pan, settle → **no uncaught error, no `.busy` button, `left=0`, no tile `ok=false`, offline noted, card `.rw.off`, faults reached tiles/peer**; lift → pan + re-ask subsidies + pin → tiles complete, apex back, no offline row, a real card, no busy, no errors. ~30 s. Checks that no fetch happened under a mode (all cached) become `warn:`. |
 | `neGlyph.log()` | `JSON.stringify(window.neGlyph.log())` | `{errors:[{t,m,at}], fetch:{tile:{200:n,204:n,404:n,abort:n,err:n}, relief:{…}, peer:{…}, api:{…}}, dbg:[…]}` — the page's own counters since load / `logReset()`; `dbg` is the 40-line gesture/nav trace (`?dbg` only puts it on screen). |
 | trees | `neGlyph.apices()` → `[{x,y,h,lon,lat,k,i}]` apices on screen (client px, filter applied) · `neGlyph.tree(n)` / `tree(lon,lat)` pins the n-th / nearest one through `apPin` (the tap path) · `tree()` = the pinned apex with `dist` card ↔ tree and `covered` · `tree(null)` unpins · `neGlyph.tap(x,y[,touch])` a real pointerdown/up at client px · `neGlyph.cardBox()` = card rect, classes, `anchor`, `moved`, `min`, `fs`, the ⓘ note text, head line, and `tree{dist,covered,onScreen}` | tree card behaviour without a screenshot: a tree tap must give `dist` ≈ 20 px, `covered:false`; × → `on:false` and `note` set; chevron → `min:true`. |
