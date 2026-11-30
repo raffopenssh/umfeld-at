@@ -1222,4 +1222,29 @@ path = one `setVB` commit per frame) must show no frame gap above 120 ms. Rules 
 - The res-9 sample veil (`fv9`) is built in 0.25° blocks, one per task, never under a finger.
 
 Triage: `PROFD=n` (CPU profile of drag n alone), `CSS='<rule>'` (paint bisect by hiding a layer).
-Open: 0.3–1 s of gaps right after release while new tiles load and deferred work runs.
+### Release burst (the second after the fingers lift)
+
+Measured on the national full-resolution filter view (337 pictures), CPU ×4: worst gap 917 ms →
+~300–450 ms, longest script task 871 ms → ~110 ms; the other probe views show no gap above 120 ms.
+What keeps it so (all but the last two undone by `?kx=stq`):
+
+- **`hiStatus` is coalesced** (`hiStatusNow` at most every 160 ms): it walks all tiles, and ran
+  once per tile asked for — O(n²), the 0.9 s task. Never call an O(tiles) readout per tile.
+- **Tile requests are queued** (`hiGo`/`hgPump`: a few `fetch` per task, 6 ms budget) — 60 fetches
+  in one task were 200 ms.
+- **Pictures are read once**: `netGo` hands an `image/*` body on as the Blob it read (was
+  body → ArrayBuffer → Response → blob(), two copies per tile on the main thread).
+- **Legend at most every 260 ms while tiles land** (520 ms on a slow device), 60 ms when still.
+- **`hi.slow`**: the two frames after a batch of pictures are timed; > 90 ms twice → pictures land
+  without the fade and in 300 ms batches (class `ld`), forgotten after fast frames.
+- **Filter border fitted to the view** (`fltBdFit`/`fltBdSimp`, `?kx=bdf`): the 34 000-point state
+  outline is drawn with the points the view can show (⅓ px inside one view around it, coarse
+  beyond), redone when the view leaves that box — never under a finger. The stroke stays on in
+  motion now.
+- **Ring canvas moved, not redrawn, under a finger** (`apNav`, `apV`/`apB`, `?kx=apm`): the last
+  drawing rides along as one CSS transform; redrawn after 20 % of travel / 25 % of scale, spaced
+  by 8× what the last redraw cost the next frame (`apC`), and once on release. A redraw per commit
+  was 20 × 0.2 s in one drag at 1500× (the drag took 5 s instead of 1).
+
+Left: on a device without GPU raster each batch of landing pictures is one 0.3–0.4 s frame on the
+national full-resolution view (paint, not script) — fewer batches is the only lever there.
