@@ -553,7 +553,7 @@ def main():
     cmd("unlink", cmd_unlink, ID, YES, FORCE)
     INT = lambda n: (["--" + n], {"type": int, "default": 0, "metavar": "±N"})
     cmd("adjust", cmd_adjust, ID, (["--day"], {"required": True, "help": "YYYY-MM-DD | today (UTC)"}), (["--reason"], {"required": True}), INT("exports"),
-        (["--kind"], {"choices": ["table", "tiles", "archive", "project", "features", "layers", "other"]}), INT("bytes"), INT("reports"), INT("limited"))
+        (["--kind"], {"choices": ["table", "tiles", "archive", "project", "features", "layers", "offline", "other"]}), INT("bytes"), INT("reports"), INT("limited"))
     cmd("hash-env", cmd_hash_env, edit=True, js=False)
     cmd("doctor", cmd_doctor, js=False)
     a = ap.parse_args()

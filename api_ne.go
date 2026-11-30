@@ -261,6 +261,8 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		handleNEGlyphTile(w, r)
 	case rest == "glyph/cell":
 		handleNEGlyphCell(w, r)
+	case rest == "glyph/offline":
+		handleNEGlyphOffline(w, r) // a take-along announced: gate + ledger (ne_glyph_offline.go)
 	case rest == "glyph/kg":
 		handleNEGlyphKG(w, r)
 	case rest == "glyph/area":

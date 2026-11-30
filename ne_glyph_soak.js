@@ -168,7 +168,7 @@ export async function run(o) {
           const bm = lg.querySelector('.lcb');
           { /* tree in sight (ne_glyph_sight.go): pinning switched the trees to height colours, the link says ;sight, and where a tree stands in the beam it is ringed and named in the card's trees line (or the map chip with the card closed) */
             await sleep(700); const sg = G.sight(), row = document.querySelector('.glyph-tip .tsh.sg'), chip = document.querySelector('.glyph-sg.on'), ring = lg.querySelector('.sgr.on');
-            want(P + 'tree in sight: heights on, ;sight in the link, label and ring agree', sg.want === true && /;trees=h/.test(location.hash) && /;sight(;|$)/.test(location.hash) && (sg.tree ? !!ring && /\d\s?m tall/.test(sg.text) && !!(row || chip) && !lg.closest('svg') : !ring && !row && !chip), { sg, hash: location.hash });
+            want(P + 'tree in sight: heights on, ;sight in the link, label and ring agree', sg.want === true && /;trees=h/.test(location.hash) && /;sight(;|$)/.test(location.hash) && (sg.tree ? !!ring && /\d\s?m tall/.test(sg.text) && !!(row || chip) && !lg.closest('svg') : sg.near ? !ring && /tallest near/.test(sg.text) && !!(row || chip) /* nothing in the beam, but a tall tree in range: the line points there */ : !ring && !row && !chip), { sg, hash: location.hash });
           }
           { /* the guide (sgGuideTo): the tallest tree in range becomes the target — double ring, dotted way, the line leads with the distance, ;to= in the link; off puts all of it back */
             const g = G.guide('tallest'); await sleep(500); const sg = G.sight();
@@ -214,7 +214,7 @@ export async function run(o) {
           s = await go(`#z=12;pt=13.5,47.5;f=d=forest,hb>=10`); await settle(); { const until = Date.now() + 8000; while (Date.now() < until && !(__fv(13.5, 47.5).r9 && __fv(13.5, 47.5).r9.painted)) await sleep(150); }
           const r9 = __fv(13.5, 47.5).r9; want(P + 'filter res-9 veil in the mid band', !!(r9 && r9.cells > 0 && r9.painted > 0) && /res-9 cells in view/.test(G.filter().readout), { r9, readout: G.filter().readout }); }
         else want(P + 'filter national sample at z=1 (needs ?dbgveil)', true, null);
-        G.filter(''); await settle(); await sleep(400); F = G.filter(); want(P + 'filter cleared', !F.f && F.bins === 0 && !/;f=/.test(location.hash) && !document.querySelector('svg.glyph').classList.contains('v-flt'), { f: F.f, hash: location.hash });
+        G.filter(''); await settle(); await sleep(400); F = G.filter(); want(P + 'filter cleared', !F.f && F.bins === 0 && !/[#;]f=(?!off:)/.test(location.hash) && !document.querySelector('svg.glyph').classList.contains('v-flt'), { f: F.f, hash: location.hash }); /* f=off:… is the remembered expression, switched off — it may follow another token (;offline) */
         /* the funnel is a switch: off keeps the expression (f=off:<expr> in the link, no veil, row hidden), on brings it back; a link with f=off: lands held */
         s = await go(`#kg=${kg};full;z=20;f=steep`); await fw(); const fb0 = document.querySelector('.gt-flt'); fb0.click(); { const until = Date.now() + 6000; while (!/;f=off:/.test(location.hash) && Date.now() < until) await sleep(150); } /* setHash defers while tiles are still landing */ F = G.filter();
         want(P + 'filter funnel off = held', !F.f && F.held === 'sl>=20' && !F.open && fb0.classList.contains('held') && /;f=off:sl>=20(;|$)/.test(decodeURIComponent(location.hash)) && !document.querySelector('svg.glyph').classList.contains('v-flt'), { f: F.f, held: F.held, hash: location.hash });
@@ -271,6 +271,7 @@ export async function run(o) {
     }
   }
   if (o.offline !== false) { const r = await offline(null, { settle: SET, _want: want, _warn: R.warn }); if (typeof r === 'string') R.lines.push(r); section('offline'); }
+  if (o.pack !== false) { const r = await pack(null, { settle: SET, _want: want, _warn: R.warn }); if (typeof r === 'string') R.lines.push(r); section('pack'); }
   await G.go(h0 || '#');
   return finish();
 
@@ -460,6 +461,90 @@ export async function matrix(kg, o) {
   return `matrix ${kg} ${R.fail ? 'FAIL' : 'PASS'} ${n} combos, ${R.ok + R.fail} checks, ${R.fail} failed · ${((Date.now() - t0) / 1000).toFixed(0)}s` + (R.warn.length ? ' · warn: ' + R.warn.join('; ') : '') + (R.lines.length ? '\n' + R.lines.join('\n') : '');
 }
 
+/* ── pack(hash, o): the take-along (ne_glyph_offline.go, docs/ne-glyph.md §Take-along) end to end ────────────────────────────
+   chooser (frame, cancel = nothing changed, keep = the framed box) → the pack loads while the map stays usable → the network goes
+   away → every layer, zoom and the finder (walk, tree in sight, tallest in range) inside the box must paint from the pack with no
+   failed picture, no JS error, no busy button → resize, release → the page is live again. Every wait is bounded. */
+export async function pack(hash, o) {
+  o = o || {}; const G = window.neGlyph; if (!G) return 'FAIL no window.neGlyph — run on the landing page /';
+  if (!G.offline || !G.fault) return 'FAIL neGlyph.offline missing — stale page script, reload';
+  const t0 = Date.now(), R = { ok: 0, fail: 0, lines: [], warn: o._warn || [] }, SET = o.settle || 15000;
+  const want = o._want || ((k, cond, d) => { if (cond) { R.ok++; if (o.verbose) R.lines.push('ok ' + k); } else { R.fail++; R.lines.push('FAIL ' + k + (d != null ? ': ' + str(d) : '')); } return !!cond; });
+  const h = hash || '#pt=16.24589,48.00721;pn=position;full;trees=h;sight;at=5861,1320,4000', h0 = location.hash;
+  const m = /pt=([\d.]+),([\d.]+)/.exec(h), fig = document.querySelector('figure.glyph');
+  const cap = (p, ms) => Promise.race([p, sleep(ms)]);
+  const had = G.offline().on; if (had) { G.offline(false); await sleep(300); } /* an area already held (the whole soak run on a pack): the step starts from none and takes it back at the end */
+  const settle = async (ms) => { await sleep(200); await cap(G.settled(SET), SET + 500); const until = Date.now() + 5000; let s = G.state(); while ((s.reliefLeft > 0 || s.orthoLeft > 0) && Date.now() < until) { await sleep(150); s = G.state(); } if (ms) await sleep(ms); return G.state(); };
+  const busy = () => Array.from(document.querySelectorAll('.glyph-view .busy, .gt-d.busy')).map(e => e.className.replace(/\s+/g, ' ').trim());
+  const stuck = s => s.tiles.filter(t => t.on && !t.ok).map(t => t.k + (t.v ? ':' + t.v : ''));
+  { let n = 0, on = true; const f = () => { n++; if (on) requestAnimationFrame(f); }; requestAnimationFrame(f); await sleep(600); on = false; if (n < 5) return 'FAIL pack: this tab gets no animation frames (' + n + ' in 0.6 s) — a throttled or hidden tab cannot zoom; bring it to the front / restart the browser'; }
+  await cap(G.go(h), 8000); let s = await settle(300);
+  let lon = m ? +m[1] : 0, lat = m ? +m[2] : 0; if (!m) { const ll = G.lonlat(s.vb[0] + s.vb[2] / 2, s.vb[1] + s.vb[3] / 2); lon = ll[0]; lat = ll[1]; }
+  /* pinned like a hand would: off, a fix, the second tap (a link's pt= is a place, not the reader) */
+  G.locate(false); await sleep(500); G.locate({ lon, lat, acc: 6 }); await sleep(700); G.locate(true); await sleep(2200); G.locate({ heading: 40 }); await settle(600);
+  want('pack the finder is on (pinned, ;sight)', G.sight().want === true && /;sight/.test(location.hash), { sg: G.sight(), hash: location.hash });
+  const P = 'pack ';
+  if (!want(P + 'full resolution at the spot', G.state().full, pickState(G.state()))) return done();
+
+  /* 1 · the chooser: frame + veil, a size, cancel changes nothing */
+  const z0 = G.state().z; G.offline('pick'); await sleep(1400); let f = G.offline();
+  want(P + 'chooser: full screen, frame holds the spot, size told', !!f.pick && !!f.pick.box && f.pick.box[0] < lon && lon < f.pick.box[2] && f.pick.box[1] < lat && lat < f.pick.box[3] && /km .* needs about \d+ of \d+/.test(f.pick.text) && fig.classList.contains('of-pk') && fig.classList.contains('fs') && !!document.querySelector('.glyph-ofp .f'), f.pick);
+  want(P + 'chooser: nothing fetched yet', !f.on && f.held === 0, f);
+  G.offline('cancel'); await sleep(900); f = G.offline();
+  want(P + 'chooser cancel: off, view and link as before', !f.on && !f.pick && !fig.classList.contains('of-pk') && !document.querySelector('.glyph-ofp') && !/offline/.test(location.hash) && Math.abs(G.state().z - z0) < z0 * .05, { f, z: G.state().z, z0, hash: location.hash });
+
+  /* 2 · keep: loads while the map stays live */
+  G.logReset(); G.offline('pick'); await sleep(1400); const pb = G.offline().pick; G.offline('keep'); await sleep(700); f = G.offline();
+  want(P + 'keep: on, the framed box, ;offline=WxH in the link', f.on && !!f.box && !!pb && Math.abs(f.box[0] - pb.box[0]) < 2e-4 && Math.abs(f.box[3] - pb.box[3]) < 2e-4 && /;offline=\d+x\d+/.test(location.hash) && f.total > 50, { f: { on: f.on, box: f.box, total: f.total }, pb, hash: location.hash });
+  let gap = 0, last = performance.now(), live = true; const tick = () => { const n = performance.now(); if (n - last > gap) gap = n - last; last = n; if (live) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+  const c = G.state().vb; await cap(G.go(location.hash.replace(/;at=[^;]*/, '') + ';at=' + (c[0] + c[2] * .5 + 3).toFixed(0) + ',' + (c[1] + c[3] * .5).toFixed(0) + ',2500'), 6000); /* the reader carries on meanwhile */
+  const until = Date.now() + (o.load || 120000); while (Date.now() < until && G.offline().st === 'load') await sleep(400); live = false; f = G.offline();
+  want(P + 'ready, nothing failed, inside the budget', f.st === 'ready' && f.bad === 0 && f.bytes <= f.cap && f.held > 50, { st: f.st, n: f.n, total: f.total, bad: f.bad, left: f.left, mb: (f.bytes / 1048576).toFixed(1), cap: f.cap / 1048576 });
+  want(P + 'map stayed live while loading (longest frame gap < 400 ms)', gap < 400, Math.round(gap));
+  want(P + 'progress line + outline', /km/.test(f.line) && !!document.querySelector('figure.glyph .ofb') && fig.classList.contains('of-on'), { line: f.line, cls: fig.className });
+  let L = G.log(); want(P + 'load: no js error', L.errors.length === 0, L.errors.map(x => x.m + ' @' + x.at));
+  R.lines.push(`  pack: ${f.w}×${f.h} m · ${f.held} answers · ${(f.air / 1048576).toFixed(1)} MB air · ${(f.bytes / 1048576).toFixed(1)} of ${Math.round(f.cap / 1048576)} MB · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+
+  /* 3 · no network: every layer, every zoom, the finder */
+  G.fault('offline'); G.logReset(); const hit0 = f.hit + f.alt;
+  const base = location.hash.replace(/;at=[^;]*/, '').replace(/;to=[^;]*/, ''), xy = G.xy(lon, lat), at = z => ';at=' + xy[0].toFixed(0) + ',' + xy[1].toFixed(0) + ',' + z;
+  const look = async (k) => { s = await settle(300); want(P + 'offline ' + k + ': left=0, no picture failed', s.left === 0 && stuck(s).length === 0, { left: s.left, stuck: stuck(s) }); want(P + 'offline ' + k + ': no busy button', busy().length === 0, busy()); };
+  for (const z of [4000, 1500, 600, 300, 150]) { await cap(G.go(base + at(z)), 6000); await look('z=' + z); }
+  await cap(G.go(base + at(2500)), 6000); await settle(200);
+  G.view('obs'); await look('observed'); G.view(''); await look('declared');
+  G.change(true); await look('change'); G.change(false);
+  G.relief(true); await look('relief'); G.relief(false);
+  G.roads(true); await look('roads'); G.roads(false);
+  G.ortho(false); await look('photo off'); G.ortho(true); await look('photo on');
+  /* a walk of 240 m to the north-east, turning: follow + tree in sight from the pack */
+  if (!G.sight().want) { G.locate(true); await sleep(400); } want(P + 'offline: the finder is still on', G.sight().want === true, G.sight());
+  let named = 0; for (let i = 1; i <= 6; i++) { G.locate({ lon: lon + i * 0.00038, lat: lat + i * 0.00026, acc: 6 }); G.locate({ heading: (40 + i * 50) % 360 }); await sleep(900); if (G.sight().tree) named++; }
+  await look('walk'); want(P + 'offline walk: a tree in sight was named', named > 0, G.sight());
+  const g = G.guide('tallest'); await sleep(700); const sg = G.sight();
+  want(P + 'offline: tallest in range found and led to', !!sg.guide && sg.guide.h > 0 && /tall/.test(sg.text), { g, sg });
+  G.guide(null); await sleep(200);
+  G.trees(false); await sleep(200); G.trees(true); await look('trees again');
+  f = G.offline(); L = G.log();
+  const hard = f.missed.filter(u => /glyph\/tile\?|\.jpeg|\.png|apex|\/trees/.test(u));
+  want(P + 'offline: served from the pack', f.hit + f.alt - hit0 > 20, { hit: f.hit, alt: f.alt, hit0 });
+  if (hard.length) R.warn.push(P + hard.length + ' picture(s) asked beyond the pack: ' + hard.slice(0, 3).join(' '));
+  want(P + 'offline: no js error', L.errors.length === 0, L.errors.map(x => x.m + ' @' + x.at));
+
+  /* 4 · smaller, then released; the page is live again */
+  G.locate({ lon, lat, acc: 6 }); const b1 = f.bytes; G.offline({ w: 500, h: 500 }); await sleep(900); f = G.offline();
+  want(P + 'resize: 500 × 500 m, trimmed, link follows', f.on && f.w === 500 && f.h === 500 && f.bytes <= b1 && /;offline=500x500/.test(location.hash), { w: f.w, h: f.h, bytes: f.bytes, b1, hash: location.hash });
+  G.fault(null); G.offline(false); await sleep(600); f = G.offline();
+  want(P + 'release: off, empty, no token, no outline', !f.on && f.held === 0 && f.bytes === 0 && !/offline/.test(location.hash) && !fig.classList.contains('of-on'), { f, hash: location.hash });
+  await sleep(2600); G.logReset(); await cap(G.go(location.hash.replace(/;at=[^;]*/, '') + at(3000)), 6000); s = await settle(600); L = G.log();
+  want(P + 'live again: tiles complete, no error', stuck(s).length === 0 && s.left === 0 && L.errors.length === 0, { stuck: stuck(s), left: s.left, e: L.errors.map(x => x.m) });
+  if (had) G.offline(true);
+  return done();
+  function done() { G.fault(null); try { if (G.offline().pick) G.offline('cancel'); if (G.offline().on) G.offline(false); } catch (e) { }
+    if (o._want) return R.lines.length ? R.lines.join('\n') : null;
+    const head = `pack ${R.fail ? 'FAIL' : 'PASS'} ${R.ok + R.fail} checks, ${R.fail} failed · ${((Date.now() - t0) / 1000).toFixed(1)}s` + (R.warn.length ? ' · warn: ' + R.warn.join('; ') : '');
+    if (!o._want) cap(G.go(h0 || '#'), 5000); return [head].concat(R.lines).join('\n'); }
+}
+
 /* ── check(hash, o): one state in one call — expectations read off the hash itself ──────── */
 /* fail-soft under faults: every fetch class (tiles, cell docs, kgs, obs peer, sub peer, relief) must fail without an uncaught promise
    or a stuck busy button, the card must carry the muted offline row, and the next interaction after the fault is lifted must heal. */
@@ -577,7 +662,7 @@ async function pixdiff(a, b, w, h) {
   for (let i = 0; i < A.length; i += 4) if (A[i] !== B[i] || A[i + 1] !== B[i + 1] || A[i + 2] !== B[i + 2] || A[i + 3] !== B[i + 3]) { n++; const p = i >> 2, x = p % w, y = (p / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   return { n, bb: n ? [x0, y0, x1, y1] : [] };
 }
-window.neGlyphSoak = Object.assign(window.neGlyphSoak || {}, { run, check, tile, snap, diff, matrix, stress, offline });
+window.neGlyphSoak = Object.assign(window.neGlyphSoak || {}, { run, check, tile, snap, diff, matrix, stress, offline, pack });
 function parseMeta(h) { const m = {}; h.split(';').forEach(kv => { const p = kv.indexOf('='); if (p > 0) m[kv.slice(0, p)] = kv.slice(p + 1); }); return m; }
 function pickState(s) { return { view: s.view, change: s.change, full: s.full, trees: s.trees, relief: s.relief, ortho: s.ortho, orthoOp: s.orthoOp, roads: s.roads, roadsOp: s.roadsOp, subsidy: s.subsidy, z: Math.round(s.z), pin: s.pin }; }
 function str(x) { try { return typeof x === 'string' ? x : JSON.stringify(x); } catch (e) { return String(x); } }

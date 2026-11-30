@@ -1,0 +1,47 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+// TestGlyphOffline — the take-along's pure helpers (neGlyphOfflineCoreJS) under node: box, grids,
+// canonical tile key, what is trimmed first.
+func TestGlyphOffline(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	p := filepath.Join(t.TempDir(), "offline.js")
+	if err := os.WriteFile(p, []byte(neGlyphOfflineCoreJS+"\n"+glyphOfflineHarness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(node, p).CombinedOutput(); err != nil {
+		t.Fatalf("offline: %v\n%s", err, out)
+	}
+}
+
+const glyphOfflineHarness = `
+var assert=require('assert');
+/* sizes: a 2 GB phone and data saver get the small box, a touch device the middle one */
+assert.strictEqual(ofSize(2,true,false).r,500);assert.strictEqual(ofSize(8,false,true).r,500);assert.strictEqual(ofSize(4,true,false).r,800);assert.strictEqual(ofSize(8,true,false).r,800);assert.strictEqual(ofSize(8,false,false).r,1200);
+assert.strictEqual(ofSize(2,true,false).max,750);assert.strictEqual(ofSize(8,false,false).max,2000);assert.ok(ofEst(1000)<8&&ofEst(1600)>11&&ofEst(1600)<15&&ofEst(2400)<28&&Math.abs(ofEst(1343,2074)-14.9)<1.5&&Math.abs(ofEst(1600,1600)-ofEst(1600))<1e-9&&ofMem(4000,4000)<110*.8&&ofMem(2500,2500)<56*.8&&ofMem(1500,1500)<28*.8);
+/* rectangles */var rb=ofBox(16.2,48,500,900),rd=ofDim(rb);assert.ok(Math.abs(rd[0]-1000)<1&&Math.abs(rd[1]-1800)<1);assert.strictEqual(ofKmT(1600,1600),'1.6');assert.strictEqual(ofKmT(1600,1650),'1.6');assert.strictEqual(ofKmT(1000,2100).replace(/\u202f/g,' '),'1 × 2.1');assert.strictEqual(ofKmT(450,450),'0.45');
+/* the frame: the free part of the map, shrunk when it would hold more than the device's largest area */var fr=ofFrame(360,500,2,2,750);assert.deepStrictEqual(fr,[360,500,false]);fr=ofFrame(360,500,10,10,750);assert.deepStrictEqual(fr,[150,150,true]);fr=ofFrame(360,500,4,4,750);assert.deepStrictEqual(fr,[360,375,true]);
+/* the box is 2r metres a side */
+var b=ofBox(16.24589,48.00721,800),w=(b[2]-b[0])*111320*Math.cos(48.00721*Math.PI/180),h=(b[3]-b[1])*111320;assert.ok(Math.abs(w-1600)<1&&Math.abs(h-1600)<1);
+assert.ok(ofIn(b,16.24589,48.00721)&&!ofIn(b,16.27,48.00721)&&ofIn(b,b[2]-1e-6,48.00721)&&!ofIn(b,b[2]-1e-6,48.00721,.6));
+/* grids: every tile touching the box, the centre tile first; an edge on a grid line adds no empty row */
+var g=ofGrid(b,0.01);assert.deepStrictEqual(g[0],[1624,4800]);assert.ok(g.length>=6&&g.length<=12,'lod1 '+g.length);
+g.forEach(function(t){assert.ok((t[0]+1)*0.01>b[0]&&t[0]*0.01<b[2]&&(t[1]+1)*0.01>b[1]&&t[1]*0.01<b[3])});
+assert.strictEqual(ofGrid([16.2,48,16.3,48.1],0.1).length,1);assert.ok(ofGrid(b,0.1).length<=4);
+var m=ofMerc(b,18);assert.ok(m.length>200&&m.length<360,'z18 '+m.length);assert.ok(ofMerc(b,12).length<=4);
+assert.strictEqual(ofBB(1624,4800,0.01),'16.2400,48.0000,16.2500,48.0100');
+/* one picture, whatever density or late re-ask; another view or ink is another picture */
+var T='/api/v1/ne/glyph/tile?lod=1&i=1&j=2';assert.strictEqual(ofCanon(T+'&ss=2'),T);assert.strictEqual(ofCanon(T+'&v=tree&x=d&ds=4&late=1'),T+'&v=tree&x=d');assert.notStrictEqual(ofCanon(T+'&v=obs&ss=2'),T);
+/* trim: the page's own fetches first (oldest first), then planned ones well outside the box (farthest first); nothing planned inside */
+var L=[{k:'a',n:10,p:false,t:5},{k:'b',n:10,p:false,t:1},{k:'in',n:10,p:true,t:0,g:[16.2459,48.0072]},{k:'far',n:10,p:true,t:0,g:[16.5,48.0072]},{k:'farther',n:10,p:true,t:0,g:[16.9,48.0072]}];
+assert.deepStrictEqual(ofTrimPick(L,15,b),['b','a']);assert.deepStrictEqual(ofTrimPick(L,1000,b),['b','a','farther','far']);assert.deepStrictEqual(ofTrimPick(L,0,b),[]);
+`

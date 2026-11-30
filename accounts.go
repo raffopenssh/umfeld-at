@@ -23,7 +23,7 @@
 //     never on a page view.
 //  3. A day ledger of our own (data/accounts/usage.json): exports, bytes and
 //     relayed report POSTs per account and UTC day, exports split by product
-//     (table · tiles · archive · project · features · layers), 429s counted
+//     (table · tiles · archive · project · features · layers · offline), 429s counted
 //     apart. Accounts only — an
 //     anonymous caller is never written. ≤ acctLedgerDays days.
 //
@@ -265,13 +265,15 @@ type acctDay struct {
 	Bytes   int64 `json:"bytes,omitempty"`
 	Reports int64 `json:"reports,omitempty"` // relayed report POSTs (a batch counts once; the peer has the real counts)
 	Limited int64 `json:"limited,omitempty"` // requests answered 429 (not in Exports)
-	// Exports by product: table · tiles · archive · project · features · layers
+	// Exports by product: table · tiles · archive · project · features · layers · offline
 	Kinds map[string]int64 `json:"kinds,omitempty"`
 }
 
 // acctKind — the product an export path belongs to (a closed set: it is a ledger key).
 func acctKind(path string) string {
 	switch {
+	case strings.HasSuffix(path, "/ne/glyph/offline"):
+		return "offline" // an area taken along in the map (ne_glyph_offline.go); bytes are an estimate
 	case strings.Contains(path, "/ne/stats/"):
 		return "table"
 	case strings.Contains(path, "/pmtiles"):
@@ -574,7 +576,7 @@ type acctLedgerRow struct {
 }
 
 // acctKinds — the CSV's product columns, in order.
-var acctKinds = []string{"table", "tiles", "archive", "project", "features", "layers", "other"}
+var acctKinds = []string{"table", "tiles", "archive", "project", "features", "layers", "offline", "other"}
 
 // acctLedgerRows — rows of one account ("" = all) per day or month, sorted.
 func acctLedgerRows(id string, since, until int64, byMonth bool) []acctLedgerRow {

@@ -371,7 +371,7 @@ What the trace and a throttled-network probe showed, and what holds now:
 | **Tree outbox** | every tree report is written to `localStorage` (`neg-ob`) first and sent in the background, in order, one at a time, until the relay answers. No answer within `OB_SOFT` 3 s (or offline) = **parked**: the card stops waiting (`saved` row with the reader's words + `discard`), the map shows a centre dot (dotted ring for a waiting new tree, `obMarks`), one hint. Retry after `Retry-After` or 2 s·2ⁿ ≤ 60 s, at once on `online` / tab visible / page load. The answer is applied to the card whenever it comes (`trAnswer`, unchanged); after a reload there is no card: `obLate` keeps the marks, refreshes the tile, says `N saved tree reports sent`. Limits: 300 items, 7 days, 10 answered refusals (429/5xx) deliver the refusal | `ne_glyph_outbox.go` (`outbox(io)` pure, `TestGlyphOutbox`), `trPost` |
 | **Exactly once** | each outbox item carries `X-Idem: <uuid>` on every attempt; the relay answers a repeat (same key + body) with the first final answer and finishes a keyed write even when the reader's connection is gone. An undo retried after a lost answer is one step, not two | `api_tree_report_idem.go`, `TestTreeReportIdem`, `debug/inflight` → `tree_report.idem` |
 
-Not a PWA: no service worker, no offline tile store — what is on screen stays, what is not loaded waits.
+Not a PWA: no service worker, nothing stored — what is on screen stays, what is not loaded waits. For a walk without signal the reader takes an area along **for this tab** (§Take-along).
 Hooks: `neGlyph.outbox()` (`{n, parked, cur, wait}`), `neGlyph.net()` (marks + `shut` groups).
 Probe: `node scripts/glyph_net_probe.js [url] [base,offline,slow,flap]` — emulated phone, CPU ×4, a walking
 position with follow on, tree taps + chips under each network; tree POSTs are intercepted (nothing reaches the
@@ -381,6 +381,32 @@ input, nothing left in the outbox, no JS error.
 The Android "isn't responding" dialog of the report itself was NOT reproduced on the desktop (no main-thread
 gap > 0.3 s before or after); if it returns: `?trace` + §Field diagnostics, look for `timeout`/`off` counts
 and the `online`/`offline` rows.
+
+## Take-along — an area for a walk without signal, `;offline` (`ne_glyph_offline.go`, 2026-11-30)
+
+The tree finder with children, where the bars end. **Not a PWA**: no service worker, no storage — a `Map`
+of answers (Blobs) in the tab's memory that the page's one `fetch` wrapper reads before the network
+(`ofTake`) and after a failure (`ofBack`). Closing or reloading the tab ends it (`beforeunload` asks;
+`pgCheck` never reloads a tab that holds an area). Every layer keeps its own code path — a tile evicted
+from the page's LRUs is asked again and answered from the pack — so pan, zoom, follow, tree in sight and
+*tallest in range* work as online. Labelling trees offline is the outbox (§Weak signal).
+
+| | |
+|---|---|
+| **start** | export ▾ menu → row *offline* → **choose area…** (no permanent control); link token `;offline` / `;offline=WxH`; hook `neGlyph.offline(true \| 'pick' \| 'keep' \| 'cancel' \| {w,h} \| false)` |
+| **chooser** (`ofPick`) | the map goes full screen (css) and moves under a frame; a milky veil (one `box-shadow`, no blur) lies over what stays out, also over a filter's veil. The bar: `1.3 × 2 km · needs about 19 of 56 MB free in this tab`, a meter along its bottom edge, *cancel* / *keep* (Esc / Enter). Zoomed out past the device's largest area the frame shrinks and turns dashed. Taps select nothing, follow is suspended; leaving full screen (back button) = cancel. Nothing is fetched before *keep*. The view returns to where the reader was |
+| **what** (`ofPlan`) | crowns (apex LOD 0·1 + flags), pictures of all LODs: declared + the profile in view first, then observed, change, roads even when off; tree sheet LOD 2; photo z 12–18 (z ≤ 15 and LOD 0 over twice the box — the zoomed-out view); relief z 13–17; species dictionary |
+| **size** (`ofSize`) | default 1 / 1.6 / 2.4 km, largest 1.5 / 2.5 / 4 km a side, cap 28 / 56 / 110 MB by `deviceMemory` / touch / data saver. `ofEst` ≈ 3.6 MB a km² + 2.5 + edge (air), × 1.3 in memory — re-measure when a layer is added |
+| **while loading** | the map stays live: ≤ `OF_PAR` in flight, 1 while the page's own tiles load or fingers are down, nothing decoded. Progress = the card's rule (the line under its head) + the line under the link icon; a dashed outline marks the box; the menu row says `resize · stop/release` and the figures |
+| **serve** | hard classes (tile, photo, apex, relief) from the pack at once; soft ones (flags, cell docs, dictionary) only when down or failed. Another pixel density stands in when down; photo zoom is capped at 18 when down |
+| **follow** | the default box follows the walker while a signal lasts; a chosen box stays where it was put |
+| **accounting** | once per chosen area `GET /api/v1/ne/glyph/offline?w=&h=` (metres only, never where; `X-Export-Key` when the reader has one): export gate + ledger kind `offline`, bytes = the estimate. 429 → the area is released with a hint. `docs/accounts.md` |
+
+Triage: `neGlyph.offline()` → `{on, st: load|ready|part, w, h, box, n, total, bad, held, by{class}, bytes, cap, hit, alt, miss, missed[], line}`;
+`missed` = the last 12 URLs asked while down that the pack did not hold (outside the box is expected).
+Soak: `m.pack()` (chooser → keep → loads while panning → `fault('offline')` → every zoom and layer, a walk,
+tree in sight, tallest in range → resize → release → live again); part of `m.run()`. The step refuses to
+run in a tab that gets no animation frames (a throttled headless tab cannot zoom).
 
 ## Tile cache — RAM, disk, ETag
 
