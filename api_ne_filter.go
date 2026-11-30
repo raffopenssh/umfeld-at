@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/uber/h3-go/v4"
 )
@@ -167,12 +168,18 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-NE-Notice", NENotice())
 			w.Header().Set("X-Data-Attribution", asciiFold(neFidxAttribution))
 			w.Header().Set("Cache-Control", "public, max-age=3600")
-			writeJSON(w, 200, map[string]interface{}{
+			wide := map[string]interface{}{
 				"bbox": []float64{bw, bs, be, bn}, "expr": expr.Canonical(), "words": expr.Words(), "ignored": expr.Ignored, "incomplete": expr.Incomplete,
 				"cells": cells, "match": match, "ha": math.Round(ha*10) / 10, "by_d": neFilterByD(byD),
 				"approx": true, "sample": neSampK, "note": fmt.Sprintf("box wider than 0.1°: estimated from the national 1-in-%d sample (counts ×%d); k>= does not apply; boxes ≤ 0.1° are cell-exact", neSampK, neSampK),
 				"link": link, "notice": NENotice(), "attribution": neFidxAttribution,
-			})
+			}
+			if lon, lat, ok := neFilterNearParse(q.Get("near")); ok && q.Get("view") == "1" {
+				if nr := neFilterNearestSample(expr, lon, lat); nr != nil {
+					wide["nearest"] = nr
+				}
+			}
+			writeJSON(w, 200, wide)
 			return
 		}
 		apiError(w, "bbox span ≤ 0.1° per call (16 bins) for cell lists — split the box; format=count accepts up to 2.5° (sampled) and adm=", 413)
@@ -192,10 +199,23 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 	j0, j1 := int(math.Floor(bs/neFidxBinDeg)), int(math.Floor((bn-1e-9)/neFidxBinDeg))
 	var bins []neFilterBinRes
 	partial := 0
+	wantView := format == "count" && q.Get("view") == "1" && kg == ""
+	stamp := time.Now().UnixNano()
 	for i := i0; i <= i1; i++ {
 		for j := j0; j <= j1; j++ {
 			res := neFilterBinRes{i: i, j: j}
-			if full, _, err := neFidxGet(i, j); err == nil {
+			if wantView {
+				// the page's ask: the bins the veil tiles of this view asked for already — taken from
+				// the queue's result, never built on this request (a missing one counts as partial)
+				if raw, _, ok := neFidxPeek(i, j, stamp); ok {
+					res.ok = true
+					if raw != nil {
+						if b, err := neFidxDecode(raw); err == nil {
+							res.bin, res.m = b, b.eval(expr)
+						}
+					}
+				}
+			} else if full, _, err := neFidxGet(i, j); err == nil {
 				if b, err := neFidxDecode(full); err == nil {
 					res.bin, res.m, res.ok = b, b.eval(expr), true
 				}
@@ -216,8 +236,9 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 		k int
 	}
 	var hits []hit
+	var vbins []neFilterViewBin
 	for _, res := range bins {
-		if !res.ok {
+		if !res.ok || res.bin == nil {
 			continue
 		}
 		b := res.bin
@@ -227,6 +248,7 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		origin := h3.Cell(oid)
+		var in []int32
 		for k := 0; k < b.N; k++ {
 			x, y := b.pos(k)
 			lon := ((x-neGlyphPad)/fr.scale + fr.minx) / fr.kx
@@ -243,6 +265,9 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			cells++
+			if wantView {
+				in = append(in, int32(k))
+			}
 			if res.m[k] == 0 {
 				continue
 			}
@@ -256,6 +281,9 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 			if format != "count" {
 				hits = append(hits, hit{b, k})
 			}
+		}
+		if wantView {
+			vbins = append(vbins, neFilterViewBin{i: res.i, j: res.j, bin: b, m: res.m, in: in})
 		}
 	}
 	limit := 65536
@@ -285,6 +313,13 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=300")
 	if partial > 0 {
 		w.Header().Set("Cache-Control", "no-store")
+	}
+	if wantView {
+		neFilterViewAdd(out, expr, vbins, q.Get("near"))
+		// the page holds notice and attribution already; the headers carry them
+		delete(out, "attribution")
+		delete(out, "link")
+		delete(out, "notice")
 	}
 	if format == "count" {
 		writeJSON(w, 200, out)

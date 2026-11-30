@@ -861,3 +861,32 @@ At LOD 0/1 close to full zoom the browser upscales a tile px to several device p
   into it, and asks the doc (`cell=`, cold ones take tens of ms) once per cell, aborted when the pointer moves on;
   a stale doc answer never moves the ring (`onHover` compares the cell under the pointer). One geom request in
   flight at a time; the old 55 ms debounce, which restarted on every move, is gone.
+
+## 13. One set of figures per view, and the way out of an empty one (2026-11-30)
+
+**Was:** the filter row, the legend line and the legend head summed the `X-NE-Tile` headers of whole veil
+tiles (a LOD-1 tile is 0.01°), so a 150 m view read "0 of 5.5 k cells" — or "2.0 k of 5.5 k" over a view
+with no match at all — and an empty view was a blank veil with no word about it.
+
+**Now:** while a filter is on and the view is ≤ `FZ_SPAN` (0.04°), every figure of the view comes from one
+answer of `GET /api/v1/ne/filter?bbox=<view>&f=&view=1&near=<centre>` (`api_ne_filter_view.go`): `fltSum()`
+(row, legend line, `neGlyph.filter()`), the legend head and land-use bar (`fzN`, `fzProf`), the in-view note
+and the loading line. Exact H3 centres in the box — the same cells `/ne/stats/unit?bbox=` counts (invariant
+7b). Wider views keep the tile sums (there a tile is small against the view). The change / diff / roads /
+subsidy legend blocks are still tile sums.
+
+**Empty view → notice** (`ne_glyph_fview.go`, `.glyph-fz`, the card's glass and `.sh` heading, the filter
+chips' look): *no match in view · N cells*, one row per condition with its count alone in this view
+("none here" names the blocker), then the ways out: **zoom out · nearest 530 m N** widens the view about
+its own centre until the nearest match is inside (`fzOut`; more than 12 views away it travels instead),
+**without <condition> · N here** drops the one condition that frees the most cells. It compacts, then
+hides, when the card rises over it (`fzFit`); ✕ puts it away for that expression.
+
+**Cost.** One ask per settled view (260 ms after the tile pass), aborted by the next, none in a hidden
+tab, 24 answers kept in the page, `max-age=300`; ~0.3–0.45 KB gzipped (no attribution/notice body). The
+server never builds for it: bins come from `neFidxPeek` (the veil tiles of the same view queued them; a
+missing one → `partial_bins`, the page retries ≤ 20 × 1.5 s), per-condition counts run over the box's
+cells only, `nearest` is computed only when the box has no match and reads the box's bins + the eight
+around the point **if on hand** (`neFidxOnHand`: LRU or disk cache), else the in-RAM national sample
+(`approx`). Nothing is written to disk. Measured: 2 ms warm, 40 ms for a 0.02° box, 0.1 s at 0.04°.
+Tests: `TestGlyphFilterView` (node harness), `TestNEFilterView`.

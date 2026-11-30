@@ -235,6 +235,12 @@ GET /api/v1/ne/filter?bbox=w,s,e,n|kg=|adm=&f=[&format=count|cells|h3|geojson]
                                             bins, partial_bins, expr (canonical), words, link (the landing page with ;f=)};
                                             cells: + cells_h3[] (res 12, ≤ 65 536); h3: + h3[] compacted; geojson: FeatureCollection
                                             of hexagons (≤ 4 096). 5 min cache; no-store while a bin is still building.
+                                            view=1 (count, bbox): what a map view needs in one ~0.3 KB answer — + trees, why[]
+                                            per AND group {t, words, alone (cells of the box meeting it alone), without (cells
+                                            meeting all the others), without_f}, profile {cells, declared[9], observed[9], …}
+                                            (cells per dominant group) and, with near=lon,lat and no match in the box, nearest
+                                            {lon, lat, m, deg[, approx]}. It never waits for a bin (partial_bins > 0 → ask again)
+                                            and leaves attribution/notice to the headers.
 GET /api/v1/ne/filter/fields                the field catalogue: {fields[]: {id, label, kind (num|set|bits|flag|bucket|sites),
                                             unit, plane (core|ext), dtype, scale, nodata, members[], labels[], edges[], min, max,
                                             source, group}, words{}, presets[], grammar, bin_deg, histogram{field: {known,
