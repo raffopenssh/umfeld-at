@@ -886,6 +886,14 @@ Options: `rounds` (1), `spots` KGs per round (2), `kgs:[…]` explicit codes, `s
 to skip the fail-soft step (~30 s per round, three fault modes). `jump:false` skips the zoom-out jump step (§No frames), `matrix|stress|locate|filter|pack:false` the sections of those names. Full result
 object in `window.neGlyphSoak.last`. ~30 s per KG warm, ~60 s cold (lod-2 tiles render in 3–12 s).
 
+**Three soak traps (2026-11-30).** (1) Chromium reports the `<` `>` of a filter in the link as `%3C` `%3E`, `curHash()`
+writes them bare: compare through `hNow()`, never `location.hash` raw — with a filter (or a parked `f=off:`) in the link the
+page took its own link for a foreign one, rewrote it on every `setHash` and re-applied it, which switched the finder's photo
+off (`;ortho=0`) and left the take-along pack without photo (`pack offline photo on: gaps photo 144`; the pack line now lists
+answers per class and the step asserts `photo > 50`). (2) `settled()` waits for tiles parked for a retry (`hiRwN`) — a 429
+from the tree peer mid-soak read as `apex tiles = base {ap:4, base:6}`. (3) The filter step waits while the selection's own
+count is still `…`.
+
 ### No frames — when a soak fails by the dozen (`scripts/glyph_soak_probe.js`)
 
 **Read this first when a soak prints a block of `not stuck` / `decode drained` / `tiles complete` FAILs in
