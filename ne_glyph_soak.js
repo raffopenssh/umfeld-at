@@ -528,18 +528,22 @@ export async function pack(hash, o) {
   if (!want(P + 'full resolution at the spot', G.state().full, pickState(G.state()))) return done();
 
   /* 1 · the chooser: frame + veil, a size, cancel changes nothing */
-  const z0 = G.state().z; G.offline('pick'); await sleep(1400); let f = G.offline();
-  want(P + 'chooser: full screen, frame holds the spot, size told', !!f.pick && !!f.pick.box && f.pick.box[0] < lon && lon < f.pick.box[2] && f.pick.box[1] < lat && lat < f.pick.box[3] && /km .* needs about \d+ of \d+/.test(f.pick.text) && fig.classList.contains('of-pk') && fig.classList.contains('fs') && !!document.querySelector('.glyph-ofp .f'), f.pick);
+  const z0 = G.state().z, fs0 = fig.classList.contains('fs'); G.offline('pick'); await sleep(1400); let f = G.offline();
+  want(P + 'chooser: the view did not move (no zoom, no full screen), frame holds the spot, size told', Math.abs(G.state().z - z0) < z0 * .001 && fs0 === fig.classList.contains('fs') && !!f.pick && !!f.pick.box && f.pick.box[0] < lon && lon < f.pick.box[2] && f.pick.box[1] < lat && lat < f.pick.box[3] && /km .* needs about \d+ of \d+/.test(f.pick.text) && fig.classList.contains('of-pk') && !!document.querySelector('.glyph-ofp .f'), f.pick);
   want(P + 'chooser: nothing fetched yet', !f.on && f.held === 0, f);
   G.offline('cancel'); await sleep(900); f = G.offline();
   want(P + 'chooser cancel: off, view and link as before', !f.on && !f.pick && !fig.classList.contains('of-pk') && !document.querySelector('.glyph-ofp') && !/offline/.test(location.hash) && Math.abs(G.state().z - z0) < z0 * .05, { f, z: G.state().z, z0, hash: location.hash });
 
   /* 2 · keep: loads while the map stays live */
-  G.logReset(); G.offline('pick'); await sleep(1400); const pb = G.offline().pick; G.offline('keep'); await sleep(700); f = G.offline();
+  /* the frame is the map as it is: the reader zooms out to the area of a walk (~1.2 km wide here), the page never does */
+  { const v = G.state().vb; await cap(G.go(location.hash.replace(/;at=[^;]*/, '') + ';at=' + (v[0] + v[2] / 2).toFixed(0) + ',' + (v[1] + v[3] / 2).toFixed(0) + ',480'), 6000); await settle(300); }
+  want(P + 'an area can be chosen at this zoom (row offered)', G.offline().fit === true, G.offline().fit);
+  G.logReset(); G.offline('pick'); await sleep(1400); const pb = G.offline().pick; want(P + 'chooser: keep is open', !!pb && !pb.no, pb); G.offline('keep'); await sleep(700); f = G.offline();
   want(P + 'keep: on, the framed box, ;offline=WxH in the link', f.on && !!f.box && !!pb && Math.abs(f.box[0] - pb.box[0]) < 2e-4 && Math.abs(f.box[3] - pb.box[3]) < 2e-4 && /;offline=\d+x\d+/.test(location.hash) && f.total > 50, { f: { on: f.on, box: f.box, total: f.total }, pb, hash: location.hash });
   let gap = 0, last = performance.now(), live = true; const tick = () => { const n = performance.now(); if (n - last > gap) gap = n - last; last = n; if (live) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   const c = G.state().vb; await cap(G.go(location.hash.replace(/;at=[^;]*/, '') + ';at=' + (c[0] + c[2] * .5 + 3).toFixed(0) + ',' + (c[1] + c[3] * .5).toFixed(0) + ',2500'), 6000); /* the reader carries on meanwhile */
-  const until = Date.now() + (o.load || 120000); while (Date.now() < until && G.offline().st === 'load') await sleep(400); live = false; f = G.offline();
+  let said = 0, seen = 0; const until = Date.now() + (o.load || 120000); while (Date.now() < until && G.offline().st === 'load') { seen++; if (/offline area/.test((document.querySelector('.gt-n.n') || { textContent: '' }).textContent)) said++; await sleep(400); } live = false; f = G.offline();
+  want(P + 'the status note named the pack while it loaded', said > 0 || seen < 4 /* in before anybody could read it */, { said, seen });
   want(P + 'ready, nothing failed, inside the budget', f.st === 'ready' && f.bad === 0 && f.bytes <= f.cap && f.held > 50, { st: f.st, n: f.n, total: f.total, bad: f.bad, left: f.left, mb: (f.bytes / 1048576).toFixed(1), cap: f.cap / 1048576 });
   want(P + 'map stayed live while loading (longest frame gap < 400 ms)', gap < 400, Math.round(gap));
   want(P + 'progress line + outline', /km/.test(f.line) && !!document.querySelector('figure.glyph .ofb') && fig.classList.contains('of-on'), { line: f.line, cls: fig.className });
