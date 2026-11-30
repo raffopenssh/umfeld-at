@@ -27,7 +27,7 @@ const glyphOfflineHarness = `
 var assert=require('assert');
 /* sizes: a 2 GB phone and data saver get the small box, a touch device the middle one */
 assert.strictEqual(ofSize(2,true,false).r,500);assert.strictEqual(ofSize(8,false,true).r,500);assert.strictEqual(ofSize(4,true,false).r,800);assert.strictEqual(ofSize(8,true,false).r,800);assert.strictEqual(ofSize(8,false,false).r,1200);
-assert.strictEqual(ofSize(2,true,false).max,750);assert.strictEqual(ofSize(8,false,false).max,2000);assert.ok(ofEst(1000)<8&&ofEst(1600)>11&&ofEst(1600)<15&&ofEst(2400)<28&&Math.abs(ofEst(1343,2074)-14.9)<1.5&&Math.abs(ofEst(1600,1600)-ofEst(1600))<1e-9&&ofMem(4000,4000)<110*.8&&ofMem(2500,2500)<56*.8&&ofMem(1500,1500)<28*.8);
+assert.strictEqual(ofSize(2,true,false).max,750);assert.strictEqual(ofSize(8,false,false).max,2000);assert.ok(ofEst(1000)<10.5&&ofEst(1600)>13&&ofEst(1600)<17.5&&ofEst(2400)<31&&Math.abs(ofEst(1343,2074)-17.4)<1.5&&Math.abs(ofEst(1600,1600)-ofEst(1600))<1e-9&&ofMem(4000,4000)<110*.8&&ofMem(2500,2500)<56*.8&&ofMem(1500,1500)<28*.8);
 /* rectangles */var rb=ofBox(16.2,48,500,900),rd=ofDim(rb);assert.ok(Math.abs(rd[0]-1000)<1&&Math.abs(rd[1]-1800)<1);assert.strictEqual(ofKmT(1600,1600),'1.6');assert.strictEqual(ofKmT(1600,1650),'1.6');assert.strictEqual(ofKmT(1000,2100).replace(/\u202f/g,' '),'1 × 2.1');assert.strictEqual(ofKmT(450,450),'0.45');
 /* the frame: the free part of the map, shrunk when it would hold more than the device's largest area */var fr=ofFrame(360,500,2,2,750);assert.deepStrictEqual(fr,[360,500,false]);fr=ofFrame(360,500,10,10,750);assert.deepStrictEqual(fr,[150,150,true]);fr=ofFrame(360,500,4,4,750);assert.deepStrictEqual(fr,[360,375,true]);
 /* the box is 2r metres a side */

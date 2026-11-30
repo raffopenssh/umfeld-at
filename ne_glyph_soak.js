@@ -458,6 +458,12 @@ export async function jump(kg, o) {
     await G.settled(SET); await sleep(100);
     want(P + name + ': the jump class is gone once it has landed', !svg.classList.contains('jmp'), svg.getAttribute('class'));
   }
+  /* the same stall without any jump: a GROUP inside the map that fades (opacity) at street level is a composited layer in user units. The point marker did, a second after a link landed — it fades by paint now. Rule + symptom: the marker comes and goes at z 4000, its group never transitions opacity, frames keep coming */
+  { const ll = G.locate().center || [16.24589, 48.00721], hp = '#pt=' + ll[0].toFixed(5) + ',' + ll[1].toFixed(5) + ';pn=soak;full;trees=h;z=4000';
+    await G.go(hp); await G.settled(SET); const g = svg.querySelector('g.pt'), cs = g ? getComputedStyle(g) : null, tp = cs ? cs.transitionProperty + ' ' + cs.transitionDuration + ' opacity ' + cs.opacity : ''; /* the default 'all 0s' is no fade */
+    want(P + 'marker: its group does not fade as a layer (no timed transition, opacity 1 on g.pt)', !!cs && !/[1-9]/.test(cs.transitionDuration) && cs.opacity === '1', tp);
+    let lo = 99; for (let i = 0; i < 3; i++) { G.go('#kg=' + kg + ';full;trees=h;z=4000'); await sleep(120); G.go(hp); const n = await framesIn(1000); lo = Math.min(lo, n); }
+    seen.push(lo); if (!want(P + 'marker toggled at street level: frames keep coming', lo >= 4, { frames_in_1000ms: lo })) { const w = await framesBack(240000); R.lines.push('  frames ' + (w < 0 ? 'still gone after 240 s' : 'back after ' + w + ' ms')); } await G.settled(SET); }
   await G.go(h0 || '#'); await G.settled(SET);
   if (o._want) return null;
   return `jump ${kg} ${R.fail ? 'FAIL' : 'PASS'} ${R.ok + R.fail} checks, ${R.fail} failed · ${((Date.now() - t0) / 1000).toFixed(1)}s · frames in 1.5 s after each jump: ${seen.join(' ')}` + (R.lines.length ? '\n' + R.lines.join('\n') : '');
@@ -541,10 +547,16 @@ export async function pack(hash, o) {
   R.lines.push(`  pack: ${f.w}×${f.h} m · ${f.held} answers · ${(f.air / 1048576).toFixed(1)} MB air · ${(f.bytes / 1048576).toFixed(1)} of ${Math.round(f.cap / 1048576)} MB · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 
   /* 3 · no network: every layer, every zoom, the finder */
-  G.fault('offline'); G.logReset(); const hit0 = f.hit + f.alt;
+  G.fault('offline'); G.logReset(); const hit0 = f.hit + f.alt, mh0 = f.missHard, asked = {};
   const base = location.hash.replace(/;at=[^;]*/, '').replace(/;to=[^;]*/, ''), xy = G.xy(lon, lat), at = z => ';at=' + xy[0].toFixed(0) + ',' + xy[1].toFixed(0) + ',' + z;
-  const look = async (k) => { s = await settle(300); want(P + 'offline ' + k + ': left=0, no picture failed', s.left === 0 && stuck(s).length === 0, { left: s.left, stuck: stuck(s) }); want(P + 'offline ' + k + ': no busy button', busy().length === 0, busy()); };
-  for (const z of [4000, 1500, 600, 300, 150]) { await cap(G.go(base + at(z)), 6000); await look('z=' + z); }
+  const look = async (k) => { s = await settle(300); want(P + 'offline ' + k + ': left=0, no picture failed', s.left === 0 && stuck(s).length === 0, { left: s.left, stuck: stuck(s) }); want(P + 'offline ' + k + ': no busy button', busy().length === 0, busy());
+    /* whole: no point of the view without a shown picture (declared at any level, photo and relief when on), and nothing asked that can only fail */
+    const o = G.offline(), g = o.gaps; o.missed.forEach(u => { if (/glyph\/tile\?|\.jpeg|\.png|\/trees\/bbox/.test(u)) asked[u] = k; });
+    want(P + 'offline ' + k + ': the view is whole (picture, photo, relief)', !!g && g.pic === 0 && g.photo === 0 && g.relief === 0, { gaps: g, z: s.z, lod: s.lod, underMiss: s.mem && s.mem.underMiss }); };
+  G.ortho(true); await sleep(200);
+  /* from street level out to the last zoom of the near levels (112 = just inside HI_LOD0): past the area the coarser level stands in */
+  for (const z of [4000, 1500, 600, 300, 150, 112]) { await cap(G.go(base + at(z)), 6000); await look('z=' + z); }
+  G.relief(true); for (const z of [112, 300, 1500]) { await cap(G.go(base + at(z)), 6000); await look('relief z=' + z); } G.relief(false);
   await cap(G.go(base + at(2500)), 6000); await settle(200);
   G.view('obs'); await look('observed'); G.view(''); await look('declared');
   G.change(true); await look('change'); G.change(false);
@@ -560,9 +572,8 @@ export async function pack(hash, o) {
   G.guide(null); await sleep(200);
   G.trees(false); await sleep(200); G.trees(true); await look('trees again');
   f = G.offline(); L = G.log();
-  const hard = f.missed.filter(u => /glyph\/tile\?|\.jpeg|\.png|apex|\/trees/.test(u));
   want(P + 'offline: served from the pack', f.hit + f.alt - hit0 > 20, { hit: f.hit, alt: f.alt, hit0 });
-  if (hard.length) R.warn.push(P + hard.length + ' picture(s) asked beyond the pack: ' + hard.slice(0, 3).join(' '));
+  want(P + 'offline: nothing was asked that the pack does not hold (no picture, photo, relief or crown request that can only fail)', f.missHard === mh0, { n: f.missHard - mh0, asked });
   want(P + 'offline: no js error', L.errors.length === 0, L.errors.map(x => x.m + ' @' + x.at));
 
   /* 4 · smaller, then released; the page is live again */

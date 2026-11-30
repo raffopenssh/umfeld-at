@@ -395,17 +395,19 @@ from the page's LRUs is asked again and answered from the pack — so pan, zoom,
 |---|---|
 | **start** | export ▾ menu → row *offline* → **choose area…** (no permanent control); link token `;offline` / `;offline=WxH`; hook `neGlyph.offline(true \| 'pick' \| 'keep' \| 'cancel' \| {w,h} \| false)` |
 | **chooser** (`ofPick`) | the map goes full screen (css) and moves under a frame; a milky veil (one `box-shadow`, no blur) lies over what stays out, also over a filter's veil. The bar: `1.3 × 2 km · needs about 19 of 56 MB free in this tab`, a meter along its bottom edge, *cancel* / *keep* (Esc / Enter). Zoomed out past the device's largest area the frame shrinks and turns dashed. Taps select nothing, follow is suspended; leaving full screen (back button) = cancel. Nothing is fetched before *keep*. The view returns to where the reader was |
-| **what** (`ofPlan`) | crowns (apex LOD 0·1 + flags), pictures of all LODs: declared + the profile in view first, then observed, change, roads even when off; tree sheet LOD 2; photo z 12–18 (z ≤ 15 and LOD 0 over twice the box — the zoomed-out view); relief z 13–17; species dictionary |
-| **size** (`ofSize`) | default 1 / 1.6 / 2.4 km, largest 1.5 / 2.5 / 4 km a side, cap 28 / 56 / 110 MB by `deviceMemory` / touch / data saver. `ofEst` ≈ 3.6 MB a km² + 2.5 + edge (air), × 1.3 in memory — re-measure when a layer is added |
+| **what** (`ofPlan`) | crowns (apex LOD 0·1 + flags), pictures of all LODs: declared + the profile in view first, then observed, change, roads even when off; tree sheet LOD 2; photo z 12–18; relief z 13–17; species dictionary |
+| **reach** (`ofReach`, `ofUnder`, `ofUz`) | three rings, the dearer the level the tighter: **the box** (crowns, LOD 1, photo z 16–18, relief z 17) · **twice the box** (LOD 0, photo z 15, relief z 15–16) · **the widest view of the near levels** (z = `HI_LOD0`, ~5 km wide, as tall as the screen, centred on the box: LOD 2, photo z 12–14, relief z 13–14). Contract: **from the box's centre every zoom from street level out to `HI_LOD0` is whole** — where the level in use ends, the next coarser one the pack holds is laid beneath (pictures: the page's own under-LOD rule; photo: the sheet beneath, `ot.uz`). Crowns and relief end with their ring; farther out than `HI_LOD0` the map thins to the overview |
+| **quiet** (`ofSkip`, `ofSkipU`) | while the signal is away, what the pack does not hold is **not asked** (no shimmering placeholder, no retry timer, no failing request); `ofWake` runs the tile pass again when the signal is back |
+| **size** (`ofSize`) | default 1 / 1.6 / 2.4 km, largest 1.5 / 2.5 / 4 km a side, cap 28 / 56 / 110 MB by `deviceMemory` / touch / data saver. `ofEst` ≈ 3.6 MB a km² + 5 (the rings) + edge (air), × 1.3 in memory — re-measure when a layer is added |
 | **while loading** | the map stays live: ≤ `OF_PAR` in flight, 1 while the page's own tiles load or fingers are down, nothing decoded. Progress = the card's rule (the line under its head) + the line under the link icon; a dashed outline marks the box; the menu row says `resize · stop/release` and the figures |
 | **serve** | hard classes (tile, photo, apex, relief) from the pack at once; soft ones (flags, cell docs, dictionary) only when down or failed. Another pixel density stands in when down; photo zoom is capped at 18 when down |
 | **follow** | the default box follows the walker while a signal lasts; a chosen box stays where it was put |
 | **accounting** | once per chosen area `GET /api/v1/ne/glyph/offline?w=&h=` (metres only, never where; `X-Export-Key` when the reader has one): export gate + ledger kind `offline`, bytes = the estimate. 429 → the area is released with a hint. `docs/accounts.md` |
 
 Triage: `neGlyph.offline()` → `{on, st: load|ready|part, w, h, box, n, total, bad, held, by{class}, bytes, cap, hit, alt, miss, missed[], line}`;
-`missed` = the last 12 URLs asked while down that the pack did not hold (outside the box is expected).
+`missed` = the last 12 URLs asked while down that the pack did not hold, `missHard` = how many of them were pictures / photo / relief / crowns (must stay 0: those are skipped, not asked), `gaps{pic,photo,relief}` = points of a 12 × 12 grid over the view that no shown picture covers (0 = whole).
 Soak: `m.pack()` (chooser → keep → loads while panning → `fault('offline')` → every zoom and layer, a walk,
-tree in sight, tallest in range → resize → release → live again); part of `m.run()`. The step refuses to
+tree in sight, tallest in range → resize → release → live again); part of `m.run()`. Every offline view must be **whole** (`gaps` all 0, z 4000 → 112, photo and relief on) and **quiet** (`missHard` unchanged). The step refuses to
 run in a tab that gets no animation frames (a throttled headless tab cannot zoom).
 
 ## Tile cache — RAM, disk, ETag
@@ -921,10 +923,22 @@ transition and animation in the map off for the two frames that commit the jump 
 wheel step stays under 1.5× and keeps its fades. Same family as the WebView freeze (§Field diagnostics,
 `NOLIVE`): a composited layer of the magnified SVG. **Rule: nothing inside `svg.glyph` may be mid-fade, or hold
 `will-change`, across a viewBox write that changes the scale a lot** — a new transition on a map group is covered
-by `jmp`, a new way of writing the viewBox must go through `setVB`. Guard: `m.jump(kg)` (six jumps, two of them zoom-in; each also checks the rule itself — `jmp` set at the write, nothing in the map mid-fade — four jumps out: street
+by `jmp`, a new way of writing the viewBox must go through `setVB`. Guard: `m.jump(kg)` (six jumps, two of them zoom-in, plus the marker case below; each also checks the rule itself — `jmp` set at the write, nothing in the map mid-fade — four jumps out: street
 level → KG card, z 400 with overlays still fading in → KG card, street level → Austria, settled z 400 → card;
 ≥ 5 frames in the 1.5 s after each, `jmp` gone after landing; ~20 s; in `run`, `{jump:false}` skips).
-The first cut covered zooming out only; the final soak then stalled once on the way IN (z 300 with overlays fading → the sight link at z 4000, the end of the offline step; same compositor signature, reproduced 1 in 2 with the probe scenario *locate fed → `m.offline()`*, 0 in 6 after) — hence both directions. A `#` alone is no view: test jumps to Austria with `#z=1`.
+The first cut covered zooming out only; the final soak then stalled once on the way IN (the sight link at z 4000, the end of the offline step) and the rule was widened to both directions on six clean reruns. **That was half the cure** — measured afterwards with the fix switchable (`KX=ujmp` = `vbJump` off): the scenario stalls 4 in 9 without it and still 7 in 24 with it; with the second cause below fixed it is 0 in 30 with `vbJump` and 4 in 6 without — both are needed. A `#` alone is no view: test jumps to Austria with `#z=1`.
+
+**The stall of 2026-11-30, second cause (a group fading at street level, no jump involved) — a page bug, fixed.** Scenario
+*link to z 4000 with a point → position pin fed → fix*: no frame from the moment of the fix, `Compositor` at 99 %, 7 in 10.
+`KX=tr` → 0 in 10; transitions off on `g.ov` only → 4 in 10; **off on `g.pt` only → 0 in 10**. The point marker was a
+group with `transition:opacity` (and a drop-shadow child): hiding it when the pin takes over fades a composited layer in
+user units at ×210. Fix: the marker fades by **paint** — `fill-opacity` / `stroke-opacity` of its two circles, no group
+opacity, so no layer — the same 0.25 s fade to the eye; 0 in 20, then 0 in the reruns below. **Rule: a small element inside
+`svg.glyph` that appears and disappears fades by paint properties, never by the opacity of a group.** Guard: the last case
+of `m.jump` (marker toggled three times at z 4000, frames counted, `g.pt` must not transition `opacity`). How it was found —
+and how to do it again: a scenario file that stalls often (`-f`, 10 runs = one rate), then CSS injected by the scenario
+itself to switch ONE selector's transition off per run set; a rate of 0 in 10 against 7 in 10 names the element. One run
+proves nothing here: the same scenario gave 2 in 8 and 0 in 10 an hour apart.
 
 **Faster runs.** The server's tile rendering is the wall clock, not the checks: drive one page per
 KG in the same browser (`run({kgs:[kg], spots:1, seed})` in each) — two WebKit pages finish in
