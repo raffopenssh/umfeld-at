@@ -194,7 +194,7 @@ export async function run(o) {
       }
       /* filter (docs/ne-filter.md): ;f= round trip, worker bins + tiles complete, veil group shown, counts sane, chips, legend row, label input canonicalised, LOD-2 readout, clear */
       if (o.filter !== false) {
-        const fw = async () => { const until = Date.now() + 60000; /* a cold filter index builds its 4 bins × 16 blocks in ~20–40 s after a restart (fidx srtm block … in the log) */ let f = G.filter(); while ((f.pending > 0 || (f.bins === 0 && f.f)) && Date.now() < until) { await sleep(150); f = G.filter(); } return f; };
+        const fw = async () => { const until = Date.now() + 60000; /* a cold filter index builds its 4 bins × 16 blocks in ~20–40 s after a restart (fidx srtm block … in the log) */ let f = G.filter(); while ((f.pending > 0 || (f.bins === 0 && f.f) || f.readout === '\u2026' /* the selection's own count is still on its way (a server ask) */) && Date.now() < until) { await sleep(150); f = G.filter(); } return f; };
         s = await go(`#kg=${kg};full;z=200;f=d=geb+bau,sl>=3`); let F = await fw(); await layers(P + 'filter/200', s, { view: '', lod: 0 });
         want(P + 'filter applied', F.f === 'd=bau+geb,sl>=3' && F.open && !F.ignored.length && /;f=d=bau\+geb,sl>=3(;|$)/.test(decodeURIComponent(location.hash)), { f: F.f, hash: location.hash });
         want(P + 'filter bins complete', F.bins > 0 && F.pending === 0 && F.cells > 0 && F.match >= 0 && F.match <= F.cells, { bins: F.bins, pending: F.pending, cells: F.cells, match: F.match });
@@ -545,10 +545,11 @@ export async function pack(hash, o) {
   let said = 0, seen = 0; const until = Date.now() + (o.load || 120000); while (Date.now() < until && G.offline().st === 'load') { seen++; if (/offline area/.test((document.querySelector('.gt-n.n') || { textContent: '' }).textContent)) said++; await sleep(400); } live = false; f = G.offline();
   want(P + 'the status note named the pack while it loaded', said > 0 || seen < 4 /* in before anybody could read it */, { said, seen });
   want(P + 'ready, nothing failed, inside the budget', f.st === 'ready' && f.bad === 0 && f.bytes <= f.cap && f.held > 50, { st: f.st, n: f.n, total: f.total, bad: f.bad, left: f.left, mb: (f.bytes / 1048576).toFixed(1), cap: f.cap / 1048576 });
+  want(P + 'the finder\'s photo is in the pack', f.by && f.by.photo > 50, f.by);
   want(P + 'map stayed live while loading (longest frame gap < 400 ms)', gap < 400, Math.round(gap));
   want(P + 'progress line + outline', /km/.test(f.line) && !!document.querySelector('figure.glyph .ofb') && fig.classList.contains('of-on'), { line: f.line, cls: fig.className });
   let L = G.log(); want(P + 'load: no js error', L.errors.length === 0, L.errors.map(x => x.m + ' @' + x.at));
-  R.lines.push(`  pack: ${f.w}×${f.h} m · ${f.held} answers · ${(f.air / 1048576).toFixed(1)} MB air · ${(f.bytes / 1048576).toFixed(1)} of ${Math.round(f.cap / 1048576)} MB · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  R.lines.push(`  pack: ${f.w}×${f.h} m · ${f.held} answers · ${(f.air / 1048576).toFixed(1)} MB air · ${(f.bytes / 1048576).toFixed(1)} of ${Math.round(f.cap / 1048576)} MB · ${((Date.now() - t0) / 1000).toFixed(0)} s · ${Object.keys(f.by || {}).sort().map(k => k + ' ' + f.by[k]).join(', ')}`);
 
   /* 3 · no network: every layer, every zoom, the finder */
   G.fault('offline'); G.logReset(); const hit0 = f.hit + f.alt, mh0 = f.missHard, asked = {};
