@@ -505,6 +505,10 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
       ;full               full resolution (res-12 tiles)      ;nofull  no automatic full res at the deepest zoom
       ;trees              every tree as a ring of its crown (srtm apices; any profile; drawn from the near
                           tiles, ≥110×)
+      ;sight              the tree finder (phones): one tap on the position button pins the reader's position at
+                          the deepest zoom with the compass and the trees in height colours, and the tree the phone
+                          points at is ringed and named (height, species where known, metres ahead). Nothing is
+                          asked without that tap; on a desktop the link just shows the place and the trees.
       ;trees=h            the same trees coloured by HEIGHT, to read stand structure: a ramp over 3–45 m (bright =
                           tall on a dark page, dark = tall on a light one), the ground stepped back. Far out a
                           hexagon takes the colour of its top height (9 of 10 tree tops stand below); once a hexagon

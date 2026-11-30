@@ -902,6 +902,29 @@ sheet's opacity (`.843` = `neGlyphTreeSheetAlpha`). With the alpha in the pixels
 composited twice — a pale stripe along every tile seam, 3+ screen px at LOD 2. Clipping the ring instead leaves an
 anti-aliased dark hairline. Crown marks (`.ap`) are siblings of `g.sh`. Tile key `/o`, URL `&o=1` (cache bust).
 
+## Tree in sight — the tree finder, `;sight` (`ne_glyph_sight.go`, 2026-11-30)
+
+Field report: readers standing among the rings could not tell which ring was the tree in front of them (all rings
+alike, map north-up, a fix wider than the crown spacing). What the page does now, **only** while the position is
+pinned (locate stage 2), the crowns are in height colours and the view is ≥ `SG_Z` 1000 ×:
+
+| What | How | Where |
+|---|---|---|
+| **One tap less to think about** | the second locate tap (`lcPin`) also switches the trees on in height colours; `lcOff` puts back what the reader had (`lc.tr`) | `lcPin`, `lcOff` |
+| **Ring** | one accent ring (page-colour hairlines) around the crown the phone points at; dashed second ring on a rival the fix cannot tell apart; filled within 3 m. HTML in `.glyph-lc` (`.sgr`), placed by `sgSync` from `lcSync`'s screen matrix — pans, pinches, follow move it with the map; never in the SVG | `sgShow`, `sgSync`, `sgOne` |
+| **Label** | `tree 19.8 m · beech · 8 m ahead ›` (rival: `· the taller` / `the left one` instead of the species; `here` within 3 m; `away` without a heading). In the card's own trees line (`treeBlock` → `.tsh`: *in view · trees* reads *in sight*), and that line is what a **folded** card keeps (`.glyph-tip.min.sgv`); with the card closed it is the chip `.glyph-sg` top-left of the map. A tap pins that tree = its card (`apPin`); while a tree card is open the sight rests | `sgLabel`, `sgTap`, `sgRowHTML` |
+| **Movement analysis** | `sgMotion`: course over ground from the fixes of the last 5 s when the receiver sends none, a step must beat the accuracy; `walk` = 0.5–3.5 m/s. `sgHeading`: compass, pulled 35 % to the course while walking and the two agree within 40°; course alone without a compass (also feeds the beam: `hdSet(…,'gps')`). `sgChoose`: cone 20° + compass tolerance + `atan(acc/d)·0.6` (near trees may sit off-axis, far ones not), cost = m along + 2.2 × m across, ≤ 15 % bonus for height, hysteresis × 0.72 and 350 ms hold, never beyond 30 m, nothing in the cone → nothing | `neGlyphSightCoreJS`, `TestGlyphSight` |
+| **A walker's dot is not damped** | `lcFix` took steps < 0.35 × accuracy as a third of themselves (standing still ≠ trembling) — under trees every walking step is such a step and the dot stayed ~3 m behind. Not while `sg.walk` | `lcFix` |
+| **Follow no longer starves** | a receiver at a steady 1 Hz interrupted every glide just before it landed, and follow / link / KG hang on the landing (`lcAfter`); an interrupted glide now runs it | `lcMove` (`cut`) |
+| **Look-ahead** | while walking the dot sits 20 % of the view behind the middle on the course (`lcLead` in `lcTo` / `lcOffC`); off when standing, under reduced motion | `lcLead` |
+| **Weak signal** | no request: everything reads the apex tiles in memory. Walking, the apex tile 120 m ahead is fetched early (`sgAhead`, not while the peer's group is shut). Tile under the reader never arrived + network shut → the label says `no signal · the trees here are not loaded yet` instead of showing nothing | `sgAhead`, `sgShow` |
+| **Link** | `;sight` is written while the finder runs. Read on a phone: the locate button pulses (`.ask`), one hint, and **one tap** goes the whole way (`sg.auto` → `lcPin` on the first fix; the iOS compass permission is asked inside that tap). Never without the tap (Datenschutz 2.6). A failed start keeps the wish for the retry; switching the finder off drops it. Desktop (no coarse pointer): nothing asked, one hint, the token stays in the address to pass on | `sgLink`, `sgLinked`, `applyHash` |
+
+Cost: `sgKick` (fix, heading write, crowns redrawn) → `sgRun` at most every 100 ms and only when position (0.3 m),
+heading (2°), accuracy or data changed; one pass over the apex tiles within 30 m (box reject per apex), two
+transform writes, one text write. No vibration, no sound, no animation at rest. Hooks: `neGlyph.sight()` →
+`{want, tree, rival, text, where: 'card'|'map', walk, course, heading, cover}`; soak step *tree in sight*.
+
 ## Tree heights in colour — `;trees=h` (`ne_glyph_th.go`, 2026-11-26)
 
 A second reading of the trees layer, for **stand structure** (even-aged plantation · layered plenter · old-growth

@@ -166,6 +166,10 @@ export async function run(o) {
           /* compass (stage 2): a fed heading turns the beam and marks the button; nothing of it reaches the link */
           await G.locate({ heading: 90 }); await sleep(500);
           const bm = lg.querySelector('.lcb');
+          { /* tree in sight (ne_glyph_sight.go): pinning switched the trees to height colours, the link says ;sight, and where a tree stands in the beam it is ringed and named in the card's trees line (or the map chip with the card closed) */
+            await sleep(700); const sg = G.sight(), row = document.querySelector('.glyph-tip .tsh.sg'), chip = document.querySelector('.glyph-sg.on'), ring = lg.querySelector('.sgr.on');
+            want(P + 'tree in sight: heights on, ;sight in the link, label and ring agree', sg.want === true && /;trees=h/.test(location.hash) && /;sight(;|$)/.test(location.hash) && (sg.tree ? !!ring && /^tree \d/.test(sg.text) && !!(row || chip) && !lg.closest('svg') : !ring && !row && !chip), { sg, hash: location.hash });
+          }
           want(P + 'locate compass beam on a heading (stage 2 only)', G.locate().compass === true && G.locate().heading === 90 && lg.classList.contains('hd') && /rotate\(90/.test(bm.style.transform) && lb.classList.contains('hd') && !/head|compass/.test(location.hash), { st: G.locate(), tf: bm.style.transform, cl: lg.className });
         }
         want(P + 'locate sent no coordinate (the KG under the point is worked out in the browser)', !performance.getEntriesByType('resource').some(e => /glyph\/cell\?lon=|[?&](lon|lat|pt)=/.test(e.name) && e.name.includes(ll[0].toFixed(3))), null);
