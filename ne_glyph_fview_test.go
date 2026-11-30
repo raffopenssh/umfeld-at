@@ -112,6 +112,22 @@ func TestNEFilterView(t *testing.T) {
 	if p, _ := v["profile"].(map[string]interface{}); p == nil || p["cells"] != v["cells"] {
 		t.Errorf("profile: %v", v["profile"])
 	}
+	// ov=: the overlay blocks' sums of the box ride in the same answer, in the tile header's grammar — only when asked
+	if _, ok := v["ov"]; ok {
+		t.Errorf("ov without ov=")
+	}
+	o, _ := get("/api/v1/ne/filter?" + box + "&f=d=geb,sl>=3&view=1&ov=chg,dif,rd,bogus&t=1")["ov"].(map[string]interface{})
+	if len(o) != 3 || !strings.HasPrefix(fmt.Sprint(o["chg"]), "chg=0,0;dlu=") || !strings.HasPrefix(fmt.Sprint(o["dif"]), "dif=0,0,0;cmp=0") || !strings.HasPrefix(fmt.Sprint(o["rd"]), "rd=") {
+		t.Errorf("ov: %v", o)
+	}
+	if got := neFilterOvParse("subc,sub,x"); len(got) != 2 || neFilterOvParse("x") != nil || !neFiltUsesChg(neFiltParse("sl>=3,chg=conf")) || neFiltUsesChg(neFiltParse("sl>=3")) {
+		t.Errorf("ov parse / chg term")
+	}
+	for _, w := range []string{"fzOv(v)", "fzOv('sub')"} {
+		if !strings.Contains(neGlyphScript, w) {
+			t.Errorf("ne_glyph.go no longer reads %s — the overlay blocks would sum whole tiles again", w)
+		}
+	}
 	expr := neFiltParse("d=geb,sl>=3")
 	nr := neFilterNearest(expr, []neFilterViewBin{{i: i, j: j, bin: b, m: b.eval(expr)}}, 16.3125, 48.2125)
 	if nr == nil || nr["approx"] != nil {

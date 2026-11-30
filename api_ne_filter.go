@@ -237,6 +237,11 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 	}
 	var hits []hit
 	var vbins []neFilterViewBin
+	var ov map[string]bool // view=1&ov=: the overlay blocks' sums of the box (api_ne_filter_ov.go)
+	var boxIDs []uint64
+	if wantView && partial == 0 {
+		ov = neFilterOvParse(q.Get("ov"))
+	}
 	for _, res := range bins {
 		if !res.ok || res.bin == nil {
 			continue
@@ -267,6 +272,9 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 			cells++
 			if wantView {
 				in = append(in, int32(k))
+				if ov != nil {
+					boxIDs = append(boxIDs, id)
+				}
 			}
 			if res.m[k] == 0 {
 				continue
@@ -316,6 +324,10 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 	}
 	if wantView {
 		neFilterViewAdd(out, expr, vbins, q.Get("near"))
+		if ov != nil {
+			win, _ := neParseWin(q.Get("t"))
+			out["ov"] = neFilterViewOv(ov, expr, boxIDs, bw, bs, be, bn, win, q.Get("raw") == "1")
+		}
 		// the page holds notice and attribution already; the headers carry them
 		delete(out, "attribution")
 		delete(out, "link")

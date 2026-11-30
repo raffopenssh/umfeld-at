@@ -227,8 +227,10 @@ func neRoadLoad(g *neGlyphTileGeom, w, s, e, n float64, m *neGlyphRoadsMeta) []n
 			}
 			m.rmb[b] += inKm
 		}
-		m.n++
-		m.cls[cls]++
+		if inKm > 0 { // counted where it runs: a way that only crosses the query margin is not in the box
+			m.n++
+			m.cls[cls]++
+		}
 		out = append(out, ln)
 	}
 	return out

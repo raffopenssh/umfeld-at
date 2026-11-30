@@ -872,8 +872,20 @@ with no match at all — and an empty view was a blank veil with no word about i
 answer of `GET /api/v1/ne/filter?bbox=<view>&f=&view=1&near=<centre>` (`api_ne_filter_view.go`): `fltSum()`
 (row, legend line, `neGlyph.filter()`), the legend head and land-use bar (`fzN`, `fzProf`), the in-view note
 and the loading line. Exact H3 centres in the box — the same cells `/ne/stats/unit?bbox=` counts (invariant
-7b). Wider views keep the tile sums (there a tile is small against the view). The change / diff / roads /
-subsidy legend blocks are still tile sums.
+7b). Wider views keep the tile sums (there a tile is small against the view).
+
+**Overlay blocks too** (`api_ne_filter_ov.go`): the same ask names the overlays that are on —
+`&ov=chg,dif,rd,sub|subc[&t=<window>][&raw=1]` (`fzOvQ`, part of the ask's key) — and the answer carries
+`ov{chg,dif,rd,sub}`, each the sums of the box in the grammar of that tile's `X-NE-Tile` header. `fzOv(v)`
+puts them in place of the tiles' headers in `hiSum` / `subSum`, so the legend's change, diff, roads and
+subsidy blocks count the view (subsidy at the near levels only). No request of its own, nothing painted,
+nothing written: change = the KGs' logs in the change LRU (changed cells only; veiled by `f=` only when
+the expression has a `chg` term, as the tile), diff = one `neCollect` over the box's cells, roads = one
+R-tree query clipped to the box, subsidy = the bins in the block cache the subsidy tiles filled (never a
+peer request the tiles did not make; peer down → the block says so). The counting rules are shared with
+the tiles (`neGlyphChgCount`, `neDifKind`, `neRoadLoad`, `neSubSum`, `neSubPolyCount`); the box differs
+from a tile only in membership — exact centre in the half-open box, where the diff tile also counts its
+painted rim. Measured for a full 0.04° box (43.7 k cells): +3 ms change, +30 ms diff, ~0 roads; +0.15 KB.
 
 **Empty view → notice** (`ne_glyph_fview.go`, `.glyph-fz`, the card's glass and `.sh` heading, the filter
 chips' look): *no match in view · N cells*, one row per condition with its count alone in this view

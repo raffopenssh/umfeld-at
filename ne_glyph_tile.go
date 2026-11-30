@@ -352,17 +352,7 @@ func (m *neGlyphTileMeta) String(ms int64, view string) string {
 		}
 		s += fmt.Sprintf(";obs=%d;trees=%d;tmax=%d;th=%s", m.obs, m.trees, m.treeMax, strings.Join(th, ","))
 	case "chg":
-		d := make([]string, 9)
-		for g := range m.dlu {
-			d[g] = strconv.FormatInt(m.dlu[g], 10)
-		}
-		s += fmt.Sprintf(";chg=%d,%d;dlu=%s", m.conf, m.cand, strings.Join(d, ","))
-		if m.first != "" {
-			s += ";at=" + m.first + "," + m.last
-		}
-		if !m.win.zero() {
-			s += ";win=" + m.win.String()
-		}
+		s += m.chgString()
 		if m.flt != nil {
 			s += fmt.Sprintf(";fout=%d;fpend=%d", m.flt.Out, m.flt.Pending)
 		}
@@ -630,31 +620,7 @@ func neGlyphTileRenderFH(lod neGlyphLOD, i, j int, view string, raw bool, win ne
 				if m.flt != nil && m.flt.match(id, lon, lat) == 0 {
 					continue
 				}
-				if f := cu.FirstAt; len(f) >= 10 {
-					if f = f[:10]; m.first == "" || f < m.first {
-						m.first = f
-					}
-				}
-				if l := cu.AnyAt; len(l) >= 10 && l[:10] > m.last {
-					m.last = l[:10]
-				}
-				ci, at := neGlyphIdxChgCand, cu.AnyAt
-				if cu.Confirmed {
-					m.conf++
-					ci, at = neGlyphIdxChgConf, cu.LastAt
-					moved := 0
-					for q := 0; q < 9; q++ {
-						m.dlu[q] += int64(cu.DLU[q])
-						if cu.DLU[q] > 0 {
-							moved += cu.DLU[q]
-						}
-					}
-					if float64(moved) >= 0.1*neCellAreaM2(id) || cu.DN != 0 {
-						ci = neGlyphIdxChgConf2
-					}
-				} else {
-					m.cand++
-				}
+				ci, at := neGlyphChgCount(&m, id, cu)
 				neFillPoly(pimg, poly[:np], neGlyphChgIdx(ci, neGlyphAge(at, head, full, gone)))
 			}
 		}
@@ -1715,4 +1681,51 @@ func handleNEGlyphSoakJS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store") // a test driver must always get the current build
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	_, _ = w.Write(neGlyphSoakJS)
+}
+
+// chgString — the change sums as they ride in X-NE-Tile (and in the view's ov.chg, api_ne_filter_ov.go).
+func (m *neGlyphTileMeta) chgString() string {
+	d := make([]string, 9)
+	for g := range m.dlu {
+		d[g] = strconv.FormatInt(m.dlu[g], 10)
+	}
+	s := fmt.Sprintf(";chg=%d,%d;dlu=%s", m.conf, m.cand, strings.Join(d, ","))
+	if m.first != "" {
+		s += ";at=" + m.first + "," + m.last
+	}
+	if !m.win.zero() {
+		s += ";win=" + m.win.String()
+	}
+	return s
+}
+
+// neGlyphChgCount — one changed cell into the sums; the palette tone and the timestamp its age is taken
+// from. ONE rule for the change tile and the view's figures.
+func neGlyphChgCount(m *neGlyphTileMeta, id uint64, cu *neCellCum) (ci int, at string) {
+	if f := cu.FirstAt; len(f) >= 10 {
+		if f = f[:10]; m.first == "" || f < m.first {
+			m.first = f
+		}
+	}
+	if l := cu.AnyAt; len(l) >= 10 && l[:10] > m.last {
+		m.last = l[:10]
+	}
+	ci, at = neGlyphIdxChgCand, cu.AnyAt
+	if cu.Confirmed {
+		m.conf++
+		ci, at = neGlyphIdxChgConf, cu.LastAt
+		moved := 0
+		for q := 0; q < 9; q++ {
+			m.dlu[q] += int64(cu.DLU[q])
+			if cu.DLU[q] > 0 {
+				moved += cu.DLU[q]
+			}
+		}
+		if float64(moved) >= 0.1*neCellAreaM2(id) || cu.DN != 0 {
+			ci = neGlyphIdxChgConf2
+		}
+	} else {
+		m.cand++
+	}
+	return ci, at
 }

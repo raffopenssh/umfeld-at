@@ -268,6 +268,7 @@ const (
 // the counts. Returns false when nothing could be painted (caller falls
 // back to the hexagons).
 func neGlyphSubPaintPolys(img *image.Paletted, g *neGlyphTileGeom, bins []neSubPolyBin, w, s, e, n float64, strokes bool, m *neGlyphSubMeta) {
+	neSubPolyCount(bins, w, s, e, n, m)
 	var buf [][][2]float64
 	for _, pb := range bins {
 		mp := neSubPolyMapOf(g, pb.i, pb.j)
@@ -276,28 +277,6 @@ func neGlyphSubPaintPolys(img *image.Paletted, g *neGlyphTileGeom, bins []neSubP
 			r := &pb.p.Recs[k]
 			if len(r.Rings) == 0 {
 				continue
-			}
-			// counts: once per Schlag — in the tile whose box holds its first vertex,
-			// from the bin that holds that vertex (a Schlag touching two bins is in both)
-			if r.Flags&2 == 0 {
-				p0 := r.Rings[0][0]
-				if p0[0] >= 0 && p0[0] < neSubPolyUnits && p0[1] >= 0 && p0[1] < neSubPolyUnits {
-					lon := (float64(pb.i) + float64(p0[0])/neSubPolyUnits) * neSubBinDeg
-					lat := (float64(pb.j) + float64(p0[1])/neSubPolyUnits) * neSubBinDeg
-					if lon >= w && lon < e && lat >= s && lat < n {
-						m.pchg[r.Chg]++
-						if r.Chg != 5 {
-							m.pn++
-							m.pha += r.Area
-						}
-						switch r.Chg {
-						case 4:
-							m.pnew += r.Area
-						case 5:
-							m.pgone -= r.DArea
-						}
-					}
-				}
 			}
 			m.poly = true
 			var ok bool
@@ -427,4 +406,41 @@ func neSubSchlagAt(lon, lat float64) map[string]interface{} {
 		o["clipped"] = true
 	}
 	return o
+}
+
+// neSubPolyCount — the Schlag sums of a box (pn, pchg, pha, pnew, pgone) without a picture: ONE rule for
+// the subsidy tile and the view's figures (api_ne_filter_ov.go).
+func neSubPolyCount(bins []neSubPolyBin, w, s, e, n float64, m *neGlyphSubMeta) {
+	for _, pb := range bins {
+		m.year, m.prev, m.rel = pb.p.Year, pb.p.Prev, pb.p.Release
+		for k := range pb.p.Recs {
+			r := &pb.p.Recs[k]
+			if len(r.Rings) == 0 {
+				continue
+			}
+			m.poly = true
+			// counts: once per Schlag — in the tile whose box holds its first vertex,
+			// from the bin that holds that vertex (a Schlag touching two bins is in both)
+			if r.Flags&2 == 0 {
+				p0 := r.Rings[0][0]
+				if p0[0] >= 0 && p0[0] < neSubPolyUnits && p0[1] >= 0 && p0[1] < neSubPolyUnits {
+					lon := (float64(pb.i) + float64(p0[0])/neSubPolyUnits) * neSubBinDeg
+					lat := (float64(pb.j) + float64(p0[1])/neSubPolyUnits) * neSubBinDeg
+					if lon >= w && lon < e && lat >= s && lat < n {
+						m.pchg[r.Chg]++
+						if r.Chg != 5 {
+							m.pn++
+							m.pha += r.Area
+						}
+						switch r.Chg {
+						case 4:
+							m.pnew += r.Area
+						case 5:
+							m.pgone -= r.DArea
+						}
+					}
+				}
+			}
+		}
+	}
 }

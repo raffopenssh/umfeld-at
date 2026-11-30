@@ -241,6 +241,8 @@ GET /api/v1/ne/filter?bbox=w,s,e,n|kg=|adm=&f=[&format=count|cells|h3|geojson]
                                             (cells per dominant group) and, with near=lon,lat and no match in the box, nearest
                                             {lon, lat, m, deg[, approx]}. It never waits for a bin (partial_bins > 0 → ask again)
                                             and leaves attribution/notice to the headers.
+                                            &ov=chg,dif,rd,sub|subc[&t=<window>][&raw=1] adds ov{}: per overlay the sums of the
+                                            box in the grammar of that tile's X-NE-Tile header (exact cell centres in the box).
 GET /api/v1/ne/filter/fields                the field catalogue: {fields[]: {id, label, kind (num|set|bits|flag|bucket|sites),
                                             unit, plane (core|ext), dtype, scale, nodata, members[], labels[], edges[], min, max,
                                             source, group}, words{}, presets[], grammar, bin_deg, histogram{field: {known,
