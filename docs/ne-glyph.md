@@ -1205,3 +1205,21 @@ H3 res-10 hexagon holding ≥ 1 LiDAR apex ≥ 3 m, rolled up exactly to coarser
 - Check: `/#trees` → sheet + chip (also: plain `/`, tap the trees icon without touching the map → sheet < 1 s) *547 … trees · Austria*; `#kg=63330;full;trees;z=12` → res-8 sheet over the coarse
   tiles, legend *whole view · trees*; `z=40` → res 9/10 sheet, no `tree/` tile; `z=115` → crowns, no `.tro path`; card row on a KG, a Gemeinde,
   `adm=6`, a Natura 2000 site.
+
+## Pan budget
+
+A drag on a slow phone (probe: `node scripts/glyph_pan_probe.js`, CPU ×4, real touches, WebView
+path = one `setVB` commit per frame) must show no frame gap above 120 ms. Rules that keep it so:
+
+- **Gesture gate** (`gst`/`gLater`/`gRun`, next to `var live=`; off with `?kx=gate`): anything
+  that is not the picture itself — legend, status line, scale bar, toolbar fit, hash, filter
+  readout, sample-veil loads — is put off until the fingers are up. New per-commit work goes
+  behind `gLater`.
+- **Class `mv`** on the svg while the picture moves: CSS drops paint that costs frames and is not
+  missed in motion. The filter's national border stroke (0.5 MB outline) was the whole stall.
+- No layout reads per commit (`svgRect()` cache), `style.display` written only on change, tile
+  recency is a stamp (`lru`), tile ordering (`vf`) at most every 400 ms under a finger.
+- The res-9 sample veil (`fv9`) is built in 0.25° blocks, one per task, never under a finger.
+
+Triage: `PROFD=n` (CPU profile of drag n alone), `CSS='<rule>'` (paint bisect by hiding a layer).
+Open: 0.3–1 s of gaps right after release while new tiles load and deferred work runs.
