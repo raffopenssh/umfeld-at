@@ -7,7 +7,8 @@
 //
 //	ring    one thin accent ring around the crown the phone points at (HTML in the position
 //	        overlay .glyph-lc — never in the SVG, a transform per update, nothing repaints)
-//	label   "tree 19 m · beech · 8 m ahead ›" — height, species (where known) and distance are
+//	label   "tree 19 m · beech · 8 m · 1 o'clock ›" behind a small dial (the height dot as a clock face,
+//	        its hand on the tree; 12 = where the phone points) — height, species (where known) and distance are
 //	        what a reader can check against the real tree; a tap opens that tree's card. It lives in the card's own trees line
 //	        ("in view · trees" reads "in sight" meanwhile) and that line stays when the card is
 //	        folded; only with the card closed it is a glass chip top-left of the map
@@ -52,6 +53,8 @@ const neGlyphSightCSS = `
 .glyph-sg.on{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition:opacity .2s,transform .2s}
 .glyph-sg .k{flex:none;width:.72em;height:.72em;border-radius:50%;border:2px solid currentColor;box-sizing:border-box}.glyph-sg b{color:var(--fg);font-weight:600}
 .glyph-sg.w{cursor:default}
+/* the dial: the height-coloured dot grown into a clock face — a notch at 12 (= where the phone points), the hand on the tree */
+.glyph-sg .kd,.glyph-tip .tsh .sgo .kd{flex:none;display:inline-block;width:1.15em;height:1.15em;margin:-.2em .4em -.2em 0;vertical-align:-.22em;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}.glyph-sg .kd{margin-right:0}.kd .n{stroke:var(--mut);stroke-width:1.2}.kd .h{stroke:var(--fg);stroke-width:1.8}.kd .c{fill:var(--fg);stroke:none}
 .glyph-view .gv-loc.ask{color:var(--acc);animation:gvpulse 1.4s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.glyph-view .gv-loc.ask{animation:none}}
 .glyph-tip .tsh .l1,.glyph-tip .tsh .sgo,.glyph-tip .tsh.sg .l0,.glyph-tip .tsh.sg .t0{display:none}.glyph-tip .tsh.sg .l1{display:inline}.glyph-tip .tsh.sg{cursor:pointer}.glyph-tip .tsh.sg .l1{flex:none}.glyph-tip .tsh.sg .sgo{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}.glyph-tip .tsh.sg.w{cursor:default}
 .glyph-tip .tsh .sgo .go,.glyph-sg .go{margin-left:.55em;color:var(--mut);opacity:.8}
@@ -66,6 +69,8 @@ figure.glyph .glyph-tip.min.sgv>div>.lg12{display:block!important;margin-top:.35
 const neGlyphSightCoreJS = `
 var SG_AT=3,SG_R=30,SG_CONE=20,SG_KEEP=0.72;
 function sgDiff(a,b){return((a-b+540)%360)-180}
+/* the clock hour (1…12, 12 = straight ahead) of a bearing relative to where the reader looks (degrees, right = +); prev = the hour shown now, kept until the bearing is 4° past the boundary — a number that flips is worse than one that is 4° late */
+function sgClock(brg,prev){if(prev&&Math.abs(sgDiff(brg,prev*30))<19)return prev;return(Math.round(((brg%360)+360)%360/30)%12)||12}
 /* movement from the fixes of the last 5 s (buf: [{x,y,t ms,acc}], newest last) and what the receiver itself says (gps.speed m/s, gps.heading — null in most browsers) → {walk, crs, spd, own}; own = the course is ours, not the receiver's */
 function sgMotion(buf,gps){var n=buf.length,o={walk:false,crs:null,spd:null,own:false};if(!n)return o;var b=buf[n-1],a=b;for(var i=n-2;i>=0&&b.t-buf[i].t<=5000;i--)a=buf[i];var dt=(b.t-a.t)/1000,dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy),acc=Math.min(b.acc||0,20),gs=gps&&typeof gps.speed==='number'&&gps.speed>=0,gh=gps&&typeof gps.heading==='number'&&gps.heading>=0&&gps.heading<=360;
  o.spd=gs?gps.speed:dt>=1.2?d/dt:null;if(gh&&gs&&gps.speed>0.7)o.crs=gps.heading%360;else if(dt>=1.2&&d>Math.max(2.5,0.5*acc)&&d/dt<20){o.crs=(Math.atan2(dx,dy)*57.29578+360)%360;o.own=true}
@@ -74,7 +79,7 @@ function sgMotion(buf,gps){var n=buf.length,o={walk:false,crs:null,spd:null,own:
 function sgHeading(compass,cacc,src,walk,crs){if(compass==null)return crs==null?null:{h:crs,tol:10};if(src!=='compass')return{h:compass,tol:10};var h=compass,tol=cacc>25?12:0;if(walk&&crs!=null){var d=sgDiff(crs,h);if(Math.abs(d)<40)h=(h+d*0.35+360)%360}return{h:h,tol:tol}}
 /* the tree meant, of the candidates C [{dx,dy,h,id,…}] around the reader: o.h heading or null, o.tol, o.acc fix accuracy m, o.cur id of the tree shown now, o.hold = it may not change yet. → {t, r, word, at} (t = target or null, r = the rival that cannot be told apart, word = which of the two) */
 function sgChoose(C,o){var hv=o.h!=null,hr=hv?o.h/57.29578:0,sx=Math.sin(hr),sy=Math.cos(hr),acc=Math.min(o.acc||0,15),best=null,cur=null,i,c;
- for(i=0;i<C.length;i++){c=C[i];var d=Math.sqrt(c.dx*c.dx+c.dy*c.dy);c.d=d;c.at=d<=SG_AT;c.cost=-1;if(d>SG_R)continue;var al=c.dx*sx+c.dy*sy,la=c.dy*sx-c.dx*sy;/* along / across the line of sight (la > 0 = left) */c.la=la;
+ for(i=0;i<C.length;i++){c=C[i];var d=Math.sqrt(c.dx*c.dx+c.dy*c.dy);c.d=d;c.at=d<=SG_AT;c.cost=-1;if(d>SG_R)continue;var al=c.dx*sx+c.dy*sy,la=c.dy*sx-c.dx*sy;/* along / across the line of sight (la > 0 = left) */c.la=la;c.brg=hv?Math.atan2(-la,al)*57.29578:null;
   if(c.at)c.cost=d*0.5;else if(hv){var off=Math.abs(Math.atan2(la,al))*57.29578,cone=Math.min(70,SG_CONE+o.tol+Math.atan(acc/d)*57.29578*0.6);if(off>cone)continue;c.cost=al+2.2*Math.abs(la)}else{if(d>Math.max(6,acc))continue;c.cost=d}
   c.cost*=1-Math.min(0.15,c.h/200);if(c.id===o.cur)cur=c;if(!best||c.cost<best.cost)best=c}
  if(!best)return{t:null,r:null,word:'',at:false};var t=best;if(cur&&cur!==best&&!(best.at&&!cur.at)&&(o.hold||best.cost>cur.cost*SG_KEEP))t=cur;
@@ -111,9 +116,9 @@ function sgM(v){return Math.round(v)+'\u202fm'}
 function sgShow(o,cover){var T=o&&o.t||null,R=o&&o.r||null,was=sg.T;sg.cover=cover;if(!T&&!sg.r1&&cover)return;if(!sgEls())return;
  if(T&&(!was||was.id!==T.id)){sg.tc=performance.now();sg.r1.classList.remove('in');if(!rm){void sg.r1.offsetWidth;sg.r1.classList.add('in')}}
  sg.T=T;sg.R=R;sg.vis=!!T;sg.r1.classList.toggle('on',!!T);sg.r1.classList.toggle('at',!!(T&&o.at));sg.r2.classList.toggle('on',!!R);
- var h='',w=false,col='';if(T){if(sg.dk!==T.id||Math.abs(T.d-sg.dd)>=0.8){sg.dk=T.id;sg.dd=Math.round(T.d)}col=TH_LUT[thIdx(T.h)];var a=apObj(T.e,T.i),sp=o.word||(a.u&&a.u.taxon&&typeof trName==='function'?trName(a.u.taxon):sgSp(a));/* what the card will say, in the card's words: tree + height, the species where one is known — or, between two trees the fix cannot tell apart, which of them */h='<b>tree '+apH(T.h)+'</b>'+(sp?' \u00b7 '+esc(sp):'')+' \u00b7 '+(o.at?'here':sgM(Math.max(1,sg.dd))+(o.hv?' ahead':' away'))+'<span class="go" aria-hidden="true">\u203a</span>';if(!sgShow.h){sgShow.h=1;showHint('tree in sight \u00b7 point the phone at a tree, its ring lights up \u00b7 tap the line for its card',5200)}}
+ var h='',w=false,col='';if(T){if(sg.dk!==T.id||Math.abs(T.d-sg.dd)>=0.8){sg.dk=T.id;sg.dd=Math.round(T.d)}var ck=o.hv&&!o.at&&T.brg!=null?sg.ck=sgClock(T.brg,sg.ckid===T.id?sg.ck:0):0;sg.ckid=ck?T.id:'';sg.cl=ck;sg.ca=ck?Math.round(T.brg/10)*10:0;col=TH_LUT[thIdx(T.h)];var a=apObj(T.e,T.i),sp=o.word||(a.u&&a.u.taxon&&typeof trName==='function'?trName(a.u.taxon):sgSp(a));/* what the card will say, in the card's words: tree + height, the species where one is known — or, between two trees the fix cannot tell apart, which of them */h='<b>tree '+apH(T.h)+'</b>'+(sp?' \u00b7 '+esc(sp):'')+' \u00b7 '+(o.at?'here':sgM(Math.max(1,sg.dd))+(ck?' \u00b7 <span aria-label="at '+ck+' o\u2019clock">'+ck+'\u202fo\u2019clock</span>':o.hv?' ahead':' away'))+'<span class="go" aria-hidden="true">\u203a</span>';if(!sgShow.h){sgShow.h=1;showHint('tree in sight \u00b7 point the phone at a tree, its ring lights up \u00b7 tap the line for its card',5200)}}
  else if(!cover&&sgWant()&&netShut(netGroup(netWhat(APEX)))){w=true;h='no signal \u00b7 the trees here are not loaded yet'}
- sg.html=h?(w?'':'<span class="k" style="color:'+col+'"></span>')+h:'';sg.w=w;sgLabel();sgPlace()}
+ sg.html=h?(w?'':T&&sg.cl?'<svg class="kd" viewBox="0 0 16 16" aria-hidden="true" style="color:'+col+'"><circle cx="8" cy="8" r="5.6"/><path class="n" d="M8 .3v1.4"/><path class="h" d="M8 8V2.6" transform="rotate('+sg.ca+' 8 8)"/><circle class="c" cx="8" cy="8" r="1.1"/></svg>':'<span class="k" style="color:'+col+'"></span>')+h:'';sg.w=w;sgLabel();sgPlace()}
 /* the label lives in the card's own trees line (treeBlock's .tsh: 'in view · trees' becomes 'in sight', and that line is what a folded card keeps showing); only with the card closed it is the chip on the map */
 function sgRowHTML(){return sg.html||''}
 function sgLabel(){var r=sg.row;if(!r||!r.isConnected)r=sg.row=tip.querySelector('.tsh');var card=!!r&&tip.classList.contains('on'),h=sg.html||'',key=(card?'c':'m')+(sg.w?'w':'')+h;if(key===sg.txt&&(!card||r.classList.contains('sg')===!!h))return;sg.txt=key;
@@ -135,5 +140,5 @@ function sgAsk(on){var b=gv.querySelector('.gv-loc');if(b)b.classList.toggle('as
 function sgLink(){if(lc.on&&lc.st>=2)return;sg.lk=true;if(!navigator.geolocation)return;if(!(SG_MQ&&SG_MQ.matches)){if(!sgLink.h){sgLink.h=1;setTimeout(function(){showHint('tree finder \u00b7 on a phone this link walks you to the trees \u00b7 here: every ring is a tree, coloured by height',6500)},900)}return}
  sg.auto=true;if(lc.on){if(lc.p)lcPin();return}sgAsk(true);setTimeout(function(){if(sg.auto&&!lc.on)showHint('tree finder \u00b7 tap the position button \u2014 point the phone at a tree and its ring lights up',7000)},900)}
 function sgOff(){clearTimeout(sg.t);sg.t=0;sg.buf.length=0;sg.walk=false;sg.crs=null;sg.key='';if(sg.r1)sgShow(null,true);sg.T=sg.R=null;sg.vis=false;sg.html='';sgLabel()}
-function sgState(){var f=function(c){if(!c)return null;var ll=lonlat(c.x,c.y);return{lon:+ll[0].toFixed(6),lat:+ll[1].toFixed(6),h:c.h,d:+c.d.toFixed(1)}};var hh=sgHead();return{want:sgWant(),tree:f(sg.T),rival:f(sg.R),text:(sg.html||'').replace(/<[^>]+>/g,''),where:!sg.html?'':tip.classList.contains('sgv')?'card':'map',walk:sg.walk,course:sg.crs==null?null:Math.round(sg.crs),heading:hh?Math.round(hh.h):null,cover:sg.cover}}
+function sgState(){var f=function(c){if(!c)return null;var ll=lonlat(c.x,c.y);return{lon:+ll[0].toFixed(6),lat:+ll[1].toFixed(6),h:c.h,d:+c.d.toFixed(1)}};var hh=sgHead();return{want:sgWant(),clock:sg.T&&sg.cl||null,tree:f(sg.T),rival:f(sg.R),text:(sg.html||'').replace(/<[^>]+>/g,''),where:!sg.html?'':tip.classList.contains('sgv')?'card':'map',walk:sg.walk,course:sg.crs==null?null:Math.round(sg.crs),heading:hh?Math.round(hh.h):null,cover:sg.cover}}
 `

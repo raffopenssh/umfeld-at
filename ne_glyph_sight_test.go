@@ -71,6 +71,11 @@ o=pick([T('l',-1.5,10,12),T('r',1.6,10,12)],{h:0,tol:0,acc:0.5,cur:null});assert
 /* no heading at all: the nearest within reach of the fix, else nothing */
 o=pick([T('n',2,4,9),T('f',0,20,30)],{h:null,tol:0,acc:5,cur:null});assert.strictEqual(o.t.id,'n');
 o=pick([T('f',0,20,30)],{h:null,tol:0,acc:5,cur:null});assert.strictEqual(o.t,null);
+/* the clock: 12 ahead, hours to the right, 11 to the left; the hour shown holds until the bearing is clearly past the boundary */
+assert.strictEqual(sgClock(0,0),12);assert.strictEqual(sgClock(14,0),12);assert.strictEqual(sgClock(16,0),1);assert.strictEqual(sgClock(-20,0),11);assert.strictEqual(sgClock(-65,0),10);assert.strictEqual(sgClock(180,0),6);
+assert.strictEqual(sgClock(17,12),12);assert.strictEqual(sgClock(20,12),1);assert.strictEqual(sgClock(12,1),1);assert.strictEqual(sgClock(-3,1),12);
+o=pick([T('r',5,10,12)],{h:0,tol:0,acc:3,cur:null});assert.ok(Math.abs(o.t.brg-26.57)<.1,'brg '+o.t.brg);assert.strictEqual(sgClock(o.t.brg,0),1);
+o=pick([T('l',-5,-10,12)],{h:180,tol:0,acc:3,cur:null});assert.strictEqual(sgClock(o.t.brg,0),1);
 /* beyond 30 m never */
 assert.strictEqual(pick([T('x',0,35,30)],{h:0,tol:0,acc:5,cur:null}).t,null);
 `
