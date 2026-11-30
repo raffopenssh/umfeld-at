@@ -506,8 +506,10 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
       ;trees              every tree as a ring of its crown (srtm apices; any profile; drawn from the near
                           tiles, ≥110×)
       ;sight              the tree finder (phones): one tap on the position button pins the reader's position at
-                          the deepest zoom with the compass and the trees in height colours, and the tree the phone
-                          points at is ringed and named (height, species where known, metres ahead). Nothing is
+                          the deepest zoom with the compass and the trees in height colours over the aerial photo
+                          (the photo comes with that tap, at 0.9; ;ortho=<op> another weight, ;ortho=0 none), and the tree
+                          the phone points at is ringed and named ("beech 19.8 m tall · 8 m away · 1 o'clock":
+                          species where known, the tree's height, the distance to it). Nothing is
                           asked without that tap; on a desktop the link just shows the place and the trees.
       ;trees=h            the same trees coloured by HEIGHT, to read stand structure: a ramp over 3–45 m (bright =
                           tall on a dark page, dark = tall on a light one), the ground stepped back. Far out a

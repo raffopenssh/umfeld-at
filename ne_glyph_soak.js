@@ -147,8 +147,8 @@ export async function run(o) {
         const rt = s.tiles.find(t => t.v === 'rd' && t.ok); want(P + 'roads tile meta', !!rt && 'rd' in rt.m && 'km' in rt.m && 'rdc' in rt.m, rt && rt.m); const rtk = s.tiles.find(t => t.v === 'rd' && t.ok && +t.m.km > 0.3 && (+t.m.rdc.split(',')[0] + +t.m.rdc.split(',')[1] + +t.m.rdc.split(',')[2]) > 0); if (rtk) want(P + 'roads remoteness meta (rm 0–100, rmb 4 bands)', 'rm' in rtk.m && +rtk.m.rm >= 0 && +rtk.m.rm <= 100 && (rtk.m.rmb || '').split(',').length === 4, rtk.m);
         s = await go(`#kg=${kg};full;roads;z=20`); await layers(P + 'roads/20 (coarse level: major roads, roads, rail)', s, { view: '', lod: 2, roads: true });
         want(P + 'roads button live at lod 2', !document.querySelector('.gv-rd').classList.contains('off'), document.querySelector('.gv-rd').className);
-        s = await go(`#kg=${kg};full;diff;trees;z=20`); await layers(P + 'diff+trees/20 (coarse level: grown marks, trees as the stand sheet)', s, { view: '', lod: 2, diff: true, trees: true });
-        want(P + 'trees button live at z 20 (the stand sheet: trees at every zoom)', !document.querySelector('.gv-tree').classList.contains('off') && !!document.querySelector('svg.glyph .tro path'), document.querySelector('.gv-tree').className);
+        s = await go(`#kg=${kg};full;diff;trees;z=20`); await layers(P + 'diff+trees/20 (coarse level: grown marks, trees as the cell sheet)', s, { view: '', lod: 2, diff: true, trees: true });
+        want(P + 'trees button live at z 20 (the cell sheet: trees at every zoom)', !document.querySelector('.gv-tree').classList.contains('off') && !!document.querySelector('svg.glyph .hi .ov-trs image'), document.querySelector('.gv-tree').className);
         s = await go(`#kg=${kg};full;trees;z=40`); await layers(P + 'trees/40 (coarse level from HI_TREE: the tree tiles)', s, { view: '', lod: 2, trees: true });
       }
       /* locate (the reader's position, phones/tablets; docs/ne-glyph.md row 'my position'): a fed fix draws the pulsing dot and writes nothing; the second stage pins it as the found point (pt= in the hash, full resolution); off removes the point, the selection and the card; nothing lands in localStorage */
@@ -159,7 +159,7 @@ export async function run(o) {
         s = await G.locate(true); { const until = Date.now() + 8000; while (!/pt=/.test(location.hash) && Date.now() < until) await sleep(150); await G.settled(); }
         want(P + 'locate stage 2 pinned as pt= at full resolution', lg.classList.contains('pin') && lb.classList.contains('fix') && /pt=/.test(location.hash) && /;full/.test(location.hash) && /,4000(;|$)/.test(location.hash) && G.locate().stage === 2, { hash: location.hash, st: G.locate() });
         { /* the pinned position moves with the reader: the found point, the pulse ring and the link all go to the next fix together (docs/ne-glyph.md row 'my position') */
-          const h0 = location.hash, tr = e => (e && e.firstChild.style.transform) || '', m0 = tr(lg);
+          const h0 = location.hash, tr = e => { const m = e && e.querySelector('.lcm'); return (m && m.style.transform) || ''; } /* .lcm, not the first child: the sight rings are inserted before it */, m0 = tr(lg);
           await G.locate({ lon: ll[0] + 0.0004, lat: ll[1] + 0.0002, acc: 8 }); { /* the link follows once the dot has landed: glide (≤ 1.2 s) + the follow pan (0.65 s) + the hash debounce */ const until = Date.now() + 6000; while (location.hash === h0 && Date.now() < until) await sleep(150); await sleep(300); }
           const pg = document.querySelector('svg.glyph g.pt.on'), at = G.locate().at; /* the marker is HTML over the map (a dot moving inside the SVG repaints the sheet): the SVG point stays hidden while the position is pinned, nothing of the marker lives in the SVG */
           want(P + 'locate pinned point moves with the fix (dot, ring, pt=)', !pg && !document.querySelector('svg.glyph g.lc') && /translate3d/.test(tr(lg)) && !lg.classList.contains('out') && location.hash !== h0 && /pt=/.test(location.hash) && at && Math.abs(at[0] - ll[0] - 0.0004) < 2e-5 && G.locate().follow === true, { h0, hash: location.hash, m0, lc: tr(lg), st: G.locate() });
@@ -168,9 +168,13 @@ export async function run(o) {
           const bm = lg.querySelector('.lcb');
           { /* tree in sight (ne_glyph_sight.go): pinning switched the trees to height colours, the link says ;sight, and where a tree stands in the beam it is ringed and named in the card's trees line (or the map chip with the card closed) */
             await sleep(700); const sg = G.sight(), row = document.querySelector('.glyph-tip .tsh.sg'), chip = document.querySelector('.glyph-sg.on'), ring = lg.querySelector('.sgr.on');
-            want(P + 'tree in sight: heights on, ;sight in the link, label and ring agree', sg.want === true && /;trees=h/.test(location.hash) && /;sight(;|$)/.test(location.hash) && (sg.tree ? !!ring && /^tree \d/.test(sg.text) && !!(row || chip) && !lg.closest('svg') : !ring && !row && !chip), { sg, hash: location.hash });
+            want(P + 'tree in sight: heights on, ;sight in the link, label and ring agree', sg.want === true && /;trees=h/.test(location.hash) && /;sight(;|$)/.test(location.hash) && (sg.tree ? !!ring && /\d\s?m tall/.test(sg.text) && !!(row || chip) && !lg.closest('svg') : !ring && !row && !chip), { sg, hash: location.hash });
           }
-          want(P + 'locate compass beam on a heading (stage 2 only)', G.locate().compass === true && G.locate().heading === 90 && lg.classList.contains('hd') && /rotate\(90/.test(bm.style.transform) && lb.classList.contains('hd') && !/head|compass/.test(location.hash), { st: G.locate(), tf: bm.style.transform, cl: lg.className });
+          { /* the finder's stage (sgStage): photo at 0.9 over a coarse sheet asked first, the finder's look, the card folded — and none of it in the link (;sight implies it) */
+            const st = G.state(), og = [...document.querySelectorAll('svg.glyph .hi .ov-ortho g[data-z]')].map(g => +g.dataset.z), tipc = document.querySelector('.glyph-tip').classList;
+            want(P + 'finder stage: photo 0.9, coarse sheet beneath, folded card, short link', st.ortho === true && st.orthoOp === 0.9 && document.querySelector('svg.glyph').classList.contains('sgf') && og.length >= 2 && og[0] < og[og.length - 1] && og.every((z, i) => !i || z > og[i - 1]) && (!tipc.contains('on') || tipc.contains('min') || !!document.querySelector('.glyph-tip .tr')) && !/;ortho|;screen|;min/.test(location.hash), { ortho: st.ortho, op: st.orthoOp, og, tip: tipc.value, hash: location.hash });
+          }
+          want(P + 'locate compass beam on a heading (stage 2 only)', G.locate().compass === true && G.locate().heading === 90 && lg.classList.contains('hd') && /rotate\((89\.[5-9]|90)/.test(bm.style.transform) && lb.classList.contains('hd') && !/head|compass/.test(location.hash), { st: G.locate(), tf: bm.style.transform, cl: lg.className });
         }
         want(P + 'locate sent no coordinate (the KG under the point is worked out in the browser)', !performance.getEntriesByType('resource').some(e => /glyph\/cell\?lon=|[?&](lon|lat|pt)=/.test(e.name) && e.name.includes(ll[0].toFixed(3))), null);
         want(P + 'locate frames alive at the deepest zoom', await new Promise(r => { let ok = false; requestAnimationFrame(() => { ok = true; r(true); }); setTimeout(() => ok || r(false), 2500); }), null);
@@ -179,6 +183,7 @@ export async function run(o) {
         s = await G.locate(false); await sleep(400);
         want(P + 'locate failure hints nudge to GPS', /turn on GPS/.test(G.locate({ err: 1, perm: 'granted', dt: 5000 })) && /turn on GPS/.test(G.locate({ err: 1, dt: 20 })) && /tap again to ask/.test(G.locate({ err: 1, perm: 'prompt', dt: 5000 })) && /GPS/.test(G.locate({ err: 2 })) && /GPS/.test(G.locate({ err: 3 })), null);
         want(P + 'a position link is not beaconed by whoever opens it; an address point is', G.opnMine('#pt=16.4,48.2;pn=position;full') === true && G.opnMine('#pt=16.4,48.2;pn=Hauptplatz%201;full') === false && G.opnMine('#kg=63330;full') === false, G.locate());
+        want(P + 'locate off puts back what the finder set (photo, look, fold)', G.state().ortho === false && G.state().orthoOp === 0.5 && !document.querySelector('svg.glyph').classList.contains('sgf') && !document.querySelector('.glyph-tip').classList.contains('min'), { st: G.state().ortho, op: G.state().orthoOp });
         want(P + 'locate off removes everything', !lg.classList.contains('on') && lb.getAttribute('aria-pressed') === 'false' && !/pt=|kg=|cell=/.test(location.hash) && !document.querySelector('svg.glyph g.pt.on'), { hash: location.hash });
       }
       /* filter (docs/ne-filter.md): ;f= round trip, worker bins + tiles complete, veil group shown, counts sane, chips, legend row, label input canonicalised, LOD-2 readout, clear */
@@ -306,7 +311,7 @@ async function layersOf(X, P, s, e) {
     if (e.roads && s.full) want(P + ' roads tiles = base', rd.length === base.length && rd.every(t => t.ok), { rd: rd.length, base: base.length });
     want(P + ' trees', !!s.trees === !!e.trees, s.trees);
     if (e.trees && s.full && s.lod !== 2) want(P + ' apex tiles = base', ap.length === base.length && ap.every(t => t.ok), { ap: ap.length, base: base.length });
-    if (e.trees && s.full && s.lod === 2) { const tt = on.filter(t => t.v === 'tree'), far = !!document.querySelector('svg.glyph .tro path') /* all of LOD 2 is the stand sheet (ne_glyph_tro.go); the v=tree tiles are retired */; want(P + ' stand sheet at lod 2, no tree tile', far && tt.length === 0, { tree: tt.length, sheet: far }); }
+    if (e.trees && s.full && s.lod === 2) { const tt = on.filter(t => t.v === 'tree'), far = !!document.querySelector('svg.glyph .tro path') /* all of LOD 2 is the cell sheet (v=tree tiles, ne_glyph_trs.go, 2026-11-26); the stand sheet is the overview's */; want(P + ' cell sheet at lod 2 (tree tiles), no stand sheet', !far && tt.length > 0 && !!document.querySelector('svg.glyph .hi .ov-trs image'), { tree: tt.length, sheet: far }); }
     want(P + ' relief', !!s.relief === !!e.relief, s.relief);
     want(P + ' ortho', !!s.ortho === !!e.ortho, s.ortho);
     if (e.ortho && s.full) want(P + ' ortho tiles on screen', document.querySelectorAll('svg.glyph .hi .ov-ortho image').length > 0, s.orthoZ);

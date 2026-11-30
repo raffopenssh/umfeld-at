@@ -174,10 +174,12 @@ beim Auswählen einer Katastralgemeinde und bei eingeschalteter Baumebene. Dabei
 Kartenausschnitt (keine Cookies, keine Zugangsdaten; <code>credentials: omit</code>); beim Melden eines Baums zusätzlich die Kennung nach 3.
 {OBS_NAME} wird vom selben Betreiber auf derselben Hosting-Plattform (5.) geführt; für ihn gilt dessen eigene Datenschutzerklärung.
 Die Förderdaten ({SUB_NAME}) holt hingegen <em>unser Server</em> ab; Ihr Browser kontaktiert diesen Dienst nicht.</p>
-<p><strong>Ausnahme – Luftbild (basemap.at):</strong> Nur wenn Sie in der Karte die Foto-Ebene einschalten (Erdkugel-Symbol, <code>;ortho</code> im Link),
+<p><strong>Ausnahme – Luftbild (basemap.at):</strong> Nur wenn die Foto-Ebene der Karte eingeschaltet ist – durch Sie (Erdkugel-Symbol), durch einen Link mit <code>;ortho</code>
+oder durch den Baumfinder (er zeigt die Bäume über dem Luftbild; er startet nur mit Ihrem Tippen auf das Standort-Symbol,
+auch wenn Sie einem Link mit <code>;sight</code> gefolgt sind – der Link allein lädt kein Luftbild) –,
 lädt Ihr Browser Orthofoto-Kacheln direkt von <code>mapsneu.wien.gv.at</code> (basemap.at, betrieben von der Stadt Wien für geoland.at,
 Lizenz CC BY 4.0). Dabei erhält dieser Dienst Ihre IP-Adresse und die Kachelkoordinaten des Kartenausschnitts (keine Cookies, keine
-Zugangsdaten; <code>credentials: omit</code>). Solange die Ebene aus ist, wird basemap.at nicht kontaktiert; unser Server leitet die Kacheln
+Zugangsdaten; <code>credentials: omit</code>). Solange die Ebene aus ist, wird basemap.at nicht kontaktiert (im Baumfinder: Erdkugel-Symbol antippen); unser Server leitet die Kacheln
 weder weiter noch speichert er sie. Es gilt die Datenschutzerklärung von basemap.at / Stadt Wien.</p>
 <p>Verlinkte Seiten (github.com, exe.dev, creativecommons.org, Datenquellen unter <a href="/lizenzen">Lizenzen</a>) werden erst bei Klick
 aufgerufen und unterliegen ihren eigenen Datenschutzerklärungen.</p>
