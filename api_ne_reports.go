@@ -1394,15 +1394,25 @@ func (a *neDailyAgg) add(kg string, s neStoredReport) {
 	// a truncated build never replaces the set; anything else holding at
 	// least half of it is a full build of the KG
 	sus, _ := s.Result["change_suspect"].(string)
-	replace := sus != "coverage_lossy" && sus != "tiles_incomplete" && 2*len(keys) >= kc.size
+	lossy := sus == "coverage_lossy" || sus == "tiles_incomplete"
+	replace := !lossy && 2*len(keys) >= kc.size
+	counted := kc.size > 0 // the KG already has a counted set this report replaces or extends
+	prevGen := kc.gen
 	if replace {
 		kc.gen++
 		kc.size = 0
 		kc.refBBox = s.Report.BBox
 	}
+	// per KG: the pass depth the revisit queue is built from. A chunk ENTERING
+	// an already counted set (a new id after a cadastre change, a retired id
+	// coming back) is land the KG's earlier visits covered: it inherits the
+	// set's minimum depth (below) instead of starting at 1 — it can never
+	// lower nor raise the KG's pass. A truncated build admits no chunk.
+	var entrants []uint64
+	floor, kept := uint16(0), false
 	for _, k := range keys {
-		// per KG: the pass depth the revisit queue is built from
 		ko, seen := kc.obs[k]
+		member := seen && ko.gen == prevGen
 		switch {
 		case !seen:
 			ko.last, ko.n = d, 1
@@ -1412,11 +1422,43 @@ func (a *neDailyAgg) add(kg string, s neStoredReport) {
 		default:
 			ko.n++
 		}
-		if ko.gen != kc.gen {
+		switch {
+		case counted && !member && lossy: // credited, not admitted
+		case counted && !member:
+			entrants = append(entrants, k)
+			ko.gen = kc.gen
+			kc.size++
+		case ko.gen != kc.gen:
 			ko.gen = kc.gen
 			kc.size++
 		}
+		if counted && member && replace && (!kept || ko.n < floor) {
+			floor, kept = ko.n, true
+		}
 		kc.obs[k] = ko
+	}
+	if len(entrants) > 0 {
+		if !replace { // a slice extends the set: the floor is over every chunk it already held
+			isNew := make(map[uint64]bool, len(entrants))
+			for _, k := range entrants {
+				isNew[k] = true
+			}
+			for k, ko := range kc.obs {
+				if ko.gen == kc.gen && !isNew[k] && (!kept || ko.n < floor) {
+					floor, kept = ko.n, true
+				}
+			}
+		}
+		if kept { // no chunk kept (a full build sharing no id with the set) = no evidence, nothing inherited
+			for _, k := range entrants {
+				if ko := kc.obs[k]; ko.n < floor {
+					ko.n = floor
+					kc.obs[k] = ko
+				}
+			}
+		}
+	}
+	for _, k := range keys {
 		// national: distinct land per day (chart, glyph)
 		o, seen := chunks[k]
 		switch {

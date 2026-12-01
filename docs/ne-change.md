@@ -354,6 +354,19 @@ steers revisits — it does not touch the baseline, the confirm rule or any stor
      covering it reaches every counted chunk. Measured 2026-11-19 over the store: union of
      everything ever reported 6 261 957 (KG, chunk) pairs, 12 482 below two days in 755 KGs →
      current sets 6 249 468, **538 below two days in 90 KGs**; 4 155 090 at ≥ 3.
+  4a. *A chunk entering a counted set inherits the set's minimum depth.* A chunk id that joins
+     a KG's already counted set — first seen in a non-lossy report that replaces or extends it
+     (new id after a cadastre change), or a retired id coming back — is land the KG's earlier
+     visits already covered: its depth becomes max(own, minimum over the chunks the set kept,
+     after this report's credit). It therefore never lowers and never raises the KG's `pass`.
+     Before, it started at 1 and held the KG — and `totals.pass_target` — on pass 2 (03104,
+     2026-12-01T00:42Z: 13 new ids → `chunks_below` 13; a few KGs every day, so
+     `chunks_by_pass[2] == [1]` never held). Not inherited: in a `coverage_lossy` /
+     `tiles_incomplete` report (existing chunks are credited, new ids are not admitted to the
+     set until a complete build holds them); by a full build that keeps no id of the set (no
+     evidence it is the same land); by the first report of a KG or of an assembly class.
+     Rule 2 unchanged: a same-day report lifts nothing. The chunk log (pending / confirmed,
+     §4) does not read depth and is unaffected.
   5. `totals.chunks_by_pass` sums the same per-KG sets (`neKGPassAtLeast`; an edge chunk counts
      in each KG holding it), so `[k] == [1]` exactly when `pass_target > k`. The chart's daily
      curves stay distinct land (`chunks_ever`), now with rule 1 applied.

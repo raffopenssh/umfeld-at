@@ -345,6 +345,35 @@ func TestNEPassDepthRule(t *testing.T) {
 	if d := depth(a, "63330"); d[2] != 1 || d[3] != 2 || d[4] != 1 || d[1] != 0 {
 		t.Fatalf("current set: %v", d)
 	}
+	// 2b. a chunk entering a counted set inherits the set's minimum depth (new id after a
+	// cadastre change), on a full build and on a slice; never above the minimum, never from a
+	// truncated build, never without a kept chunk; same-day reports stay one pass
+	lossy = rep("2026-12-02T10:00:00Z", "03104", "x", "", "c1", "c2", "c3", "n1", "z9")
+	lossy.Result["change_suspect"] = "tiles_incomplete"
+	seq := []neStoredReport{
+		rep("2026-11-01T10:00:00Z", "03104", "a", "", "c1", "c2", "c3", "c4"),
+		rep("2026-11-02T10:00:00Z", "03104", "a", "2026-11-01T10:00:00Z"),
+		rep("2026-11-03T10:00:00Z", "03104", "v", "", "c1"),                         // c1 = 3, min stays 2
+		rep("2026-12-01T00:42:00Z", "03104", "b", "", "c1", "c2", "c3", "n1", "n2"), // c4 split into n1, n2
+		rep("2026-12-01T09:00:00Z", "03104", "s", "", "c1", "n3"),                   // same-day slice: n3 at the floor, nothing lifted
+		lossy, // z9 not admitted; n2, n3 stay 3
+		rep("2026-12-03T10:00:00Z", "03104", "q", "", "y1", "y2", "y3", "y4", "y5", "y6"), // no id kept: no inheritance
+	}
+	for i, want := range []map[int]int{3: {2: 3, 3: 1}, 4: {3: 4, 4: 1}, 5: {3: 5, 4: 1}, 6: {3: 2, 4: 3, 5: 1}, 7: {1: 6}} {
+		if want == nil {
+			continue
+		}
+		a = &neDailyAgg{}
+		for _, r := range seq[:i] {
+			a.add("03104", r)
+		}
+		d := depth(a, "03104")
+		for n, v := range d {
+			if v != want[n] {
+				t.Fatalf("inherit, %d reports: %v, want %v", i, d, want)
+			}
+		}
+	}
 	// 3. a chunk two KGs share: counted in each, no negative bucket
 	a = &neDailyAgg{}
 	a.add("05109", rep("2026-10-06T10:00:00Z", "05109", "p", "", "s1", "p1"))
