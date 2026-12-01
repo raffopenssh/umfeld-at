@@ -53,8 +53,9 @@ func compressibleContentType(ct string) bool {
 	switch {
 	case strings.HasPrefix(ct, "application/json"),
 		strings.HasPrefix(ct, "application/geo+json"),
-		strings.HasPrefix(ct, "application/vnd.ne-rows"), // NE bin rows gzip ~6×; zstd / vnd.ne-cells are already compressed and NOT listed
-		strings.HasPrefix(ct, "application/vnd.ne-fidx"), // filter index bins: byte-planar columns, gzip ~4–8× (ne_glyph_fidx.go)
+		strings.HasPrefix(ct, "application/vnd.ne-rows"),  // NE bin rows gzip ~6×; zstd / vnd.ne-cells are already compressed and NOT listed
+		strings.HasPrefix(ct, "application/vnd.ne-fidx"),  // filter index bins: byte-planar columns, gzip ~4–8× (ne_glyph_fidx.go)
+		strings.HasPrefix(ct, "application/vnd.ne-bands"), // tree height bands per cell, nibbles (ne_tree_stands.go)
 		strings.HasPrefix(ct, "application/javascript"),
 		strings.HasPrefix(ct, "text/"):
 		return true

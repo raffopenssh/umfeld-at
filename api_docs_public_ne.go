@@ -276,7 +276,9 @@ GET /api/v1/ne/glyph/trees[?res=8|9|10&bbox=w,s,e,n | ?u=<unit>]
                                             total{trees, hexes, tallest_m, mean_height_m, ge_30m, ge_40m, edges_m[], bands[]},
                                             trees[], tallest_m[], mean_m[], p90_m[], p25_m[] (top height / lower storey: 9 of 10 /
                                             a quarter of the tops stand below)} — one entry per cells[] entry of /ne/glyph (res 7);
-                                            ETag = gen. With res= and bbox= (res 8: <= 1.4 deg2, res 9: <= 0.2 deg2, res 10:
+                                            ETag = gen. ?bands=1: the height bands per cell, binary "NTB1" · n u32 · bands u32 ·
+                                            4 reserved · n × bands nibbles (low first) = the cell's tops per band of total.edges_m, of 15 = its fullest band.
+                                            With res= and bbox= (res 8: <= 1.4 deg2, res 9: <= 0.2 deg2, res 10:
                                             <= 0.035 deg2; larger = 413; &hb=1 appends p90 u8[n] · p25 u8[n] in 0.25 m, magic "NTH3"): binary, little endian, "NTH2" · n u32 · res u32 ·
                                             cell_ha f32 · w f32 · s f32 · e f32 · n f32 · trees u32[n] · lon u16[n] · lat u16[n]
                                             · tallest_m u8[n] · mean u8[n] (0.25 m); lon = w + u/65535*(e-w), lat = s +

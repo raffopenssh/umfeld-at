@@ -61,6 +61,7 @@ type neStandsSnap struct {
 	BuiltAt string
 	Total   neStandsTotal
 	body    []byte // the national JSON answer
+	bands   []byte // ?bands=1: NTB1, each frame cell's tree tops per height band as shares of 255
 }
 
 var neStands struct {
@@ -272,6 +273,17 @@ func neStandsFetch(done chan struct{}) {
 	if hb {
 		doc.P90, doc.P25 = make([]float64, n), make([]float64, n)
 	}
+	// NTB1 — "NTB1", n u32, bands u32, 4 reserved, then n × bands nibbles (low nibble first,
+	// bands/2 bytes a cell): each band's tree tops relative to the cell's fullest band (of 15).
+	// The page spreads the cell's count over them for the in-view height sparkline — 6 bytes
+	// a cell is all a 12-pixel bar needs (98 kB raw, about a third of that on the wire).
+	var nb []byte
+	if hb {
+		nb = make([]byte, 16+n*((neTreeBands+1)/2))
+		copy(nb, "NTB1")
+		binary.LittleEndian.PutUint32(nb[4:], uint32(n))
+		binary.LittleEndian.PutUint32(nb[8:], neTreeBands)
+	}
 	var area float64
 	for i, hs := range c.H3 {
 		id, err := strconv.ParseUint(hs, 16, 64)
@@ -286,6 +298,17 @@ func neStandsFetch(done chan struct{}) {
 		if hb {
 			doc.P90[j] = math.Round(neStandsQ(c.Bands[i], c.Tallest[i], .9)*2) / 2
 			doc.P25[j] = math.Round(neStandsQ(c.Bands[i], c.Tallest[i], .25)*2) / 2
+			var t int64
+			for _, v := range c.Bands[i] {
+				t = max(t, v)
+			}
+			for b := 0; t > 0 && b < neTreeBands && b < len(c.Bands[i]); b++ {
+				v := byte(math.Round(float64(c.Bands[i][b]) / float64(t) * 15))
+				if v == 0 && c.Bands[i][b] > 0 {
+					v = 1 // a band that holds trees never reads empty
+				}
+				nb[16+int(j)*((neTreeBands+1)/2)+b/2] |= v << (4 * (b & 1))
+			}
 		}
 	}
 	for _, p := range f.cells {
@@ -293,7 +316,7 @@ func neStandsFetch(done chan struct{}) {
 	}
 	doc.CellHa = math.Round(area/float64(n)*10) / 10
 	body, _ := json.Marshal(doc)
-	s.snap.Store(&neStandsSnap{Gen: hx.Gen, BuiltAt: hx.BuiltAt, Total: doc.Total, body: body})
+	s.snap.Store(&neStandsSnap{Gen: hx.Gen, BuiltAt: hx.BuiltAt, Total: doc.Total, body: body, bands: nb})
 	s.mu.Lock()
 	s.fresh, s.busy, s.err, s.etag = time.Now(), false, "", resp.Header.Get("ETag")
 	s.mu.Unlock()
@@ -424,6 +447,28 @@ func handleNEGlyphTrees(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Data-Attribution", peers().ObsName+" (CC BY 4.0)")
+	if q.Get("bands") == "1" {
+		// the national table's height bands per cell; g= is the generation the page holds
+		if g := q.Get("g"); sn.bands == nil || (g != "" && g != sn.Gen) {
+			w.Header().Set("Cache-Control", "no-store")
+			apiError(w, "no height bands for this generation", 404)
+			return
+		}
+		if q.Get("g") != "" { // the generation is in the address: the copy never goes stale
+			w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		}
+		etag := `"b` + sn.Gen + `"`
+		w.Header().Set("ETag", etag) // our own: the cache middleware lets the answer and its lifetime through
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "application/vnd.ne-bands") // gzipped on the wire (api_compress.go)
+		_, _ = w.Write(sn.bands)
+		return
+	}
 	if q.Get("res") == "" {
 		etag := `"` + sn.Gen + `"`
 		w.Header().Set("ETag", etag)

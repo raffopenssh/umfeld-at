@@ -1200,11 +1200,22 @@ H3 res-10 hexagon holding ≥ 1 LiDAR apex ≥ 3 m, rolled up exactly to coarser
   faces the sheet covers, so its share per res-7 hexagon is folded into the sheet's weight (`troVl`, `TRO_V` .8 at
   'nothing matches'; box hexagons take their res-7 parent's share via `near`); `troVeil` (from `fvSync`) repaints when
   the expression or its answer changes (`tro.vk`).
-- **Selection row** (`troUnitRow`, KG and area cards): `trees ▂▅▇▅▂ 3–53 m · mean 19.4 m · 142 634 trees` — the height
+- **Selection row** (`troUnitRow`, KG and area cards): `trees 142 634 · mean 19.4 m ▂▅▇▅▂ 3–53 m` (the in-view line's own order: count · mean · bars + range; while a card carries this row the in-view trees block steps away — `troUnitHas`, one trees line per card) — the height
   distribution of the unit as a sparkline (`troSpark`: tree tops per metre of height per band, title names the
   fullest band), independent of the toggle. `GET /api/v1/ne/glyph/trees?u=<unit token>` (`neStandsUnit`): KG-based
   units = one batch call summed over their KGs, a Land = the peer's `state=`, a Natura 2000 site = its outline
   (`neStandsPolygons`: even-odd rings → polygons with holes); h3 / box / combinations holding a site → 404, no row.
+- **In-view sparkline** (`troBlock` → `troSparkS` / `troBands`): the legend's trees line carries the same sparkline
+  as the landing sentence and the selection row — `[28 295 675 trees ·] mean 18.9 m ▂▅▇▅▂ 3–60 m`, one line on every screen
+  (`.nt.trl`: nowrap + ellipsis, a phone drops `· Austria`). The count is said once: while the corner count or the
+  note's tree figure is up (`troSaid`) the line leaves it out; `troDup` re-renders the legend when that flips. All of Austria = the
+  national `total.bands`; a part = each res-7 cell's band shares (`?bands=1&g=<gen>`, binary `NTB1`, 12 nibbles a cell = 98 kB raw, immutable per generation, fetched
+  once when the legend first asks, part of the snapshot) weighted with its count — the very cells `troSum` counts.
+  Async but steady: until the shares land the slot stands at full width with a baseline, so the line never moves.
+  The legend's opening block has one rule, not two (`.lg12>.sh.ovh:first-child`).
+  Corner count: `🌲 ≈ 162 M trees in view` (icon = bullet, figure in ink, no dot); with a unit's card up it reads
+  `in the whole view` (`troUnitOn`) so the card's unit count and the screen's count are never taken for one figure.
+  A legend that has nothing to say is removed, not swapped (`hiLegendNow`); `sheetRest` brings it back far out too.
 - **Landing page sentence** (`publicTreesSentence`, `treesSpark`): the national count + the same sparkline, rendered
   server-side from the snapshot; without one (first seconds after a restart, peer down) the sentence stands without
   figures. The link `#trees` switches the layer on.
