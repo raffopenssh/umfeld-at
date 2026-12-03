@@ -401,8 +401,22 @@ type neDeclView struct {
 func (v *neDeclView) CellsN() int { return len(v.Rows) / neLURowBytes }
 
 // neDeclViewOf — the view of a KG, nil when the KG holds neither lu, bev nor
-// a chunk log that selects anything. Cached in neStore.chunkLRU (bounded,
-// `ne_store` line on /debug/inflight) under kg/view/<identity>.
+// a chunk log that selects anything. Cached in neViewLRU (bounded,
+// `ne_view_lru` line on /debug/inflight) under kg/view/<identity>.
+//
+// The views have their OWN LRU: in the chunk LRU a view was pushed out by the
+// very chunks its build (and every tile render) reads, so a Gemeinde's unit
+// was rebuilt on every request — 0.7 s warm, past the page's 20 s deadline
+// right after a restart (2026-12-03, chunk LRU: 144 k hits / 723 k misses).
+// One build per KG at a time: the page asks 4–6 figures of a unit at once.
+var (
+	neViewLRU      = newNELRU(neViewLRUMax)
+	neViewFlightMu sync.Mutex
+	neViewFlight   = map[string]chan struct{}{}
+)
+
+const neViewLRUMax = 128 << 20 // ≈ 4 M cells; one view ≤ a quarter of it
+
 func neDeclViewOf(kg string) *neDeclView {
 	k := neStore.getOrConvert(kg)
 	if k == nil {
@@ -410,17 +424,38 @@ func neDeclViewOf(kg string) *neDeclView {
 	}
 	id := neDeclaredDigest(k, true)
 	key := kg + "/view/" + id
-	if b, ok := neStore.chunkLRU.get(key); ok && len(b) > 0 {
-		v := neDeclViewDecode(kg, b)
-		if v != nil {
-			return v
+	for {
+		if b, ok := neViewLRU.get(key); ok && len(b) > 0 {
+			if v := neDeclViewDecode(kg, b); v != nil {
+				return v
+			}
+		}
+		neViewFlightMu.Lock()
+		ch := neViewFlight[key]
+		if ch == nil {
+			ch = make(chan struct{})
+			neViewFlight[key] = ch
+			neViewFlightMu.Unlock()
+			break
+		}
+		neViewFlightMu.Unlock()
+		<-ch
+		if _, ok := neViewLRU.get(key); !ok {
+			// the build held nothing (or the view is too large to keep): build our own
+			return neDeclViewBuild(k)
 		}
 	}
+	defer func() {
+		neViewFlightMu.Lock()
+		close(neViewFlight[key])
+		delete(neViewFlight, key)
+		neViewFlightMu.Unlock()
+	}()
 	v := neDeclViewBuild(k)
 	if v == nil {
 		return nil
 	}
-	neStore.chunkLRU.put(key, v.encode())
+	neViewLRU.put(key, v.encode())
 	return v
 }
 

@@ -1347,6 +1347,7 @@ func (s *neStoreT) convert(kg string) error {
 	s.mu.Unlock()
 	s.dbUpsert(k, hj)
 	s.chunkLRU.dropPrefix(kg + "/")
+	neViewLRU.dropPrefix(kg + "/")
 	s.wholeLRU.dropPrefix(kg + "/")
 	for _, p := range files {
 		_ = os.Remove(p)
@@ -1436,6 +1437,7 @@ func NEStoreStats() map[string]interface{} {
 	}
 	neStore.mu.RUnlock()
 	out["ne_chunk_lru"] = neStore.chunkLRU.stats()
+	out["ne_view_lru"] = neViewLRU.stats()
 	out["ne_whole_lru"] = neStore.wholeLRU.stats()
 	return out
 }

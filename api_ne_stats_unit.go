@@ -117,9 +117,10 @@ type neStatsUnit struct {
 	peerQ           string // query the peers understand ("" = not asked)
 	note            string
 	member          func(id uint64, lon, lat float64) float64
-	rings           [][][2]float64 // outline units (Natura 2000): membership by cell centre
-	boxes           [][4]float64   // combined units: the members' boxes — the bins walked are their union, not the hull
-	noExact         bool           // a view-clipped unit (the page's in-view legend): never queued for the background pass
+	rings           [][][2]float64          // outline units (Natura 2000): membership by cell centre
+	ringsIn         func(x, y float64) bool // the same test, edges banded (ne_ring_idx.go); nil = plain
+	boxes           [][4]float64            // combined units: the members' boxes — the bins walked are their union, not the hull
+	noExact         bool                    // a view-clipped unit (the page's in-view legend): never queued for the background pass
 }
 
 // neStatsKGSet — the declared views of a list of KGs as ONE membership: a
@@ -389,8 +390,9 @@ func neStatsUnitAdm(code string) (*neStatsUnit, string) {
 	if au.kind.Key == "pa" {
 		u.kind, u.note = "protected_area", "the area's H3 res-12 cell membership (cells whose centre lies inside) — not the legal boundary ("+neGlyphPANotice()+")"
 	}
+	u.ringsIn = neRingsIn(rings)
 	u.member = func(_ uint64, lon, lat float64) float64 {
-		if neStatsInRings(rings, lon, lat) {
+		if u.ringsIn(lon, lat) {
 			return 1
 		}
 		return 0
@@ -532,7 +534,7 @@ func neStatsUnitSet(ms []*neStatsUnit) (*neStatsUnit, string) {
 			if b := m.bbox; lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3] {
 				continue
 			}
-			if neStatsInRings(m.rings, lon, lat) {
+			if m.inRings(lon, lat) {
 				return 1
 			}
 		}

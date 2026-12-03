@@ -905,3 +905,16 @@ cells only, `nearest` is computed only when the box has no match and reads the b
 around the point **if on hand** (`neFidxOnHand`: LRU or disk cache), else the in-RAM national sample
 (`approx`). Nothing is written to disk. Measured: 2 ms warm, 40 ms for a 0.02° box, 0.1 s at 0.04°.
 Tests: `TestGlyphFilterView` (node harness), `TestNEFilterView`.
+
+## Result block stuck on "counting…" (2026-12-03)
+
+Report: selection ∩ filter (a protected area ∩ a Gemeinde, `f=ht>=40`) read *counting…* until a reload. Four causes, all fixed:
+
+| Cause | Fix | Where |
+|---|---|---|
+| The declared views shared the 64 MB chunk LRU with the chunks their own build reads → evicted at once; every `/ne/glyph/area` of a multi-KG unit rebuilt them (≈ 1 s warm, 22 s after a restart — past the page's 20 s deadline) | own `neViewLRU` (128 MB, `ne_store.ne_view_lru`), one build per KG at a time | `ne_change_declared.go` (`neDeclViewOf`) |
+| Outline membership tested every cell against every vertex (3 s of a 4 s count over a national park) | edges banded by latitude, same formula, identical answers | `ne_ring_idx.go`, `TestNERingIdx` |
+| A failed whole-selection ask was cached as "no answer" and never asked again unless the map moved | re-asked by itself (2.5 s, backing off to 20 s); the whole-selection answer that stood in for a failed view ask also fills the result block | `ivAsk` (`ne_glyph.go`) |
+| The block waited for the full figures although the filter row's light count (cells · area · trees) had landed | shown as soon as it arrives, marked `…`; the full rows join it | `ivWhole`, `ivRes` |
+
+Measured (same unit, new expression): 4.4 s → 0.9 s; a repeated ask 1 s → 2 ms.

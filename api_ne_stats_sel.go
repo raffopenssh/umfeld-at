@@ -290,7 +290,7 @@ func neSelCombine(runs []neSelRun, parts [][]*neStatsUnit, kgSet func([]string) 
 			if b := m.bbox; lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3] {
 				continue
 			}
-			if neStatsInRings(m.rings, lon, lat) {
+			if m.inRings(lon, lat) {
 				return true
 			}
 		}

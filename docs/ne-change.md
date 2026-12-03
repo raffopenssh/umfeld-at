@@ -164,8 +164,9 @@ every layered-API answer came from that set. Go.
   rebuilds when any chunk log grew (Σ log bytes in the scan).
 - **Revisit** (§5b): `no_log[]` and `obs_on_index[]`.
 
-RAM: assembled rows per res-9 chunk and the whole-KG view blob (`kg/view/<identity>`) in
-`neStore.chunkLRU` (64 MB bound), one small state entry per KG in `neDeclStateMemo`
+RAM: assembled rows per res-9 chunk in `neStore.chunkLRU` (64 MB bound), the whole-KG view blob
+(`kg/view/<identity>`) in its own `neViewLRU` (128 MB, `ne_view_lru`; one build per KG at a time — in the
+chunk LRU the views were evicted by the chunks their own build reads and a unit was rebuilt per request), one small state entry per KG in `neDeclStateMemo`
 (`ne_declared_view` on `/debug/inflight`, `warmed`), validated by the log's size (append-only).
 Nothing is written: no `.nec`, no `.nex`, no derived file. Tests: `TestNEDeclaredView`,
 `TestNEDeclaredViewContract`. What remains on `lu`: the 2 037 KGs without a log (declared = `lu`

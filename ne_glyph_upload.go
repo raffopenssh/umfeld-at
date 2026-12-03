@@ -437,8 +437,9 @@ func neUpStatsUnit(code string) (*neStatsUnit, string) {
 	}
 	rings := rec.Rings
 	u := &neStatsUnit{kind: neUpKind, key: code, name: rec.Name, bbox: rec.BBox, rings: rings, note: "cells whose centre lies inside the uploaded outline"}
+	u.ringsIn = neRingsIn(rings)
 	u.member = func(_ uint64, lon, lat float64) float64 {
-		if neStatsInRings(rings, lon, lat) {
+		if u.ringsIn(lon, lat) {
 			return 1
 		}
 		return 0
