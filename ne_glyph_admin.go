@@ -18,7 +18,7 @@
 //	n2k       — Natura 2000 sites (EEA, data/natura2000_at.geojson.gz), code =
 //	            SITECODE (AT + 7), t = A birds · B habitats · C both, ha = area.
 //	pa        — protected areas (WDPA Austria without its Natura 2000 rows; non-commercial;
-//	            rings = H3 res-10 cell mask, never the WDPA outline):
+//	            rings = H3 res-12 cell membership, never the WDPA file):
 //	            national / biosphere / nature parks, Naturschutz- and Landschaftsschutzgebiete,
 //	            Ramsar sites, … t = kind key. A park is ONE unit with its zones as children
 //	            (p = parent code, z = label under it), `in` = the park an area lies in,
@@ -116,11 +116,12 @@ var neGlyphAdminKinds = []neGlyphAdminKind{
 type neGlyphAdminFile map[string][]neGlyphAdminUnit
 
 // WDPA terms: attribution in the citation form below, no commercial use without UNEP-WCMC's
-// permission, no redistribution of the data (downloads, web services, web maps). So the file holds
-// NO WDPA geometry: a pa unit's rings are the edge of its H3 res-10 cell mask (cells whose centre
-// lies inside, ~1.5 ha each; scripts/ne_glyph_pa_build.py MASK_RES) — the outline endpoint, the
-// veil and the unit stats all work on that mask. Never serve or commit the WDPA outlines.
-const neGlyphPANoticeBase = "UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), www.protectedplanet.net — shown as an H3 cell mask (res 10, ~1.5 ha cells), not the WDPA boundaries; park zones joined; non-commercial use (WDPA terms)"
+// permission. The WDPA file is not passed on: a pa unit's rings are its H3 res-12 MEMBERSHIP — the
+// product's own cells whose centre lies inside (~307 m² each), written as the straightened edge of
+// that cell set (scripts/pa_h3mask.py: nothing finer than a cell is carried, verified cell for
+// cell). The outline endpoint, the veil and the unit stats all work on those rings and so agree
+// cell for cell. Never serve or commit the WDPA file itself.
+const neGlyphPANoticeBase = "UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), www.protectedplanet.net — shown as H3 cell membership (res 12, cells whose centre lies inside), not the WDPA boundaries; park zones joined; non-commercial use (WDPA terms)"
 
 // neGlyphPAVersion — the WDPA release the pa collection was built from ("December 2026"), "" before the load.
 var neGlyphPAVersion string
@@ -260,6 +261,12 @@ func neGlyphAdminOutline(code string) []byte {
 	}
 	a.mu.Unlock()
 	fr := &neGlyphFrame
+	// one viewBox unit is ~85 m: 1 decimal (8 m) for the generalised collections, 2 (0.85 m) for
+	// the cell-exact protected-area rings — the veil's edge then runs between the res-12 cells
+	prec, q := 1, 10.0
+	if u.kind.Key == "pa" {
+		prec, q = 2, 100.0
+	}
 	var sb strings.Builder
 	for _, ring := range u.R {
 		for i, p := range ring {
@@ -270,9 +277,9 @@ func neGlyphAdminOutline(code string) []byte {
 			} else {
 				sb.WriteByte('L')
 			}
-			sb.WriteString(strconv.FormatFloat(x, 'f', 1, 64))
+			sb.WriteString(strconv.FormatFloat(x, 'f', prec, 64))
 			sb.WriteByte(' ')
-			sb.WriteString(strconv.FormatFloat(y, 'f', 1, 64))
+			sb.WriteString(strconv.FormatFloat(y, 'f', prec, 64))
 		}
 		sb.WriteByte('Z')
 	}
@@ -280,7 +287,7 @@ func neGlyphAdminOutline(code string) []byte {
 	x1, y1 := (u.BBox[2]*fr.kx-fr.minx)*fr.scale+neGlyphPad, (-u.BBox[1]-fr.miny)*fr.scale+neGlyphPad
 	b, _ := json.Marshal(map[string]interface{}{
 		"c": code, "kind": u.kind.Kind, "n": u.N, "d": sb.String(),
-		"bbox":   []float64{math.Round(x0*10) / 10, math.Round(y0*10) / 10, math.Round(x1*10) / 10, math.Round(y1*10) / 10},
+		"bbox":   []float64{math.Round(x0*q) / q, math.Round(y0*q) / q, math.Round(x1*q) / q, math.Round(y1*q) / q},
 		"notice": u.kind.Notice,
 	})
 	a.mu.Lock()

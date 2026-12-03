@@ -21,7 +21,7 @@ any of the three — or all three through umfeld-at — without walking cells.
 umfeld-at additionally takes the landing page's own keys, so **the share link and the export are one
 URL logic** — whatever `#…` a user copies from the map is a valid `share=` and vice versa:
 ```
-?adm=61630              Gemeinde (5 digits, union of its KGs) · ?adm=606 Bezirk · ?adm=AT2205000  Natura 2000 site · ?adm=PA… / PG…  protected area (centre inside its H3 res-10 cell mask — approximate, small areas round up to one 1.5 ha cell)
+?adm=61630              Gemeinde (5 digits, union of its KGs) · ?adm=606 Bezirk · ?adm=AT2205000  Natura 2000 site · ?adm=PA… / PG…  protected area (its H3 res-12 cell membership: cells whose centre lies inside)
 ?combine=1              several kg= / adm= units as ONE unit, their union (kind "combined", key "kg=a,b;adm=c")
 ?pt=15.1,47.12          the res-7 cell under a point
 ?share=%23kg%3D63330%3Bf%3Dforest   the map's hash verbatim (kg= h3= adm= pt= and f= are read, view tokens ignored)

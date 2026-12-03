@@ -97,9 +97,9 @@ func loadGADMData() {
 }
 
 // loadProtectedAreaData loads the protected areas into memory. The file holds NO WDPA geometry
-// (WDPA terms: no redistribution): each area is the edge of its H3 res-10 cell mask
-// (scripts/protected_areas_mask_build.py), so `contains` tests and the GeoJSON answer are that
-// mask — approximate by ~60 m. Never ship or serve the WDPA outlines.
+// each area is its H3 res-12 cell membership (cells whose centre lies inside, as the straightened
+// edge of that cell set — scripts/protected_areas_mask_build.py, scripts/pa_h3mask.py), so
+// `contains` tests and the GeoJSON answer are exact to a cell. Never ship or serve the WDPA file.
 func loadProtectedAreaData() {
 	data, err := os.ReadFile("data/protected_areas_h3mask.geojson")
 	if err != nil {

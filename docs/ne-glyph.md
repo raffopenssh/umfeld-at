@@ -287,7 +287,8 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   away; docked → `hide()` folds whatever is on the sheet to the one-line placeholder `PH` with the `setHTML`
   height animation, even when the caller (`hiUnpin`, `apUnpin`) nulled `picked` before `hide()`.
 - **Share links**: `curHash()` writes `kg= cell= h3= q= tree= v= change diff[=raw] full nofull trees relief ortho[=op] roads[=op] subsidy screen info
-  at= open min below card= export`; `applyHash()` parses the same (regex per token, unknown token → ignore
+  at= open min below card= export`; read-only, for drivers and hand-written links: `ll=lon,lat span=<m>
+  box=w,s,e,n` (the view in degrees and metres, §Agent toolkit); `applyHash()` parses the same (regex per token, unknown token → ignore
   all) and applies in order `autoSet → setView → setTree → setRelief → setOrthoOp/setOrtho → setRoadsOp/setRoads → setSub → fs → open → dock`.
   **Auto full res on a link** (`hiLand` in `applyHash`): a bare `#kg=`/`#adm=`/`#pt=` switches once the fly
   has landed (`W/vb.w ≥ HI_MIN`, `auto.by`), `;z=`/`;at=` beyond `ZMAX0` lift `ZMAX` and switch (`deep`, same
@@ -968,6 +969,32 @@ piece), the decode queue and a pending `pin` lands when its cell doc answers —
 (far out and at LOD 2 it is the stand sheet's block, `troBlock`).
 
 ### Agent toolkit — verify a glyph change without a screenshot
+
+**Start here: go somewhere and look, in one call.** The share link takes the view in *degrees and
+metres* — a driver never needs the viewBox units of `at=` (`applyHash` converts; the page writes
+`at=` back, `neGlyph.geo().link` gives the geographic form again):
+
+| token | meaning |
+|---|---|
+| `ll=lon,lat` | the view's centre (`lat,lon` is swapped like `pt=`); alone = 1 km wide |
+| `span=1500` · `span=2km` | the view's width on the ground; with `ll=`, or around the link's subject (`#kg=…;span=800`) |
+| `box=w,s,e,n` | the lon/lat box the view must hold (wins over `ll=`/`span=`) |
+| `screen;min` | map over the whole viewport, card folded to one line — the state to screenshot |
+
+```js
+// browser tool, action navigate — url + expression in ONE call (add ?a=<n> to force a fresh load)
+url:        http://localhost:8000/#adm=PA103315;full;ll=15.545,47.232;span=1500;screen;min
+expression: (async()=>{await neGlyph.settled(15000);return JSON.stringify(neGlyph.geo())})()
+// → {"ll":[15.545,47.232],"span":1500,"box":[w,s,e,n],"z":384.55,"mpp":1.384,"full":true,"link":"#adm=…;ll=…;span=…"}
+// same page, next place (no reload): await neGlyph.go('#kg=63330;full;span=600'); await neGlyph.settled()
+```
+
+`mpp` = metres per CSS px (a res-12 cell is ~17 m across: `mpp` ≤ 2 shows single cells). Subjects:
+`kg=63330` · `adm=<Gemeinde 5 | Bezirk 3 | Land 1 digits | AT… Natura 2000 | PA…/PG… protected area>`
+(codes: `curl 'localhost:8000/api/v1/ne/glyph/admin' | jq '.pa[]|select(.n|test("Raab"))|.c'`) ·
+`pt=lon,lat` · `h3=<res-12 id>`. Layers: `v=obs change diff trees relief ortho roads subsidy f=<expr>`.
+What is under a point, as text: `curl 'localhost:8000/api/v1/ne/where?pt=lon,lat&format=txt'`.
+Then screenshot — or better, one of the tools below, which answer in a line.
 
 All from one `const m = await import('/api/v1/ne/glyph/soak.js?'+Date.now())` on `http://localhost:8000/`
 (headless browser eval). Each returns **one string**; nothing needs the page to be looked at.

@@ -27,9 +27,9 @@ would name:
      the Landschaftsschutzgebiet of that name) -> one row, the other designation in x ("also …").
   6. 'in' = the smallest park that holds >= 85 % of an area ("in Biosphärenpark Wienerwald").
   7. Areas under 0.2 ha (a handful of res-12 cells) are left out.
-  8. NO WDPA GEOMETRY IS WRITTEN. 'r' is the edge of the area's H3 res-10 cell mask (cells whose
-     centre lies inside; ~1.5 ha each), bbox is the mask's. WDPA terms: no redistribution of the
-     data, also not through a web service or map — see MASK_RES below.
+  8. 'r' is the area's H3 res-12 MEMBERSHIP (the product's cells whose centre lies inside, ~307 m²
+     each) as the straightened edge of that cell set, bbox is its box — scripts/pa_h3mask.py.
+     The WDPA file itself is never committed or served.
 
 Row: {c, n, t, ha, bl, p?, z?, p2?, z2?, zk?, in?, x?, x2?, bbox, r}   (zk = 'l': a Land part)
   c   PA<SITE_ID> (merged rows: the smallest) · PG<smallest SITE_ID of the park>[zone letter][Land digit | n] · …L<Land digit> a Land part
@@ -279,37 +279,20 @@ for u in units:
     for j in ntree.query(u['g']):
         if iou(u['g'], n2g[int(j)][1]) >= 0.9: u['x2'] = n2g[int(j)][0]; break
 
-# 7b. MASK, not outline. The WDPA terms forbid passing the data on (downloads, web services, web
-# maps), so no WDPA vertex leaves this script: an area is written as the H3 cells (res MASK_RES,
-# ~1.5 ha, edge ~66 m) whose centre lies inside it, dissolved into rings that run along cell edges.
-# An area too small or too thin to hold a centre gets the cell under its representative point.
-# Every consumer (veil, card, unit stats) tests res-12 cell centres against these rings, so they
-# all count the same cells. Never raise MASK_RES towards 12: that would redraw the outline.
-MASK_RES = 10
-import h3
-def mask_cells(g):
-    cells = set()
-    for p in ([g] if g.geom_type == 'Polygon' else [q for q in g.geoms if q.geom_type == 'Polygon']):
-        if p.is_empty: continue
-        ext = [(y, x) for x, y in p.exterior.coords]
-        holes = [[(y, x) for x, y in i.coords] for i in p.interiors]
-        cells.update(h3.polygon_to_cells(h3.LatLngPoly(ext, *holes), MASK_RES))
-    if not cells:
-        q = g.representative_point(); cells.add(h3.latlng_to_cell(q.y, q.x, MASK_RES))
-    return cells
-def rings(cells):
-    out = []
-    for poly in h3.cells_to_h3shape(cells, tight=False).polys if len(cells) else []:
-        for r in [poly.outer] + list(poly.holes):
-            c = [[round(lng, 5), round(lat, 5)] for lat, lng in r]
-            if c and c[0] != c[-1]: c.append(c[0])
-            if len(c) >= 4: out.append(c)
-    return out
+# 7b. MEMBERSHIP, not outline. What is written about an area is which H3 res-12 cells (the
+# product's own cells, centre inside the area) belong to it, as the straightened edge of that cell
+# set — scripts/pa_h3mask.py (band fill, tolerance below the cell apothem, verified cell for cell).
+# Every consumer (veil, card, unit stats) tests res-12 cell centres against these rings, so the
+# rings ARE the membership list: nothing finer than a cell is carried. The WDPA file itself
+# (attributes, vertices) is never committed or served.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pa_h3mask import mask_rings
+def rings(g): return mask_rings(g)[0]
 out = []; codes = set()
 ORD = {t: i for i, t in enumerate(KINDS)}
 for u in sorted(units, key=lambda u: (ORD[u['t']], u['c'])):
     assert u['c'] not in codes, u['c']; codes.add(u['c'])
-    a = km2(u['g']); rr = rings(mask_cells(u['g']))
+    a = km2(u['g']); rr = rings(u['g'])
     xs = [q[0] for r in rr for q in r]; ys = [q[1] for r in rr for q in r]
     e = {'c': u['c'], 'n': u['n'], 't': u['t'], 'ha': round(a * 100, 1) if a < 0.1 else round(a * 100), 'bl': lands(u['g']),
          'bbox': [min(xs), min(ys), max(xs), max(ys)], 'r': rr}

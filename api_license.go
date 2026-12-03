@@ -213,7 +213,7 @@ func dataSourceLicenses0() []dataSourceLicense {
 			ID: "wdpa", Name: "World Database on Protected Areas (UNEP-WCMC / IUCN)",
 			License: "WDPA terms (non-commercial, attribution)", LicenseURL: "https://www.protectedplanet.net/en/legal",
 			Attribution: "UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA)",
-			Modified:    true, ModifiedNote: "find-box outlines: Natura 2000 rows left out, parks merged across Länder, zones nested; all endpoints: published only as an H3 res-10 cell mask (~1.5 ha cells), never as WDPA boundaries",
+			Modified:    true, ModifiedNote: "find-box outlines: Natura 2000 rows left out, parks merged across Länder, zones nested; all endpoints: published only as H3 res-12 cell membership (cells whose centre lies inside the area), never as the WDPA file",
 			SourceURL: "https://www.protectedplanet.net/country/AUT",
 			Endpoints: []string{"/api/v1/search/protected_area", "/api/v1/query/protected_area", "/api/v1/ne/glyph/admin (pa)"},
 		},

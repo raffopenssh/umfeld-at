@@ -385,7 +385,7 @@ func neStatsUnitAdm(code string) (*neStatsUnit, string) {
 	rings := au.R
 	u := &neStatsUnit{kind: "natura2000", key: code, name: au.N, bbox: au.BBox, rings: rings, note: "cells whose centre lies inside the site outline (EEA Natura 2000)"}
 	if au.kind.Key == "pa" {
-		u.kind, u.note = "protected_area", "cells whose centre lies inside the area's H3 res-10 cell mask — approximate, not the legal boundary ("+neGlyphPANotice()+")"
+		u.kind, u.note = "protected_area", "the area's H3 res-12 cell membership (cells whose centre lies inside) — not the legal boundary ("+neGlyphPANotice()+")"
 	}
 	u.member = func(_ uint64, lon, lat float64) float64 {
 		if neStatsInRings(rings, lon, lat) {
