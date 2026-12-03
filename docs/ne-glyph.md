@@ -283,6 +283,11 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   request); `in view · …` beneath is the part of it on screen (`18 of 4.0 k cells`). Nothing passes → the block
   says so and no in-view block follows. The filter's own legend line (`fltLegend`) steps aside for it. A folded
   sheet shows the result head alone.
+  **One card, one set of figures** (`resOn`): while a selection and a filter stand, the unit card's own rows
+  (unfiltered: declared, observed, change, trees, subsidy) step aside and the result block carries them for the
+  selection inside the filter — head lens + funnel + the filter's words (the card's title names the selection),
+  rows `area · declared · observed · change · trees · subsidy` from the same `area?u=&f=&full=1` answer; at every
+  zoom, full res or not (`hiLegendHTML1`). The filter coming or going recards (`hiLegendNow`).
   **Overlay blocks of a selection** (`ivOvQ`, `ivOv`, server `api_ne_glyph_area_ov.go`): the same ask names the
   overlays that are on (`&ov=chg,dif,sub|subc&t=&raw=1`, part of the key) and the answer carries their sums over
   the SAME cells (selection ∩ view ∩ filter) in the tile header's grammar; `fzOv` hands them to `hiSum` /

@@ -200,7 +200,7 @@ export async function run(o) {
         want(P + 'filter bins complete', F.bins > 0 && F.pending === 0 && F.cells > 0 && F.match >= 0 && F.match <= F.cells, { bins: F.bins, pending: F.pending, cells: F.cells, match: F.match });
         const fg = document.querySelector('svg.glyph .hi .ov-flt'), fi = fg ? fg.querySelectorAll('image.in[href]').length : 0, onBase = s.tiles.filter(t => t.on && t.v === '' && t.k.split('/')[1] === String(s.lod)).length;
         want(P + 'filter veil shown', !!fg && getComputedStyle(fg).display !== 'none' && fi > 0 && fi <= onBase, { fi, onBase, disp: fg && getComputedStyle(fg).display });
-        want(P + 'filter chips + readout', document.querySelectorAll('.glyph-filt .gf-c').length === 2 && /of .* cells/.test(F.readout) && !!document.querySelector('.lg12 .nt.flt'), { chips: document.querySelectorAll('.glyph-filt .gf-c').length, readout: F.readout });
+        want(P + 'filter chips + readout', document.querySelectorAll('.glyph-filt .gf-c').length === 2 && /of .* cells/.test(F.readout) && !!document.querySelector('.lg12 .nt.flt, .lg12 .rsb') /* under a selection the result block stands in for the filter's line */, { chips: document.querySelectorAll('.glyph-filt .gf-c').length, readout: F.readout });
         const fb = F.bbox, c0 = (fb[2] - fb[0] <= 0.1 && fb[3] - fb[1] <= 0.1) ? await (await fetch(`/api/v1/ne/filter?bbox=${fb.join(',')}&f=d=geb%2Bbau,sl>=3`)).json().catch(() => null) : null;
         if (c0 && c0.cells) want(P + 'filter agent endpoint agrees', Math.abs(c0.match / c0.cells - F.match / F.cells) < 0.15, { api: [c0.match, c0.cells], page: [F.match, F.cells] });
         s = await go(`#kg=${kg};full;z=200;f=chg=confirmed|bogus`); F = await fw();
