@@ -3,8 +3,9 @@
 // in public docs; the public surface only ever sees standard rate-limit
 // headers and a 429.
 //
-// Identity: `key=` query (links, =IMPORTDATA), `X-Export-Key` or
-// `Authorization: Bearer` header. A key that is one of our tokens
+// Identity (exportCredOf, export_link.go — the ONE place): a key in `X-Export-Key` /
+// `Authorization: Bearer`, a raw `key=` (old links, scripts) or a link token `lt=`
+// (what links and files carry instead of a key; same identity, scoped, expiring). A key that is one of our tokens
 // (UMFELD_TOKEN / CONTRIBUTOR_TOKEN) gets its token name as identity;
 // EXPORT_KEYS (`sha256:<hex>:name:rps:burst:daily[:noacct],…`, env, 0600; a
 // plain `key:name:…` entry still loads) defines issued keys
@@ -21,7 +22,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"log"
 	"math"
@@ -127,60 +127,27 @@ func exportLoadTiers() {
 	})
 }
 
-// exportIdentity — (identity id, tier) for a request. Keys are matched in
-// constant time; the id never carries the key itself.
-// exportKeyOf — the key a request presents (key=, X-Export-Key, Bearer), "" = none.
-func exportKeyOf(r *http.Request) string {
-	key := strings.TrimSpace(r.URL.Query().Get("key"))
-	if key == "" {
-		key = strings.TrimSpace(r.Header.Get("X-Export-Key"))
-	}
-	if key == "" {
-		if a := r.Header.Get("Authorization"); strings.HasPrefix(a, "Bearer ") {
-			key = strings.TrimSpace(a[7:])
-		}
-	}
-	return key
+// exportIdentity — (identity id, tier) for a request: exportCredOf
+// (export_link.go) is the one place a request becomes an identity — a key in a
+// header, a raw `key=` (old links, scripts) or a link token `lt=`.
+func exportIdentity(r *http.Request) (string, *exportTier) {
+	c := exportCredOf(r)
+	return c.id, c.tier
 }
 
-func exportIdentity(r *http.Request) (string, *exportTier) {
-	exportLoadTiers()
-	loadTierConfig()
-	key := exportKeyOf(r)
-	if key != "" {
-		kb := exportKeyHash(key)
-		var hit *exportTier
-		for _, t := range exportTiers { // every key is compared
-			if hit == nil && subtle.ConstantTimeCompare(t.key, kb) == 1 {
-				hit = t
-			}
-		}
-		if hit != nil {
-			return "key:" + hit.name, hit
-		}
-		if t := acctMemberTier(key); t != nil { // accounts.go: a person's key, derived from the account
-			return "key:" + t.name, t
-		}
-		if n, t := freeKeyCheck(key, time.Now()); t != nil { // free_key.go: self-proving, nothing stored
-			return "free:" + n, t
-		}
-		if i := tokenIndex(key); i >= 0 {
-			t := exportNamedTok
-			t.name = tokenName(i)
-			return "token:" + t.name, &t
-		}
+// exportKeyOf — does the request present a credential at all (cheap pre-check).
+func exportKeyOf(r *http.Request) string {
+	if linkHasCred(r) {
+		return "?"
 	}
-	ip := neClientIP(r)
-	if ip == "" {
-		ip = "local"
-	}
-	return "ip:" + ip, exportAnon
+	return ""
 }
 
 // exportGate — admit or 429. Sets RateLimit-* on every answer. Returns the
 // identity id so the handler can account bytes (exportAccount).
 func exportGate(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id, tier := exportIdentity(r)
+	cred := exportCredOf(r)
+	id, tier := cred.id, cred.tier
 	now := time.Now()
 	day := now.UTC().Format("2006-01-02")
 	exportGateMu.Lock()
@@ -252,8 +219,9 @@ func exportGate(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 	e.tokens--
 	e.dayN++
+	fan := linkFanNote(&cred, neClientIP(r)) // export_link.go: distinct addresses of one token today
 	if tier.key != nil {
-		acctCount(tier.name, acctKind(r.URL.Path), 1, 0, 0) // accounts.go: issued keys only
+		acctCountVia(tier.name, acctKind(r.URL.Path), cred.via, fan, 1, 0, 0) // accounts.go: issued keys only
 	}
 	w.Header().Set("RateLimit-Limit", strconv.Itoa(int(tier.burst)))
 	w.Header().Set("RateLimit-Remaining", strconv.Itoa(int(e.tokens)))
@@ -271,19 +239,28 @@ func exportAccount(id string, n int) {
 // exportAccountFor — exportAccount with the identity resolved from the
 // request, so a fresh key's first tile/archive/project creates its row.
 func exportAccountFor(r *http.Request, n int) string {
-	id, tier := exportIdentity(r)
-	exportAccountTier(id, tier, n, acctKind(r.URL.Path))
-	return id
+	c := exportCredOf(r)
+	exportAccountCred(&c, r, n)
+	return c.id
+}
+
+// exportAccountCred — one request + n bytes for a resolved credential.
+func exportAccountCred(c *exportCred, r *http.Request, n int) {
+	exportAccountTierVia(c.id, c.tier, n, acctKind(r.URL.Path), c.via, linkFanNote(c, neClientIP(r)))
 }
 
 func exportAccountTier(id string, tier *exportTier, n int, kind string) {
+	exportAccountTierVia(id, tier, n, kind, "", 0)
+}
+
+func exportAccountTierVia(id string, tier *exportTier, n int, kind, via string, fan int) {
 	now := time.Now()
 	if strings.HasPrefix(id, "key:") { // accounts.go: the day ledger of an issued key
 		var req int64
 		if tier != nil {
 			req = 1
 		}
-		acctCount(id[4:], kind, req, int64(n), 0)
+		acctCountVia(id[4:], kind, via, fan, req, int64(n), 0)
 	}
 	exportGateMu.Lock()
 	e := exportIdents[id]

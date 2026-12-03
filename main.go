@@ -173,11 +173,11 @@ func main() {
 	// the cache/egress layers so they key on the handler's path. Inside it, the
 	// fair-use gate for anonymous clients (public_gate.go): requests, wire bytes
 	// and handler time per client address.
-	handler := tierMiddleware(egressMiddleware(publicGateMiddleware(gzipMiddleware(cacheMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := tierMiddleware(egressMiddleware(publicGateMiddleware(linkMiddleware(gzipMiddleware(cacheMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		done := TrackRequest(r.Method, acctURL(r.URL))
 		defer done()
 		mux.ServeHTTP(w, r)
-	}))))))
+	})))))))
 	neWarmHandler = mux // the warm replay drives the routes directly: no gzip, no inflight row (ne_glyph_warm.go)
 	log.Printf("🔐 API tiers: public_only=%v private_tier=%v", publicOnly(), privateTierOpen())
 

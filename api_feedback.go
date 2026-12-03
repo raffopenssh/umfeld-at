@@ -5,6 +5,7 @@
 package main
 
 import (
+	"io"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -193,7 +194,9 @@ type feedbackRequest struct {
 
 func feedbackCreate(w http.ResponseWriter, r *http.Request) {
 	var req feedbackRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// what a client pastes or a recorder captures may hold a URL with a credential: never stored
+	raw, _ := io.ReadAll(r.Body)
+	if err := json.Unmarshal(credRedact(raw), &req); err != nil {
 		apiError(w, "invalid JSON body: "+err.Error(), 400)
 		return
 	}

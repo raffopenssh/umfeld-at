@@ -71,7 +71,7 @@ const (
 	acctLedgerDays  = 800 // ~26 months of day rows
 	acctPeerTTL     = time.Hour
 	acctPeerMemoMax = 256
-	acctFlushEvery  = time.Minute
+	acctFlushEvery  = 20 * time.Second
 )
 
 // acctSecret — ACCT_SECRET; a var so tests can set it.
@@ -169,29 +169,43 @@ func acctMemberKey(name string, n int) string {
 
 // acctMemberTier — the account tier a member key belongs to, or nil.
 func acctMemberTier(key string) *exportTier {
+	t, _ := acctMemberTierN(key)
+	return t
+}
+
+// acctMemberTierN — … and the member number (link tokens carry it: revoking the member voids them).
+func acctMemberTierN(key string) (*exportTier, int) {
+	t, n := acctMemberTierN_(key)
+	if t == nil {
+		return nil, 0
+	}
+	return t, n
+}
+
+func acctMemberTierN_(key string) (*exportTier, int) {
 	j := strings.LastIndexByte(key, '.')
 	if j < 3 || len(key) > 128 {
-		return nil
+		return nil, 0
 	}
 	i := strings.LastIndexByte(key[:j], '.')
 	if i < 1 {
-		return nil
+		return nil, 0
 	}
 	name := key[:i]
 	n, err := strconv.Atoi(key[i+1 : j])
 	if err != nil || n < 1 || n > 1_000_000 {
-		return nil
+		return nil, 0
 	}
 	want := acctMemberKey(name, n)
 	if want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(key)) != 1 || acctRevoked()[name+"."+strconv.Itoa(n)] {
-		return nil
+		return nil, 0
 	}
 	for _, t := range exportTiers {
 		if t.name == name && !t.noAcct {
-			return t
+			return t, n
 		}
 	}
-	return nil
+	return nil, 0
 }
 
 // acctNone — an issued key that is no account (EXPORT_KEYS flag `noacct`: a
@@ -267,6 +281,12 @@ type acctDay struct {
 	Limited int64 `json:"limited,omitempty"` // requests answered 429 (not in Exports)
 	// Exports by product: table · tiles · archive · project · features · layers · offline
 	Kinds map[string]int64 `json:"kinds,omitempty"`
+	// Of Exports, those that came in under a LINK TOKEN, by token kind (q table links and
+	// sheets · p projects and tile URLs · d downloads); the rest presented the key itself.
+	Via map[string]int64 `json:"via,omitempty"`
+	// The most client addresses ONE link token was used from on this day (capped at
+	// linkFanAddrs): a forwarded project or a shared sheet shows here.
+	Fan int64 `json:"link_fanout,omitempty"`
 }
 
 // acctKind — the product an export path belongs to (a closed set: it is a ledger key).
@@ -293,7 +313,7 @@ func acctKind(path string) string {
 // acctURL — a request URL for logs and the in-flight list: an export key in
 // the query (links, =IMPORTDATA) is never written anywhere.
 func acctURL(u *url.URL) string {
-	if !strings.Contains(u.RawQuery, "key=") {
+	if !strings.Contains(u.RawQuery, "key=") && !strings.Contains(u.RawQuery, "lt=") {
 		return u.String()
 	}
 	c := *u
@@ -301,6 +321,8 @@ func acctURL(u *url.URL) string {
 	for i, p := range parts {
 		if strings.HasPrefix(p, "key=") {
 			parts[i] = "key=-"
+		} else if strings.HasPrefix(p, "lt=") { // a link token bills like the key: not for logs either
+			parts[i] = "lt=-"
 		}
 	}
 	c.RawQuery = strings.Join(parts, "&")
@@ -315,6 +337,7 @@ var acctLedger = struct {
 	dirty   bool
 	flushed time.Time
 	writing bool
+	timer   bool
 }{days: map[string]map[string]*acctDay{}}
 
 // acctLedgerEnable — main() only: the ledger lives on disk from here on.
@@ -349,8 +372,13 @@ func acctLedgerLoadLocked() {
 }
 
 // acctCount — add to today's row of an account. Cheap; the file is written at
-// most once a minute, off the request path, and at shutdown (acctLedgerFlush).
+// most every acctFlushEvery, off the request path, and at shutdown (acctLedgerFlush).
 func acctCount(id, kind string, exports, bytes, reports int64) {
+	acctCountVia(id, kind, "", 0, exports, bytes, reports)
+}
+
+// acctCountVia — acctCount for a request that came in under a link token of kind via ("" = the key itself).
+func acctCountVia(id, kind, via string, fan int, exports, bytes, reports int64) {
 	if id == "" || acctNone(id) {
 		return
 	}
@@ -393,15 +421,28 @@ func acctCount(id, kind string, exports, bytes, reports int64) {
 		}
 		e.Kinds[kind] += exports
 	}
+	if via != "" && exports > 0 {
+		if e.Via == nil {
+			e.Via = map[string]int64{}
+		}
+		e.Via[via] += exports
+	}
+	if int64(fan) > e.Fan {
+		e.Fan = int64(fan)
+	}
 	l.dirty = true
-	kick := l.path != "" && !l.writing && time.Since(l.flushed) > acctFlushEvery
-	if kick {
-		l.writing = true
+	// one timer per dirty spell: whatever was counted is on disk acctFlushEvery later at the
+	// latest, also when no further request comes (an idle service has no timer at all)
+	if l.path != "" && !l.timer {
+		l.timer = true
+		time.AfterFunc(acctFlushEvery, func() {
+			l.mu.Lock()
+			l.timer = false
+			l.mu.Unlock()
+			acctLedgerFlush()
+		})
 	}
 	l.mu.Unlock()
-	if kick {
-		go acctLedgerWrite()
-	}
 }
 
 // acctAdjustment — a correction of one day row (POST $P/api/v1/accounts/{id},
@@ -500,19 +541,35 @@ func acctAdjust(id string, d acctAdjustment) (before, after acctDay, err error) 
 	return before, after, nil
 }
 
-// acctLedgerFlush — write now if anything changed (shutdown).
+// acctLedgerFlush — write now if anything changed (shutdown, after a
+// correction). A write that is already under way is waited for and, when
+// counts came in behind it, followed by another: nothing counted before the
+// call is left in memory only.
 func acctLedgerFlush() {
 	l := &acctLedger
-	l.mu.Lock()
-	if l.path == "" || !l.dirty || l.writing {
+	for i, own := 0, 0; i < 200 && own < 2; i++ {
+		l.mu.Lock()
+		if l.path == "" || (!l.dirty && !l.writing) {
+			l.mu.Unlock()
+			return
+		}
+		if l.writing {
+			l.mu.Unlock()
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		l.writing = true
 		l.mu.Unlock()
-		return
+		acctLedgerWrite()
+		own++
 	}
-	l.writing = true
-	l.mu.Unlock()
-	acctLedgerWrite()
 }
 
+// acctLedgerWrite — the whole ledger, atomically: temp file, fsync, rename,
+// fsync of the directory. A crash leaves either the old file or the new one,
+// never a torn one; counts are only ever added in memory and the file is a
+// snapshot of them, so a restart can lose at most the minute since the last
+// write (a kill without the shutdown flush) and can never count twice.
 func acctLedgerWrite() {
 	l := &acctLedger
 	l.mu.Lock()
@@ -522,8 +579,22 @@ func acctLedgerWrite() {
 	l.mu.Unlock()
 	err := os.MkdirAll(filepath.Dir(path), 0o700)
 	if err == nil {
-		if err = os.WriteFile(path+".tmp", b, 0o600); err == nil {
-			err = os.Rename(path+".tmp", path)
+		var f *os.File
+		if f, err = os.OpenFile(path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600); err == nil {
+			if _, err = f.Write(b); err == nil {
+				err = f.Sync()
+			}
+			if e := f.Close(); err == nil {
+				err = e
+			}
+			if err == nil {
+				if err = os.Rename(path+".tmp", path); err == nil {
+					if d, e := os.Open(filepath.Dir(path)); e == nil {
+						d.Sync()
+						d.Close()
+					}
+				}
+			}
 		}
 	}
 	l.mu.Lock()
@@ -563,6 +634,13 @@ func acctLedgerMonths(id string, since, until int64) map[string]acctDay {
 			}
 			m.Kinds[k] += v
 		}
+		for k, v := range e.Via {
+			if m.Via == nil {
+				m.Via = map[string]int64{}
+			}
+			m.Via[k] += v
+		}
+		m.Fan = max(m.Fan, e.Fan)
 		out[day[:7]] = m
 	}
 	return out
@@ -600,7 +678,7 @@ func acctLedgerRows(id string, since, until int64, byMonth bool) []acctLedgerRow
 			k := [2]string{p, aid}
 			r := agg[k]
 			if r == nil {
-				r = &acctLedgerRow{Period: p, ID: aid, acctDay: acctDay{Kinds: map[string]int64{}}}
+				r = &acctLedgerRow{Period: p, ID: aid, acctDay: acctDay{Kinds: map[string]int64{}, Via: map[string]int64{}}}
 				agg[k] = r
 			}
 			r.Exports += e.Exports
@@ -610,6 +688,10 @@ func acctLedgerRows(id string, since, until int64, byMonth bool) []acctLedgerRow
 			for kk, v := range e.Kinds {
 				r.Kinds[kk] += v
 			}
+			for kk, v := range e.Via {
+				r.Via[kk] += v
+			}
+			r.Fan = max(r.Fan, e.Fan)
 		}
 	}
 	out := make([]acctLedgerRow, 0, len(agg))
@@ -625,16 +707,25 @@ func acctLedgerRows(id string, since, until int64, byMonth bool) []acctLedgerRow
 	return out
 }
 
-// acctCSV — the ledger as a sheet: period,account,exports,<products…>,bytes,reports,limited.
+// acctVia — exports that came in under link tokens (all kinds).
+func acctVia(d *acctDay) (n int64) {
+	for _, v := range d.Via {
+		n += v
+	}
+	return
+}
+
+// acctCSV — the ledger as a sheet: period,account,exports,<products…>,bytes,reports,limited,via_links,link_fanout
+// (new columns are only ever appended).
 func acctCSV(rows []acctLedgerRow) []byte {
 	var b strings.Builder
-	b.WriteString("period,account,exports," + strings.Join(acctKinds, ",") + ",bytes,reports,limited\n")
+	b.WriteString("period,account,exports," + strings.Join(acctKinds, ",") + ",bytes,reports,limited,via_links,link_fanout\n")
 	for _, r := range rows {
 		b.WriteString(r.Period + "," + r.ID + "," + strconv.FormatInt(r.Exports, 10))
 		for _, k := range acctKinds {
 			b.WriteString("," + strconv.FormatInt(r.Kinds[k], 10))
 		}
-		b.WriteString("," + strconv.FormatInt(r.Bytes, 10) + "," + strconv.FormatInt(r.Reports, 10) + "," + strconv.FormatInt(r.Limited, 10) + "\n")
+		b.WriteString("," + strconv.FormatInt(r.Bytes, 10) + "," + strconv.FormatInt(r.Reports, 10) + "," + strconv.FormatInt(r.Limited, 10) + "," + strconv.FormatInt(acctVia(&r.acctDay), 10) + "," + strconv.FormatInt(r.Fan, 10) + "\n")
 	}
 	return []byte(b.String())
 }
@@ -662,8 +753,12 @@ func acctStatement(a *acctRow, since, until int64, byMonth bool) []byte {
 	}
 	rows := acctLedgerRows(a.ID, since, until, byMonth)
 	var tot acctDay
-	tot.Kinds = map[string]int64{}
+	tot.Kinds, tot.Via = map[string]int64{}, map[string]int64{}
 	for _, r := range rows {
+		for k, v := range r.Via {
+			tot.Via[k] += v
+		}
+		tot.Fan = max(tot.Fan, r.Fan)
 		tot.Exports += r.Exports
 		tot.Bytes += r.Bytes
 		tot.Reports += r.Reports
@@ -678,6 +773,14 @@ func acctStatement(a *acctRow, since, until int64, byMonth bool) []byte {
 		if tot.Kinds[k] > 0 {
 			b.WriteString("    " + k + strings.Repeat(" ", 16-len(k)) + strconv.FormatInt(tot.Kinds[k], 10) + "\n")
 		}
+	}
+	if v := acctVia(&tot); v > 0 {
+		b.WriteString("  via shared links  " + strconv.FormatInt(v, 10) + " of them (links, sheets " + strconv.FormatInt(tot.Via["q"], 10) + " · projects, tile URLs " + strconv.FormatInt(tot.Via["p"], 10) + " · downloads " + strconv.FormatInt(tot.Via["d"], 10) + "); the rest presented the key\n")
+		fan := strconv.FormatInt(tot.Fan, 10)
+		if tot.Fan >= linkFanAddrs {
+			fan += "+"
+		}
+		b.WriteString("  widest link       " + fan + " network addresses used one link on one day\n")
 	}
 	b.WriteString("  data sent         " + strconv.FormatFloat(float64(tot.Bytes)/1e6, 'f', 1, 64) + " MB\n")
 	b.WriteString("  over the budget   " + strconv.FormatInt(tot.Limited, 10) + " (answered 429, not counted above)\n")
