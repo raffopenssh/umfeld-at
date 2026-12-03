@@ -247,6 +247,7 @@ func dataSourceLicenses0() []dataSourceLicense {
 			Attribution: "GADM v4.1 (https://gadm.org), source: Government of Austria — CC BY-SA 2.0", Modified: false,
 			SourceURL:          "https://gadm.org/license.html",
 			SourceDate:         "GADM v4.1, level 3 (Austria)",
+			ShareAlike:         true,
 			RedistributionNote: "GADM's general terms are non-commercial and forbid redistribution; its licence page lists Austria as an exception under CC BY-SA 2.0. Redistribute with this attribution and under the same licence (share-alike) — the polygons (format=geojson) are not CC BY 4.0 and not MIT.",
 			Endpoints:          []string{"/api/v1/search/gadm"},
 		},
@@ -616,7 +617,7 @@ func AttributionMetaFor(path string, withOSM bool) *LicenseMeta {
 		Dataset:     s.Name,
 		Details:     "/api/v1/license",
 	}
-	if s.ShareAlike {
+	if s.ShareAlike && s.ID == "openstreetmap" {
 		m.OSMNote = OSMAttribution + ", " + OSMLicenseSPDX + " — share-alike if redistributed as a database"
 	}
 	return m
