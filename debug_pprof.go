@@ -98,6 +98,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"tree_report":      TreeReportStats(),     // api_tree_report.go: relay to the observed-layer peer
 			"tree_mail":        TreeMailStats(),       // tree_mail.go: mailbox loop — bound address hashes (≤ 5 per key), day counters, queue (≤ 100 mails)
 			"peer_http":        PeerHTTPStats(),       // peer_http.go: subsidy-peer UA / 429 retries / X-RateLimit-Tier check
+			"ne_area_ov":       NEAreaOvStats(),       // api_ne_glyph_area_ov.go: overlay sums of a selection (≤ 48 answers, 5 min)
 			"ne_mvt_mask":      NEMVTMaskStats(),      // ne_mvt_mask.go: selection masks of the cell tiles (u=)
 			"ne_mvt":           NEMVTStats(),          // ne_mvt.go: cell tiles LRU, ids LRU, build queue, archive jobs
 			"ne_mvt_gate":      NEMVTGateStats(),      // ne_mvt_gate.go: per-name tiles/km² budgets

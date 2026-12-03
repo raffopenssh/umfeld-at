@@ -274,8 +274,27 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   the table (`stats/unit?share=…;f=`) is that exact pass, the cell tiles and the project carry `u=<selection>`
   (`ne_mvt_mask.go`, `xU`) — the project on its tree layers too (tree tiles, tree points, `cells.geojson`:
   a tree belongs by its cell, `neMVTTreeMask`), and the archive link (`xArch`, `share=#<unit>`) is answered
-  with the selection's cells only (`nePMTUnit`); docs/qgis-layer.md §A selection as the mask. The other overlay blocks
-  (change, diff, subsidy) are tile sums and are headed `whole view · …` while a selection stands.
+  with the selection's cells only (`nePMTUnit`); docs/qgis-layer.md §A selection as the mask.
+  **Result block** (`ivRes`, `ivWhole`, `.rsb`): with a selection AND a filter the legend opens with what the two
+  leave — head = the find box's lens + the selection's name, the funnel + the filter's words, at the right
+  `N of M cells`; rows `area` (`123 ha of 299 km² · 0.41 %`) and `trees` (count · mean · sparkline · range), in
+  the unit card's row style, on the filter chip's tint. It is the WHOLE selection inside the filter
+  (`ivU(tok,'',f)`, slot `ivF.w`; the view's own answer when all of it is in view → `all in view`, no second
+  request); `in view · …` beneath is the part of it on screen (`18 of 4.0 k cells`). Nothing passes → the block
+  says so and no in-view block follows. The filter's own legend line (`fltLegend`) steps aside for it. A folded
+  sheet shows the result head alone.
+  **Overlay blocks of a selection** (`ivOvQ`, `ivOv`, server `api_ne_glyph_area_ov.go`): the same ask names the
+  overlays that are on (`&ov=chg,dif,sub|subc&t=&raw=1`, part of the key) and the answer carries their sums over
+  the SAME cells (selection ∩ view ∩ filter) in the tile header's grammar; `fzOv` hands them to `hiSum` /
+  `subSum` before the view's or the tiles' sums. Counted off the request (a Gemeinde's diff reads a million
+  rows): past 0.7 s the answer says `ov_pending` and the page asks again; a selection wider than 200 filter
+  bins gets the change block only. A block that is not counted for the selection is the tiles' sum and is
+  headed `whole view · …` (`ivF.ou`); roads are always the view's. Under a selection the subsidy block counts
+  cells, not Schlag outlines.
+  **Trees are one line** (`treeSpk`, `treeSpkLine`): count · mean · the height distribution as the unit row's
+  sparkline · range — in the legend's trees block (crowns in view: 5 m bands from the apex tiles, `apSum.fb`;
+  far tiles: the five bands of the cells' tallest trees) and in the result block. The separate height-band bar
+  (`treeBar`) is no longer drawn. Under a height window the range starts at the window (`fltTreeRange`).
   **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): the
   filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full
   weights multiplied the map to white near full zoom; the far sheet (`FV_A` .62) is the reference. The QGIS

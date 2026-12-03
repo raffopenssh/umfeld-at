@@ -398,7 +398,9 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     instead of an outline; for a KG the veil follows its exact res-12 outline (/ne/glyph/kg), not the res-7 hexagons.
     The observed profile at full res paints each cell's observed use (same colours as declared). The in-view legend
     is one block per layer on, in z-order: profile head + use bar, CHANGE (Δ bar, confirmed/candidate, sighting
-    period), DIFF, SUBSIDY, relief note, TREES (count, tallest, trees by height band — from the apex tiles, any profile).
+    period), DIFF, SUBSIDY, relief note, TREES (one line: count, mean, heights as a sparkline, range — from the apex tiles, any profile).
+    With a selection every block counts the selection's cells in view; with a filter as well the legend opens with the result:
+    the selection inside the filter (cells of all, area, share, trees), and the blocks count the part of it in view.
     Relief (view-bar icon, ;relief in the link, key r): {OBS_NAME}'s hillshade XYZ tiles
     (GET {OBS_WEB}/tiles/hillshade/{z}/{x}/{y}.png, 25 m DTM; alpha = inside Austria and terrain available; attribution = its TileJSON "attribution": BEV ALS DTM CC BY 4.0, border © OpenStreetMap contributors ODbL) blended faintly over the
     cells under full res, full weight at the coarse tiles and fading out by 300× where the 25 m cells would only show

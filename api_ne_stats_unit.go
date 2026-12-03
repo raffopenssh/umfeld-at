@@ -2190,8 +2190,22 @@ func handleNEGlyphArea(w http.ResponseWriter, r *http.Request) {
 	if pending {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	writeJSON(w, 200, map[string]interface{}{"pending": pending, "kind": units[0].kind, "key": neUpKeyOut(units[0].key), "area_ha": e.Unit["area_ha"], "cells_n": e.Unit["cells_n"],
-		"approx": approx, "complete": complete, "figures": e.Figures})
+	out := map[string]interface{}{"pending": pending, "kind": units[0].kind, "key": neUpKeyOut(units[0].key), "area_ha": e.Unit["area_ha"], "cells_n": e.Unit["cells_n"],
+		"approx": approx, "complete": complete, "figures": e.Figures}
+	// ov=chg,dif,sub — the overlay blocks' sums over the same cells (api_ne_glyph_area_ov.go)
+	if ov := neFilterOvParse(r.URL.Query().Get("ov")); ov != nil {
+		ws := r.URL.Query().Get("t")
+		win, _ := neParseWin(ws)
+		o, wait := neAreaOvWait(ov, units[0], expr, win, ws, r.URL.Query().Get("raw") == "1", 700*time.Millisecond)
+		if len(o) > 0 {
+			out["ov"] = o
+		}
+		if wait {
+			out["ov_pending"] = true
+			w.Header().Set("Cache-Control", "no-store")
+		}
+	}
+	writeJSON(w, 200, out)
 }
 
 // ── the filter readout of a selection ────────────────────────────────────────

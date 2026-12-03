@@ -60,8 +60,15 @@ func neFiltUsesChg(e *neFiltExpr) bool {
 
 // neFilterViewOv — the overlay sums of the box. ids = the box's cells (exact centre inside), from the bins.
 func neFilterViewOv(ov map[string]bool, expr *neFiltExpr, ids []uint64, w, s, e, n float64, win neChangeWin, raw bool) map[string]string {
+	return neFilterOvIn(ov, expr, ids, w, s, e, n, win, raw, nil, 0)
+}
+
+// neFilterOvIn — neFilterViewOv with a membership test on top of the box (sel: a selection, already
+// inside its filter — api_ne_glyph_area_ov.go; nil = the box alone). Under sel the Schlag outlines are
+// not counted (they are cut by the box, not by a selection): the subsidy block reads per cell.
+func neFilterOvIn(ov map[string]bool, expr *neFiltExpr, ids []uint64, w, s, e, n float64, win neChangeWin, raw bool, sel func(id uint64) bool, selN int) map[string]string {
 	out := map[string]string{}
-	in := func(id uint64) bool { return lon0(id, w, s, e, n) }
+	in := func(id uint64) bool { return lon0(id, w, s, e, n) && (sel == nil || sel(id)) }
 	var kgs []string
 	if ov["chg"] || ov["dif"] {
 		kgs = KGCodesInBBoxMem(w, s, e, n)
@@ -69,7 +76,7 @@ func neFilterViewOv(ov map[string]bool, expr *neFiltExpr, ids []uint64, w, s, e,
 	if ov["chg"] {
 		var m neGlyphTileMeta
 		m.win = win
-		if expr != nil && neFiltUsesChg(expr) {
+		if sel == nil && expr != nil && neFiltUsesChg(expr) {
 			m.flt = neFltMatcherFor(expr, time.Now().UnixNano())
 		}
 		seen := map[uint64]bool{}
@@ -128,7 +135,7 @@ func neFilterViewOv(ov map[string]bool, expr *neFiltExpr, ids []uint64, w, s, e,
 	}
 	if ov["sub"] || ov["subc"] {
 		var m neGlyphSubMeta
-		if neFilterOvSub(&m, w, s, e, n) {
+		if neFilterOvSub(&m, w, s, e, n, sel, selN) {
 			out["sub"] = strings.TrimPrefix(m.String(), ";")
 		} else {
 			out["sub"] = "sub=0;down=1"
@@ -139,12 +146,15 @@ func neFilterViewOv(ov map[string]bool, expr *neFiltExpr, ids []uint64, w, s, e,
 
 // neFilterOvSub — the subsidy sums of the box from the bins that touch it (block cache; the view's subsidy
 // tiles fetched the same blocks). false = the peer does not answer.
-func neFilterOvSub(m *neGlyphSubMeta, w, s, e, n float64) bool {
+func neFilterOvSub(m *neGlyphSubMeta, w, s, e, n float64, sel func(id uint64) bool, selN int) bool {
 	i0, i1 := int(math.Floor(w/neSubBinDeg)), int(math.Floor((e-1e-9)/neSubBinDeg))
 	j0, j1 := int(math.Floor(s/neSubBinDeg)), int(math.Floor((n-1e-9)/neSubBinDeg))
 	m.cells = neBoxCellCount(w, s, e, n)
+	if sel != nil {
+		m.cells = selN // the selection's own cells are the land the share is of
+	}
 	var pbins []neSubPolyBin
-	polys := true
+	polys := sel == nil
 	for i := i0; i <= i1; i++ {
 		for j := j0; j <= j1; j++ {
 			bin, err := neSubBinAt(i, j, false)
@@ -153,7 +163,7 @@ func neFilterOvSub(m *neGlyphSubMeta, w, s, e, n float64) bool {
 			}
 			m.year, m.prev, m.rel = bin.Year, bin.Prev, bin.Release
 			for k, id := range bin.Cells {
-				if (bin.Cov[k] == 0 && bin.Chg[k] != 5) || !lon0(id, w, s, e, n) {
+				if (bin.Cov[k] == 0 && bin.Chg[k] != 5) || !lon0(id, w, s, e, n) || (sel != nil && !sel(id)) {
 					continue
 				}
 				neSubSum(m, bin, k)
