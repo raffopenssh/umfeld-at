@@ -1,7 +1,10 @@
 package main
 
 // Selection mask for the cell tiles — `u=<selection>` on
-// /api/v1/ne/mvt/{z}/{x}/{y}.pbf (and mvt.json, the cell layer of mvt.qgs).
+// /api/v1/ne/mvt/{z}/{x}/{y}.pbf (and mvt.json, the cell layer of mvt.qgs),
+// on the companions that carry trees or cells (mvt/trees tiles, trees.geojson,
+// mvt/ogc items, cells.geojson — neMVTTreeMask below) and in a PMTiles archive
+// asked for by a unit (ne_mvt_jobs.go).
 //
 // The selection is the unit of /ne/stats/unit and of the page's legend
 // (`kg=a,b;adm=c` · `adm=` · `sel=` — the unit tokens of a share hash): a
@@ -16,6 +19,7 @@ package main
 // declared views while it is here). Tiles are cached under the unit's key.
 
 import (
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -99,4 +103,53 @@ func NEMVTMaskStats() map[string]interface{} {
 	neMVTMaskMu.Lock()
 	defer neMVTMaskMu.Unlock()
 	return map[string]interface{}{"units": len(neMVTMasks), "max": neMVTMaskMax, "ttl_s": int(neMVTMaskTTL.Seconds())}
+}
+
+// apart — the box holds nothing of the selection (nil mask: never).
+func (m *neMVTMask) apart(w, s, e, n float64) bool {
+	return m != nil && (e < m.bbox[0]-0.001 || w > m.bbox[2]+0.001 || n < m.bbox[1]-0.001 || s > m.bbox[3]+0.001)
+}
+
+// neMVTTreeMask — the selection for TREES (mvt/trees tiles, trees.geojson,
+// mvt/ogc items): a tree belongs when the res-12 cell its top stands in is a
+// member — the cells the cell tiles hold and the unit stats count, so the
+// crowns end where the cells do. One per request (the verdict per cell is
+// remembered); nil = no selection, every tree belongs.
+type neMVTTreeMask struct {
+	m    *neMVTMask
+	memo map[uint64]bool
+}
+
+func (m *neMVTMask) trees() *neMVTTreeMask {
+	if m == nil {
+		return nil
+	}
+	return &neMVTTreeMask{m: m, memo: map[uint64]bool{}}
+}
+
+func (t *neMVTTreeMask) in(lon, lat float64) bool {
+	if t == nil {
+		return true
+	}
+	id, err := neLatLngToCell(lon, lat, 12)
+	if err != nil {
+		return false
+	}
+	v, ok := t.memo[id]
+	if !ok {
+		v = t.m.in(id)
+		t.memo[id] = v
+	}
+	return v
+}
+
+// neMVTMaskQ — the u= of a tree / cell companion request: mask, or the 400 written (ok=false).
+// Read with neQuery: a selection holds ";" (kg=…;adm=…), which a hand-written URL may leave bare.
+func neMVTMaskQ(w http.ResponseWriter, r *http.Request) (*neMVTMask, bool) {
+	m, msg := neMVTMaskOf(neQuery(r).Get("u"))
+	if msg != "" {
+		apiError(w, msg, 400)
+		return nil, false
+	}
+	return m, true
 }

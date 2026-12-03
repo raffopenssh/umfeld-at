@@ -214,8 +214,12 @@ func handleNEOGC(w http.ResponseWriter, r *http.Request, rest string) bool {
 	base := publicBaseURL(r) + path
 	q := r.URL.Query()
 	keep := url.Values{}
-	for _, k := range []string{"ht", "f"} {
-		if v := q.Get(k); v != "" && len(v) <= map[bool]int{true: 512, false: 64}[k == "f"] {
+	for _, k := range []string{"ht", "f", "u"} { // u = the selection (ne_mvt_mask.go): it travels through every link like the filter
+		v := q.Get(k)
+		if k == "u" {
+			v = neQuery(r).Get(k) // a selection holds ";" (kg=…;adm=…)
+		}
+		if v != "" && len(v) <= map[string]int{"f": 512, "ht": 64, "u": 4096}[k] {
 			keep.Set(k, v)
 		}
 	}
@@ -256,7 +260,7 @@ func handleNEOGC(w http.ResponseWriter, r *http.Request, rest string) bool {
 			"info":    map[string]string{"title": "umfeld-at · trees", "version": "1", "description": "Trees as points by extent. License CC BY 4.0."},
 			"servers": []map[string]string{{"url": base}},
 			"paths": map[string]interface{}{"/collections/trees/items": map[string]interface{}{"get": map[string]interface{}{
-				"parameters": []map[string]string{{"$ref": "#/components/parameters/bbox"}, {"$ref": "#/components/parameters/limit"}, {"$ref": "#/components/parameters/offset"}, {"$ref": "#/components/parameters/ht"}},
+				"parameters": []map[string]string{{"$ref": "#/components/parameters/bbox"}, {"$ref": "#/components/parameters/limit"}, {"$ref": "#/components/parameters/offset"}, {"$ref": "#/components/parameters/ht"}, {"$ref": "#/components/parameters/f"}, {"$ref": "#/components/parameters/u"}},
 				"responses":  map[string]interface{}{"200": map[string]string{"description": "GeoJSON FeatureCollection"}}}}},
 			"components": map[string]interface{}{"parameters": map[string]interface{}{
 				"bbox":   map[string]interface{}{"name": "bbox", "in": "query", "description": "w,s,e,n in degrees, ≤ " + strconv.Itoa(int(neOGCTreesMaxKm2)) + " km²", "schema": map[string]interface{}{"type": "array", "items": map[string]string{"type": "number"}, "minItems": 4, "maxItems": 6}, "style": "form", "explode": false},
@@ -264,6 +268,7 @@ func handleNEOGC(w http.ResponseWriter, r *http.Request, rest string) bool {
 				"offset": map[string]interface{}{"name": "offset", "in": "query", "schema": map[string]interface{}{"type": "integer", "minimum": 0, "default": 0}},
 				"ht":     map[string]interface{}{"name": "ht", "in": "query", "description": "height range in metres, lo..hi", "schema": map[string]string{"type": "string"}},
 				"f":      map[string]interface{}{"name": "f", "in": "query", "description": "cell filter (the grammar of /api/v1/ne/filter): trees whose cell passes", "schema": map[string]string{"type": "string"}},
+				"u":      map[string]interface{}{"name": "u", "in": "query", "description": "selection (kg=…, adm=…, kg=…;adm=…, sel=…): trees whose cell lies in it", "schema": map[string]string{"type": "string"}},
 			}}})
 		w.Write(b)
 	case "conformance":
@@ -305,6 +310,7 @@ func handleNEOGCTreeItems(w http.ResponseWriter, r *http.Request, self string, k
 	bq := q.Get("bbox")
 	sample := bq == ""
 	var box [4]float64
+	var tm *neMVTTreeMask
 	empty := func() {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Header().Set("Content-Type", "application/geo+json")
@@ -338,6 +344,21 @@ func handleNEOGCTreeItems(w http.ResponseWriter, r *http.Request, self string, k
 			} else {
 				box[k] = math.Min(box[k], neMVTAustria[k])
 			}
+		}
+		// u=<selection>: only the trees whose cell is a member; the canvas is cut to the selection's box first,
+		// so a small selection answers from farther out (the sample shows the fields whatever the selection)
+		um, ok := neMVTMaskQ(w, r)
+		if !ok {
+			return
+		}
+		if um != nil {
+			const pad = 0.0003
+			box = [4]float64{math.Max(box[0], um.bbox[0]-pad), math.Max(box[1], um.bbox[1]-pad), math.Min(box[2], um.bbox[2]+pad), math.Min(box[3], um.bbox[3]+pad)}
+			if box[0] >= box[2] || box[1] >= box[3] { // the canvas lies outside the selection
+				empty()
+				return
+			}
+			tm = um.trees()
 		}
 		if km2 := neMVTBoxKm2(box[0], box[1], box[2], box[3]); km2 > neOGCTreesMaxKm2 {
 			w.Header().Set("Cache-Control", "no-store")
@@ -421,6 +442,9 @@ scan:
 				continue
 			}
 			if pass != nil && !pass.pass(float64(lon)/1e6, float64(lat)/1e6) {
+				continue
+			}
+			if !tm.in(float64(lon)/1e6, float64(lat)/1e6) {
 				continue
 			}
 			if sv := rows[o+11]; sample && (sv>>4 == 0 || sv&15 == 0 || rows[o+9]|rows[o+10] == 0) {

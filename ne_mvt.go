@@ -1386,7 +1386,7 @@ func handleNEMVTJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 // neMVTVectorLayersMeta — the PMTiles metadata JSON (same field table).
-func neMVTVectorLayersMeta(box [4]float64, minZ, maxZ int, expr *neFiltExpr) []byte {
+func neMVTVectorLayersMeta(box [4]float64, minZ, maxZ int, expr *neFiltExpr, mask *neMVTMask) []byte {
 	fields := map[string]string{"h3": "String", "res": "Number", "n": "Number", "area_ha": "Number", "srtm_epoch": "String", "sub_year": "Number", "sub_release": "String"}
 	desc := fmt.Sprintf("umfeld-at H3 cell layer, bbox %.4f,%.4f,%.4f,%.4f, z %d–%d, built %s", box[0], box[1], box[2], box[3], minZ, maxZ, time.Now().UTC().Format(time.RFC3339))
 	var filter map[string]interface{}
@@ -1394,6 +1394,12 @@ func neMVTVectorLayersMeta(box [4]float64, minZ, maxZ int, expr *neFiltExpr) []b
 		fields["n_all"], fields["match_pct"], fields["approx"], fields["sample"] = "Number", "Number", "Boolean", "Number"
 		filter = map[string]interface{}{"f": expr.Canonical(), "words": expr.Words(), "ignored": expr.Ignored, "note": neMVTFilterNote}
 		desc += "; filter " + expr.Canonical() + " (" + expr.Words() + ")"
+	}
+	var selection map[string]interface{}
+	if mask != nil { // an archive of a selection: only its cells (ne_mvt_mask.go)
+		fields["n_all"], fields["match_pct"], fields["approx"], fields["sample"] = "Number", "Number", "Boolean", "Number"
+		selection = map[string]interface{}{"u": mask.key, "name": mask.name, "note": neMVTMaskNote}
+		desc += "; selection " + mask.key + " (" + mask.name + ")"
 	}
 	for _, f := range neFiltFields {
 		t := "Number"
@@ -1418,9 +1424,13 @@ func neMVTVectorLayersMeta(box [4]float64, minZ, maxZ int, expr *neFiltExpr) []b
 		"vector_layers": []map[string]interface{}{{"id": neMVTLayerName, "minzoom": minZ, "maxzoom": maxZ, "fields": fields}},
 		"bounds":        fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]),
 		"filter":        filter,
+		"selection":     selection,
 	})
 	return b
 }
+
+// neMVTMaskNote — what a selection does to an archive (its metadata).
+const neMVTMaskNote = "only the cells inside the selection (a cell belongs by its centre, the membership of /api/v1/ne/stats/unit); z 12+: cell-exact; z 9–11: folded from the national 1-in-49 sample (approx=true, sample=49)"
 
 // neMVTFilterNote — what `f=` does to a tile (TileJSON / archive metadata).
 const neMVTFilterNote = "only cells matching the filter (same grammar as /api/v1/ne/filter and the map's chips); z ≥ 14: the matching cells; z 12–13: hexagons with ≥ 1 matching cell, aggregates over the matching cells, n_all = every cell, match_pct; z 9–11: the same from the national 1-in-49 sample (approx=true, sample=49, k>= not applied)"

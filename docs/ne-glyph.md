@@ -272,7 +272,9 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   whole-selection answer and says so. One request per state, a few hundred bytes — nothing more for a slow
   phone to parse; a take-along pack holds the whole-selection answer (`ofPlan`). The exports say the same:
   the table (`stats/unit?share=…;f=`) is that exact pass, the cell tiles and the project carry `u=<selection>`
-  (`ne_mvt_mask.go`, `xU`). The other overlay blocks
+  (`ne_mvt_mask.go`, `xU`) — the project on its tree layers too (tree tiles, tree points, `cells.geojson`:
+  a tree belongs by its cell, `neMVTTreeMask`), and the archive link (`xArch`, `share=#<unit>`) is answered
+  with the selection's cells only (`nePMTUnit`); docs/qgis-layer.md §A selection as the mask. The other overlay blocks
   (change, diff, subsidy) are tile sums and are headed `whole view · …` while a selection stands.
   **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): the
   filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full

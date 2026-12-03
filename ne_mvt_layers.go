@@ -155,7 +155,11 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		neLayerServed[0].Add(1)
 	case "trees":
 		var whole bool
-		body, whole, err = neLayerTrees(z, x, y, r.URL.Query().Get("ht"), r.URL.Query().Get("f"))
+		um, ok := neMVTMaskQ(w, r)
+		if !ok {
+			return true
+		}
+		body, whole, err = neLayerTrees(z, x, y, r.URL.Query().Get("ht"), r.URL.Query().Get("f"), um)
 		ctype, cache, gz = "application/vnd.mapbox-vector-tile", "public, max-age=3600", true
 		if !whole {
 			cache = "no-store"
@@ -462,8 +466,9 @@ func neLayerHtRange(s string) (lo, hi float64, ok bool) {
 }
 
 // neLayerTrees — gzip'd MVT of the apices in a z-14 tile; whole=false when the
-// peer answered a partial list (not cached).
-func neLayerTrees(z, x, y int, ht, filt string) ([]byte, bool, error) {
+// peer answered a partial list (not cached). um = the selection (u=): only the
+// trees whose cell is a member (ne_mvt_mask.go); nil = every tree.
+func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, error) {
 	pr := peers()
 	if pr.ObsAPI == "" {
 		return nil, true, nil
@@ -475,6 +480,9 @@ func neLayerTrees(z, x, y int, ht, filt string) ([]byte, bool, error) {
 		key += fmt.Sprintf("/%g..%g", hlo, hhi)
 	}
 	w, s, e, n := mvtTileBox(z, x, y)
+	if um.apart(w, s, e, n) {
+		return nil, true, nil
+	}
 	// the cell filter: a tree shows where its cell passes (ne_mvt_treefilt.go)
 	pass, err := neTreePassFor(filt, w-(e-w)*0.01, s-(n-s)*0.01, e+(e-w)*0.01, n+(n-s)*0.01)
 	if err != nil {
@@ -483,9 +491,13 @@ func neLayerTrees(z, x, y int, ht, filt string) ([]byte, bool, error) {
 	if pass != nil {
 		key += "/f=" + pass.canon + "/" + pass.key
 	}
+	if um != nil {
+		key += "/u=" + um.key
+	}
 	if b, ok := neLayerLRU.get(key); ok {
 		return b, true, nil
 	}
+	tm := um.trees()
 	// a crown's margin (≈ 16 m): a disc centred just outside is drawn in this tile too
 	mx, my := (e-w)*0.01, (n-s)*0.01
 	url := fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.6f,%.6f,%.6f,%.6f&min_height=3&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code&limit=100000", pr.ObsAPI, w-mx, s-my, e+mx, n+my)
@@ -516,6 +528,9 @@ func neLayerTrees(z, x, y int, ht, filt string) ([]byte, bool, error) {
 			continue
 		}
 		if pass != nil && !pass.pass(c.Lon[i], c.Lat[i]) {
+			continue
+		}
+		if !tm.in(c.Lon[i], c.Lat[i]) {
 			continue
 		}
 		px, py := mvtProject(z, x, y, c.Lon[i], c.Lat[i])
@@ -556,7 +571,7 @@ func neLayerTrees(z, x, y int, ht, filt string) ([]byte, bool, error) {
 // (a closed stand holds ~6 000 apices per km²); beyond it the tiles serve.
 const neLayerTreesMaxKm2 = 40.0
 
-// handleNELayerTreesGeoJSON — GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n|adm=<code>[&ht=lo..hi]
+// handleNELayerTreesGeoJSON — GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n|adm=<code>|u=<selection>[&ht=lo..hi][&f=][&u=]
 //
 // The apices of a box as plain points (h, crown_d, crown_m2, species,
 // vitality): a normal vector layer in QGIS, so the height classes are a
@@ -586,9 +601,32 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 		box = unit.bbox
 		const pad = 0.0003 // a cell is filed by its centre
 		box[0], box[1], box[2], box[3] = box[0]-pad, box[1]-pad, box[2]+pad, box[3]+pad
+	} else if q.Get("bbox") == "" && q.Get("u") != "" {
+		// u= alone: the selection's own box
 	} else if box, msg = neMVTParseBox(q.Get("bbox")); msg != "" {
 		apiError(w, msg+" (or adm=<code>)", 400)
 		return
+	}
+	// u=<selection>: the box cut by a selection, the same membership as the cell tiles (ne_mvt_mask.go)
+	um, ok := neMVTMaskQ(w, r)
+	if !ok {
+		return
+	}
+	if um != nil {
+		const pad = 0.0003
+		mb := [4]float64{um.bbox[0] - pad, um.bbox[1] - pad, um.bbox[2] + pad, um.bbox[3] + pad}
+		if q.Get("bbox") == "" && unit == nil {
+			box = mb
+		} else {
+			box = [4]float64{math.Max(box[0], mb[0]), math.Max(box[1], mb[1]), math.Min(box[2], mb[2]), math.Min(box[3], mb[3])}
+		}
+		if box[0] >= box[2] || box[1] >= box[3] { // the box lies outside the selection
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Content-Type", "application/geo+json")
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			w.Write([]byte(`{"type":"FeatureCollection","name":"trees","features":[]}`))
+			return
+		}
 	}
 	pr := peers()
 	if pr.ObsAPI == "" {
@@ -625,6 +663,10 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 	if pass != nil {
 		key += "/f=" + pass.canon + "/" + pass.key
 	}
+	if um != nil {
+		key += "/u=" + um.key
+	}
+	tm := um.trees()
 	var gz []byte
 	hit := false
 	if unit == nil { // an area's answer is not kept: its code must not become a cache key
@@ -710,6 +752,9 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				if pass != nil && !pass.pass(float64(lon)/1e6, float64(lat)/1e6) {
+					continue
+				}
+				if !tm.in(float64(lon)/1e6, float64(lat)/1e6) {
 					continue
 				}
 				if n > 0 {

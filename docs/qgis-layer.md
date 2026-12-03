@@ -114,9 +114,37 @@ inside the filter, the cells the map leaves un-veiled and the legend's bars coun
 Zoom 12–15 are cell-exact; zoom 9–11 are folded from the 1-in-49 sample
 (`approx=true`) because only cells know their membership. `&veil=1` with `u=` is
 everything else — outside the selection or failing the filter — also without `f=`.
-A project (`mvt.qgs?share=…`) of a link with a selection carries `u=` in its cell
-layer, its far-zoom matches and its veil; the tree layers and a PMTiles archive are
-cut by the box only.
+
+**Everything an export hands out follows the selection**, so a project, an archive
+or a copied URL made from a state of the map holds what the map shows un-veiled:
+
+| export | with a selection |
+|---|---|
+| cell tiles `mvt/{z}/{x}/{y}.pbf?u=…` | the selection's cells (`&veil=1`: the rest) |
+| tree tiles `mvt/trees/14/{x}/{y}.pbf?u=…` | the trees whose **cell** is in the selection |
+| `mvt/trees.geojson?bbox=…&u=…` (or `u=` alone: the selection's own box, ≤ 40 km²) | the same trees as points |
+| `mvt/ogc?u=…` (trees by extent) | the same trees; the canvas is cut to the selection's box first, every link of the source keeps `u=` |
+| `mvt/cells.geojson?bbox=…&u=…` | the selection's cells of the view (`match=true`; `&veil=1`: the rest) |
+| `pmtiles?kg=…` / `adm=…` / `share=#kg=…;adm=…` (or `bbox=…&u=…`) | an archive of the selection's cells only — not of its bounding box; the metadata records it (`selection`) |
+
+A tree belongs by the cell its top stands in — the membership of the cell layer and
+of the unit stats — so the crowns end exactly where the cells do; `f=` and `ht=`
+apply on top, as before. A box outside the selection is answered empty. `u=` takes
+one selection (a KG list, an area, their union, `sel=`); a single cell (`h3=`), a
+box and an uploaded outline are not selections here — an archive of those stays
+the box, the trees of an upload are `trees.geojson?adm=<code>`.
+
+A project (`mvt.qgs?share=…`, also `kg=` / `adm=`) of a link with a selection carries
+`u=` in its cell layer, its far-zoom matches, its veil, **its tree layers** (*… · in
+the selection*) and its analysis layers (*Cells of the selection*). Without a filter
+it gets a **Selection veil** (the tiles with `u=…&veil=1`, zoom 12+) over the
+pictures and the tree sheet, as the map veils what lies outside. The project beside
+an archive (`&format=zip`) reads the cut cells from the file and asks the live tree
+layers with the same `u=`.
+
+Not cut: the pictures (`mvt/pic/…`: land use, tree sheet, subsidy, roads) and the
+relief — they are the map's background and lie under the veil; farther out than
+zoom 12 a project of a selection without a filter has no veil.
 
 `/api/v1/ne/mvt.json?f=…` is a TileJSON with the filter in its tile URL (for
 MapLibre and scripts; QGIS wants the `{z}/{x}/{y}` template, the project carries
@@ -159,6 +187,8 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   page (*… · in the filter*): a tree is there when the cell its top stands in
   passes (`f=`, the same cells as the veil), and a `ht` term limits the trees
   by their own height. The same holds for *Trees as points (current view)*.
+  From a link with a selection both hold only the trees of the selection's
+  cells (`u=`, *… · in the selection*).
 - **Trees · every cell with a tree (as on the map)** — between the far
   hexagons and the rings (zoom 12 up to 1:34 000): every cell that holds a
   tree top, coloured by its tallest tree — the page's own sheet as a picture
@@ -275,7 +305,7 @@ tells you how much of an area is ready (`status: ready|warming|cold`, `eta_s`);
 **The trees by hand:** *Layer → Add Layer → Add WFS / OGC API Features Layer →
 New*, URL `{PUBLIC_URL}/api/v1/ne/mvt/ogc` (with the *HTTP header* authentication of step 3 if you have a key,
 `?ht=20..` for a height range, `&f=…` for the trees of the cells that pass a
-filter), *Connect*, add `trees`, and tick *Only request
+filter, `&u=…` for the trees of a selection — percent-encode it: `u=adm%3D61253`), *Connect*, add `trees`, and tick *Only request
 features overlapping the view extent*. Zoom in first: a box over 40 km² is
 answered `413`. Outside QGIS it is plain GeoJSON:
 `…/mvt/ogc/collections/trees/items?bbox=w,s,e,n&limit=10000` (+ `offset=`, or
@@ -286,7 +316,9 @@ follow the `next` link).
 1. Request the archive once:
    `{PUBLIC_URL}/api/v1/ne/pmtiles?bbox=15.02,47.20,15.06,47.24`
    Instead of `bbox=` you can give `kg=`, `h3=`, `adm=` or `share=` exactly as for
-   `/api/v1/ne/stats/unit` (a share hash with a view and no unit = that view), or
+   `/api/v1/ne/stats/unit` (a share hash with a view and no unit = that view; a KG,
+   an area or a combined selection gives the archive of **its cells only**, see
+   *A selection as the mask* — zoom 9–11 are then folded from the 1-in-49 sample), or
    **`bbox=austria`** for the whole country.
    `minz=`/`maxz=` (default 9–14) trim the zoom range; `maxz=11` is the overview
    (res 7–9, ~30 MB for all of Austria, built in seconds); `maxz=15` doubles the

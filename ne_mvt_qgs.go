@@ -787,9 +787,12 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		fq = "f=" + url.QueryEscape(sp.canon)
 		lname += " · " + neFiltParse(sp.canon).Words()
 	}
-	uq := "" // the selection's mask on the cell tiles (ne_mvt_mask.go)
-	if sp.unit != "" && sp.archive == "" {
-		uq = "u=" + url.QueryEscape(sp.unit)
+	uq, tuq := "", "" // the selection's mask (ne_mvt_mask.go): on the cell tiles, and on the trees — which stay live beside an archive, itself cut to the selection
+	if sp.unit != "" {
+		tuq = "u=" + url.QueryEscape(sp.unit)
+		if sp.archive == "" {
+			uq = tuq
+		}
 	}
 	// a view box smaller than one res-12 cell (h3=) still needs an extent
 	if box[2]-box[0] < 0.002 {
@@ -838,8 +841,11 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		} else {
 			tn, tp = tn+" · in the filter", tp+" · in the filter"
 		}
+		if tuq != "" { // and where its cell lies in the selection — the crowns end where the cells do
+			tn, tp = tn+" · in the selection", tp+" · in the selection"
+		}
 		// on the map: the live tiles — the page's rings wherever the reader pans
-		t, l := neQGSTileLayer(neQGSTileOpt{id: "trees", name: tn, url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", ht, tfq), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
+		t, l := neQGSTileLayer(neQGSTileOpt{id: "trees", name: tn, url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", ht, tfq, tuq), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
 			rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: neQGSTreeStyles(view.treesH), checked: view.trees, opacity: "0.9", minScale: 34000,
 			abstract: "Every tree found by LiDAR as a ring the size of its crown, coloured by height — as on the map. Live tiles: they load wherever the map goes. Visible below 1:34 000. Click a ring with the identify tool: h (m), crown_d (m), crown_m2, species, vitality."})
 		over = append(over, bm{tree: t, layer: l, id: "trees"})
@@ -847,7 +853,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		// an OGC API Features source (ne_mvt_ogc.go) read by the canvas extent
 		// into QGIS's own cache, so "save features as…" writes what is in view
 		if sp.archive == "" {
-			t, l := neQGSOAPIF("treepts", tp+" (current view)", q(base+"/api/v1/ne/mvt/ogc", ht, tfq), "trees", pr.ObsName+" (CC BY 4.0), BEV", neQGSTreeGraduated(view.treesH), "0.9", neQGSTreePtsMinScale)
+			t, l := neQGSOAPIF("treepts", tp+" (current view)", q(base+"/api/v1/ne/mvt/ogc", ht, tfq, tuq), "trees", pr.ObsName+" (CC BY 4.0), BEV", neQGSTreeGraduated(view.treesH), "0.9", neQGSTreePtsMinScale)
 			vec = append(vec, bm{tree: t, layer: l, id: "treepts", grp: true})
 		}
 	}
@@ -938,6 +944,14 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				bms = append(bms, bm{tree: t, layer: l, id: "veilt"})
 			}
 		}
+		if sp.canon == "" && uq != "" {
+			// a selection without a filter: the page veils what lies outside — the complement tiles (u=…&veil=1)
+			// over the pictures and the tree sheet, so a cell outside the selection shows no tree either
+			t, l := neQGSTileLayer(neQGSTileOpt{id: "veilt", name: "Selection veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
+				rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(view.treesH), "veiled by the filter", "outside the selection", 1), opacity: "1", minScale: 140000, checked: true,
+				abstract: "The cells outside the selection, whitened as on the map. Live tiles (zoom 12+), they follow the map. Untick to see the surroundings." + docs})
+			bms = append(bms, bm{tree: t, layer: l, id: "veilt"})
+		}
 		// the trees between the far hexagons and the crowns: the page's cell sheet — every cell that holds a tree
 		// top, in the colour of its tallest tree (mvt/pic/trees, heights: treesh), on the page's own stack order:
 		// UNDER the filter veil (a cell that fails the filter shows no tree; a filtered project fills its cells, so
@@ -973,11 +987,14 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			if sp.canon != "" {
 				hn = "Cells in the filter" + what
 			}
-			t, l := neQGSHexLayer("hex", hn, q(base+"/api/v1/ne/mvt/cells.geojson", "bbox="+bb, fq),
+			if uq != "" {
+				hn = map[bool]string{true: "Cells of the selection in the filter", false: "Cells of the selection"}[sp.canon != ""] + what
+			}
+			t, l := neQGSHexLayer("hex", hn, q(base+"/api/v1/ne/mvt/cells.geojson", "bbox="+bb, fq, uq),
 				"The cells of this view as a plain vector layer (one fetch, it does not grow when you pan) with every attribute: attribute table, select by expression, and the processing tools — intersection, join by location, statistics — which do not accept tiles."+docs, rights, neQGSHexStyles(view, hres), neQGSHexExtras(hres), "1")
 			vec = append(vec, bm{tree: t, layer: l, id: "hex", grp: true})
 			if sp.canon != "" {
-				t, l := neQGSHexLayer("veil", "Cells outside the filter"+what, q(base+"/api/v1/ne/mvt/cells.geojson", "bbox="+bb, fq, "veil=1"),
+				t, l := neQGSHexLayer("veil", "Cells outside the filter"+what, q(base+"/api/v1/ne/mvt/cells.geojson", "bbox="+bb, fq, uq, "veil=1"),
 					"The cells of this view that do NOT pass the filter ("+words+"). Together with the matching cells they tile the view: use this layer as the overlay of a Difference, or the matching cells as the overlay of an Intersection."+docs, rights, neQGSVeilStyle(view.treesH), neQGSHexExtras(hres), "1")
 				vec = append(vec, bm{tree: t, layer: l, id: "veil", grp: true})
 			}
@@ -1008,7 +1025,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 	if sp.canon != "" {
 		cname = "Cells in the filter · click for details"
 	}
-	if uq != "" {
+	if sp.unit != "" {
 		cname = map[bool]string{true: "Cells of the selection in the filter · click for details", false: "Cells of the selection · click for details"}[sp.canon != ""]
 	}
 	if sp.archive == "" {
@@ -1149,11 +1166,8 @@ func neQGSSpecOf(r *http.Request) (sp neQGSSpec, msg string, code int) {
 	}
 	sp = neQGSSpec{base: publicBaseURL(r), box: box, name: name, canon: canon, share: share}
 	// a selection in the hash is the map's mask: the cell layer, its veil and the legend count its cells only
-	if us, umsg, _ := neStatsUnits(q); umsg == "" && len(us) == 1 && us[0].kind != "h3" {
-		if _, mm := neMVTMaskOf(neStatsUnitToken(us[0])); mm == "" {
-			sp.unit = neStatsUnitToken(us[0])
-		}
-	}
+	// (nePMTUnit: the one rule for the project, the archive and the project beside an archive)
+	sp.unit, _ = nePMTUnit(q)
 	// what the file carries instead of the caller's credential: a token for this view and its surroundings
 	// (the unit AND the view it opens on: an archive covers the unit, its project starts at the view)
 	sp.lt = linkArtefact(r, [4]float64{math.Min(ubox[0], box[0]), math.Min(ubox[1], box[1]), math.Max(ubox[2], box[2]), math.Max(ubox[3], box[3])})

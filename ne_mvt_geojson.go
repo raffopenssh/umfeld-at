@@ -90,8 +90,10 @@ func mvtFeatureJSON(buf *bytes.Buffer, f *mvtFeature) {
 }
 
 // neCellsJSONRender — the FeatureCollection from ready bins.
-func neCellsJSONRender(box [4]float64, res int, bins [][2]int, blobs [][]byte, states []string, expr *neFiltExpr, veil bool) ([]byte, int) {
+// um = the selection (u=): the layer holds its cells (inside the filter), veil = everything else — as in the tiles.
+func neCellsJSONRender(box [4]float64, res int, bins [][2]int, blobs [][]byte, states []string, expr *neFiltExpr, veil bool, um *neMVTMask) ([]byte, int) {
 	filt := expr != nil && !expr.empty()
+	part := filt || um != nil // the view is split in two: the layer and its complement
 	kw, ks, ke, kn := neMVTKeepBox(box[0], box[1], box[2], box[3], res)
 	in := func(lon, lat float64) bool { return lon >= kw && lon < ke && lat >= ks && lat < kn }
 	layer := newMVTLayer(neMVTLayerName) // scratch: the attribute writers speak mvtFeature
@@ -136,18 +138,21 @@ func neCellsJSONRender(box [4]float64, res int, bins [][2]int, blobs [][]byte, s
 				mask = b.eval(expr)
 			}
 			for k := 0; k < b.N; k++ {
-				if mask != nil && (mask[k] == 0) != veil {
+				if um == nil && mask != nil && (mask[k] == 0) != veil {
 					continue
 				}
 				lon, lat := neMVTBinLonLat(b, k)
 				if !in(lon, lat) || ids[k] == 0 || seen[ids[k]] {
 					continue
 				}
+				if um != nil && ((mask == nil || mask[k] != 0) && um.in(ids[k])) == veil {
+					continue
+				}
 				seen[ids[k]] = true
 				f := layer.feature(ids[k])
 				f.str("h3", neCellHex(ids[k]))
 				f.i64("res", 12)
-				if filt {
+				if part {
 					f.flag("match", !veil)
 				}
 				neMVTCellAttrs(f, b, k)
@@ -197,9 +202,9 @@ func neCellsJSONRender(box [4]float64, res int, bins [][2]int, blobs [][]byte, s
 					a.thRng = a.thRng && !veil
 					aggs[p] = a
 				}
-				if filt {
+				if part {
 					a.nAll++
-					if (mask[k] == 0) != veil {
+					if ((mask == nil || mask[k] != 0) && um.in(ids[k])) == veil {
 						continue
 					}
 				}
@@ -217,7 +222,7 @@ func neCellsJSONRender(box [4]float64, res int, bins [][2]int, blobs [][]byte, s
 			f := layer.feature(p)
 			f.str("h3", neCellHex(p))
 			f.i64("res", int64(res))
-			if filt {
+			if part {
 				f.flag("match", !veil)
 			}
 			area, _ := h3.CellAreaM2(h3.Cell(p))
@@ -245,9 +250,13 @@ func handleNELayerCellsGeoJSON(w http.ResponseWriter, r *http.Request) {
 			canon = expr.Canonical()
 		}
 	}
+	um, ok := neMVTMaskQ(w, r) // u=<selection>: only its cells (ne_mvt_mask.go)
+	if !ok {
+		return
+	}
 	veil := q.Get("veil") == "1"
-	if veil && canon == "" {
-		apiError(w, "veil=1 is the complement of a filter: give f=", 400)
+	if veil && canon == "" && um == nil {
+		apiError(w, "veil=1 is the complement of a filter or a selection: give f= or u=", 400)
 		return
 	}
 	km2 := neMVTBoxKm2(box[0], box[1], box[2], box[3])
@@ -300,6 +309,9 @@ func handleNELayerCellsGeoJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := "cellj/" + neMVTTileKey(res, 0, 0, append(append([]string{}, states...), fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]), "f="+canon, fmt.Sprint(veil)))
+	if um != nil {
+		key += "/u=" + um.key
+	}
 	gz, hit := neLayerLRU.get(key)
 	if !hit {
 		select {
@@ -313,7 +325,7 @@ func handleNELayerCellsGeoJSON(w http.ResponseWriter, r *http.Request) {
 		err := neGlyphLoadFrame()
 		var raw []byte
 		if err == nil {
-			raw, _ = neCellsJSONRender(box, res, bins, blobs, states, expr, veil)
+			raw, _ = neCellsJSONRender(box, res, bins, blobs, states, expr, veil, um)
 		}
 		<-neMVTSem
 		if err != nil {
