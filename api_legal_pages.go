@@ -125,7 +125,13 @@ den Hintergrund gewechselter Tab beendet die Abfrage ebenfalls, solange die Posi
 <h2>3. Cookies und lokale Speicherung</h2>
 <p>Diese Website verwendet <strong>keine Cookies</strong> und keine Tracking- oder Analysedienste. Die interaktive Karte merkt sich
 Anzeige-Einstellungen (ein-/ausgeblendete Ebenen, Vollauflösung, die letzten zwölf Suchen und Kartenausschnitte) im <code>localStorage</code> Ihres Browsers;
-diese Werte verlassen Ihr Gerät nicht und können Sie jederzeit über die Browser-Einstellungen löschen. Geteilte Ansichten stehen als
+diese Werte verlassen Ihr Gerät nicht und können Sie jederzeit über die Browser-Einstellungen löschen. Laden Sie über die Büroklammer im Suchfeld
+einen eigenen Umriss hoch (GeoJSON, KML, GPX, Shapefile …), wird daraus nur die Umrissgeometrie samt Name gespeichert – verschlüsselt, mit einem
+zufälligen Zugangscode, den ausschließlich Ihr Browser kennt (<code>localStorage</code>-Schlüssel <code>neg-up</code>); die Originaldatei wird nicht aufbewahrt.
+Andere sehen den Umriss nur, wenn Sie über das Link-Symbol einen Freigabe-Link erzeugen; die Freigabe lässt sich in der Karte beenden, der Upload dort
+löschen, und er verfällt 30 Tage nach der letzten Nutzung von selbst. Koordinaten oder Kartenlinks, die Sie ins Suchfeld eingeben, wertet der Server aus,
+ohne sie zu speichern; bei Kurzlinks (Google Maps, Apple Karten, OpenStreetMap) fragt der Server beim jeweiligen Anbieter einmalig das Linkziel ab –
+der Anbieter sieht dabei den Kurzlink und die Adresse unseres Servers, nicht Ihre. Geteilte Ansichten stehen als
 Parameter in der Adresszeile (<code>#q=…</code>). Wenn Sie in der Karte das Link-Symbol antippen („link copied“), meldet die Karte
 einmalig die geteilte Ansicht (ohne Suchbegriff und Ortsnamen) und die Liste der dafür geladenen Kartenkacheln an den Server; wird
 ein so geteilter Link direkt geöffnet, ergänzt die Karte einmalig die Kachelliste für die Geräteklasse und zählt die Öffnung. Damit

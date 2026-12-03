@@ -318,6 +318,10 @@ func handleNEGlyphAdmin(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleNEGlyphAdminOutline(w http.ResponseWriter, r *http.Request) {
+	if c := r.URL.Query().Get("c"); neUpIsCode(c) { // a reader's upload (ne_glyph_upload.go)
+		neUpOutline(w, r, c)
+		return
+	}
 	if err := neGlyphAdminLoad(); err != nil {
 		apiError(w, "admin outlines unavailable", 503)
 		return

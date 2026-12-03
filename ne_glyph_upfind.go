@@ -1,0 +1,118 @@
+// ne_glyph_upfind.go — the page side of two find-box additions:
+//
+//  1. TEMPORARY UPLOADS (server: ne_glyph_upload.go). A paper clip in the open, empty find box
+//     (also: drop a file anywhere on the page, or paste one / paste GeoJSON, KML, WKT text).
+//     Text formats are gzipped in the browser; progress is the box itself (one line of text,
+//     a 2 px bar on its lower edge), then the outline is selected like any other area.
+//     up.m = localStorage `neg-up` {handle: {c: owner code, r: read code, s: share code, n, t}}.
+//     The address bar only ever shows the handle; upSub() swaps in the owner code inside the
+//     page's one fetch (same-origin API paths only — never a peer URL), upX() the share or
+//     read code in export links. Card: upNest (share link · stop sharing · remove).
+//  2. POSITIONS (server: coord_parse.go, /api/v1/coord). Whatever is typed or pasted that
+//     could be a position — degrees in any notation, a map link, a Plus code, UTM/MGRS, an
+//     Austrian grid pair — becomes the first row(s) of the list (crdItems). Plain decimal
+//     degrees are read on the spot (crdLocal), everything else is asked for once per text.
+//
+// Hooks in ne_glyph.go: fetch, opnMine, applyHash (upCase), admOutline (upOut), admCard
+// (upNest), copyLink (upLink), assemble (crdItems), renderSearch (crdAsk, crdNote), rowHTML.
+package main
+
+const neGlyphUploadBtn = `<span class="gt-um" role="status" aria-live="polite"></span><button type="button" class="gt-b gt-u" aria-label="upload your own outline: GeoJSON, KML or KMZ, GPX, zipped Shapefile, WKT" title="your own outline · GeoJSON, KML, GPX, zipped Shapefile, WKT — or drop a file on the map · private until you share it" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></svg></button><input type="file" class="gt-uf" hidden tabindex="-1" aria-hidden="true" accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.wkt,.csv,.txt,.gz,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/gpx+xml,application/zip,text/plain">`
+
+const neGlyphUploadCSS = `
+.gt-s .gt-u,.gt-um{display:none}
+.glyph-tools.open .gt-s .gt-u{display:inline-flex;padding:.1em .15em;opacity:.5;transition:opacity .15s}.glyph-tools.open .gt-s .gt-u svg{width:.92em;height:.92em;stroke-width:1.9}
+.glyph-tools.open .gt-s .gt-u:hover,.glyph-tools.open .gt-s .gt-u:focus-visible{opacity:1}
+.glyph-tools.open.ty .gt-s .gt-u,.glyph-tools.set .gt-s .gt-u,.glyph-tools.open.add .gt-s .gt-u,.glyph-tools.upl .gt-s .gt-u{display:none}
+.glyph-tools.open.upl .gt-um{display:block;width:17em;min-width:0;flex:1 1 auto;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default;font-variant-numeric:tabular-nums}
+.glyph-tools.open.upl .gt-in,.glyph-tools.open.upl .gt-g{display:none!important}
+.glyph-tools.open.upl .gt-s::after{content:"";position:absolute;left:0;bottom:-1px;height:2px;border-radius:1px;width:calc(var(--up,0)*100%);background:var(--fg);opacity:.5;transition:width .25s ease-out;pointer-events:none}
+.glyph-tools.open.upl.upw .gt-s::after{animation:gtup 1.1s ease-in-out infinite alternate}@keyframes gtup{from{opacity:.15}to{opacity:.6}}
+.glyph-tools.open.upl.upe .gt-um{color:var(--fg);white-space:normal;cursor:pointer;line-height:1.3;padding:.15em 0}.glyph-tools.open.upl.upe .gt-s::after{display:none}
+.glyph-tools.drop .gt-s{border-color:var(--fg);border-style:dashed}
+.glyph-tip .upn{align-items:baseline;gap:.25em .6em}.glyph-tip .upn .pzb.go{opacity:.6}.glyph-tip .upn .upk{display:inline-flex;align-self:center;padding:.15em .3em}.glyph-tip .upn .upk svg{display:block;width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.gt-k.go{opacity:.4}
+@media(prefers-reduced-motion:reduce){.glyph-tools.open.upl.upw .gt-s::after{animation:none;opacity:.4}}
+@media(max-width:640px),(hover:none) and (pointer:coarse){.glyph-tools.open .gt-s .gt-u{padding:.1em .45em;opacity:.6}.glyph-tools.open .gt-s .gt-u svg{width:1.05em;height:1.05em}.glyph-tools.open.upl .gt-um{width:100%}}
+`
+
+const neGlyphUploadJS = `
+/* ── temporary uploads (ne_glyph_upfind.go) ── */
+var up={m:null,busy:false,t:0},UP_H=/u_[a-z2-7]{16}(?![a-z2-7])/g,tU=tools.querySelector('.gt-u'),tUF=tools.querySelector('.gt-uf'),tUM=tools.querySelector('.gt-um');
+function upAll(){if(up.m)return up.m;try{up.m=JSON.parse(localStorage.getItem('neg-up')||'{}')||{}}catch(e){up.m={}}var now=Date.now(),ch=false;for(var k in up.m)if(!up.m[k]||!up.m[k].c||now-(up.m[k].t||0)>40*864e5){delete up.m[k];ch=true}if(ch)upSave();return up.m}
+function upSave(){try{localStorage.setItem('neg-up',JSON.stringify(up.m))}catch(e){}}
+function upIs(c){return/^(u_[a-z2-7]{16}|us_[a-z2-7]{26})$/.test(c||'')}
+function upCase(v){return upIs(v)?v:v.toUpperCase()}
+function upHas(u){return u.indexOf('_')>0&&/u[krs]?_[a-z2-7]{16}/.test(u)}
+/* the owner code goes into same-origin API calls only: never into a peer URL, never into the address bar */
+function upSub(u){if(u.charAt(0)!=='/'||u.charAt(1)==='/')return u;var m=upAll();return u.replace(UP_H,function(h){return m[h]?m[h].c:h})}
+/* export links are handed on (a CSV link in a sheet): the share code when there is one, else the read code */
+function upX(h){if(!h||h.indexOf('u_')<0)return h;var m=upAll();return h.replace(UP_H,function(k){var e=m[k];return e?(e.s||e.r||k):k})}
+function upHash(h){var m=upAll(),priv=false;h=h.replace(UP_H,function(k){var e=m[k];if(e&&e.s)return e.s;priv=true;return k});return{h:h,priv:priv}}
+function upCopy(u,msg){var done=function(ok){showHint(ok?msg:u,ok?2200:9000)};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(u).then(function(){done(true)},function(){done(fallback(u))});else done(fallback(u))}
+function upShareURL(){return linkSafe(pubOrigin()+location.pathname+upHash(curHash()).h)}
+/* the link icon on an upload: its share link when there is one; a private upload says how to get one */
+function upMint(c){var e=upAll()[c];return fetch('/api/v1/ne/glyph/upload/share?c='+c,{method:'POST',credentials:'omit'}).then(jsonOf).then(function(d){e.s=d.s;upSave();if(admOut[c])admOut[c].s=d.s})}
+/* the link icon on an upload IS its share link: the first click makes it (own uploads only), every click copies it */
+function upLink(){var h=curHash();if(!upHas(h))return false;var m=upAll(),need=(h.match(UP_H)||[]).filter(function(k){return m[k]&&!m[k].s}),go=function(first){var r=upHash(curHash());if(r.priv){showHint('private upload \u2014 only its owner can share it',4200);return}upRedraw();upCopy(linkSafe(pubOrigin()+location.pathname+r.h),first?'share link copied \u2014 anyone with it sees this outline \u00b7 stop sharing in its card':'share link copied')};
+ if(!need.length){go(false);return true}tK.classList.add('go');Promise.all(need.map(upMint)).then(function(){tK.classList.remove('go');go(true)},function(){tK.classList.remove('go');showHint('that did not work \u2014 try again',3200)});return true}
+/* admOutline for an upload: keep the local record in step; say why a link does not open */
+function upOut(c){return function(r){var m=upAll(),e=m[c];if(!r.ok){if(r.status===404&&e){delete m[c];upSave()}showHint(r.status===403?'private upload \u2014 ask its owner for a share link':r.status===404?'this upload is gone \u2014 uploads are temporary':'the upload could not be loaded',5200);throw new Error('HTTP '+r.status)}return r.json().then(function(d){if(e){e.t=Date.now();e.n=d.n;if(d.s)e.s=d.s;else delete e.s;if(d.r)e.r=d.r;upSave()}d.c=c;return d})}}
+function upDate(t){try{return new Date(t*1000).toLocaleDateString(undefined,{day:'numeric',month:'short'})}catch(e){return''}}
+function upNest(s){if(!s||!upIs(s.c))return'';var e=upAll()[s.c],o=admOut[s.c]||{},b=function(a,t,ti){return'<button type="button" class="pzb" data-up="'+a+'"'+(ti?' title="'+ti+'"':'')+'>'+t+'</button>'},keep=o.expires?' title="kept until '+upDate(o.expires)+' \u00b7 30 days after its last use"':'';
+ if(!e)return'<div class="pup upn"><span'+keep+'>shared upload \u00b7 temporary</span></div>';
+ var ln=tK&&tK.querySelector('.ln'),ic='<button type="button" class="pzb upk" data-up="link" aria-label="'+(e.s?'copy the share link':'make a share link')+'" title="'+(e.s?'copy the share link':'make a link that opens this outline for others')+' \u2014 the link icon below the map does the same">'+(ln?ln.outerHTML:'link')+'</button>';
+ return'<div class="pup upn"><span'+keep+'>'+(e.s?'shared by link':'private \u00b7 this browser only')+'</span>'+ic+(e.s?b('unshare','stop sharing','the share link stops working'):'')+b('del','remove','delete the upload'+(e.s?' and its share link':''))+'</div>'}
+function upRedraw(){if(asel&&upIs(asel.c)){picked=null;showSel()}}
+function upAct(a,btn){var c=asel&&asel.c,m=upAll(),e=m[c];if(!e)return;var q='/api/v1/ne/glyph/upload',fail=function(){showHint('that did not work \u2014 try again',3200);upRedraw()};
+ if(a==='link')return copyLink();
+ if(a==='del'&&btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='remove \u2014 sure?';setTimeout(function(){if(btn.isConnected){btn.dataset.sure='';btn.textContent='remove'}},3500);return}
+ btn.classList.add('go');btn.disabled=true;
+ if(0);
+ else if(a==='unshare')fetch(q+'/share?c='+c,{method:'DELETE',credentials:'omit'}).then(function(r){if(!r.ok)throw 0;delete e.s;upSave();if(admOut[c])delete admOut[c].s;upRedraw();showHint('sharing stopped \u2014 the link no longer opens',3200)}).catch(fail);
+ else if(a==='del')fetch(q+'?c='+c,{method:'DELETE',credentials:'omit'}).then(function(r){if(!r.ok&&r.status!==404)throw 0;delete m[c];upSave();delete admOut[c];clearSel();setHash();showHint('upload removed',2600)}).catch(fail)}
+fig.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-up]');if(!b)return;e.stopPropagation();e.preventDefault();upAct(b.dataset.up,b)});
+/* progress is the box: one line of text, a bar on its lower edge (p 0…1; w = waiting, no measure) */
+function upMsg(s,p,w){if(!tools.classList.contains('open'))showHint(s,4000);tools.classList.add('upl');tools.classList.remove('upe');tools.classList.toggle('upw',!!w);tUM.textContent=s;tools.style.setProperty('--up',String(Math.max(0,Math.min(1,p||0))))}
+function upClear(){clearTimeout(up.t);tools.classList.remove('upl','upe','upw');tUM.textContent='';tools.style.removeProperty('--up')}
+function upErr(s){up.busy=false;if(!tools.classList.contains('open')){upClear();showHint(s,9000);return}tools.classList.add('upl','upe');tools.classList.remove('upw');tUM.textContent=s;clearTimeout(up.t);up.t=setTimeout(upClear,14000)}
+function upHa(ha){return ha>=1000?fmt(Math.round(ha/100))+'\u202fkm\u00b2':ha>=10?Math.round(ha)+'\u202fha':(Math.round(ha*100)/100)+'\u202fha'}
+function upGo(f){if(!f||up.busy)return;var name=String(f.name||'pasted').slice(0,120),short=name.length>28?name.slice(0,18)+'\u2026'+name.slice(-8):name,MAX=8*1048576;
+ if(!tools.classList.contains('open'))openSearch(true);upClear();
+ if(f.size>64*1048576)return upErr('this file is too large \u2014 8\u202fMB is the limit');if(!f.size)return upErr('this file is empty');
+ up.busy=true;upMsg('reading '+short+' \u2026',0,true);
+ var raw=/\.(zip|kmz|shp|gz|gpkg|sqlite|png|jpe?g|pdf|tiff?)$/i.test(name),zip=!raw&&typeof CompressionStream==='function'&&f.stream&&f.size>2048;
+ (zip?new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob().catch(function(){zip=false;return f}):Promise.resolve(f)).then(function(b){
+  if(b.size>MAX)throw new Error('this file is too large \u2014 8\u202fMB is the limit'+(raw?'':' (after compression)'));
+  return new Promise(function(res,rej){var x=new XMLHttpRequest();x.open('POST','/api/v1/ne/glyph/upload?name='+encodeURIComponent(name+(zip?'.gz':'')));x.timeout=90000;x.withCredentials=false;
+   x.upload.onprogress=function(e){if(e.lengthComputable)upMsg('uploading '+short+' \u00b7 '+Math.round(e.loaded/e.total*100)+'\u202f%',e.loaded/e.total*.85)};
+   x.upload.onload=function(){upMsg('reading the outline \u2026',.9,true)};
+   x.onload=function(){var d=null;try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===201&&d&&d.c&&d.h)res(d);else rej(new Error(d&&d.error?d.error:x.status===413?'this file is too large \u2014 8\u202fMB is the limit':x.status===429?'too many uploads in a row \u2014 try again in a minute':'the upload failed ('+x.status+')'))};
+   x.onerror=function(){rej(new Error('no connection \u2014 nothing was uploaded'))};x.ontimeout=function(){rej(new Error('this took too long \u2014 nothing was uploaded'))};x.send(b)})})
+ .then(function(d){var m=upAll();m[d.h]={c:d.c,r:d.r,n:d.n,t:Date.now()};upSave();delete admOut[d.h];upMsg(d.n+' \u00b7 '+upHa(d.ha),1);up.busy=false;up.t=setTimeout(function(){upClear();collapse();selectAdm(d.h,true)},420)})
+ .catch(function(e){upErr(String(e&&e.message||'the upload failed'))})}
+if(tU){tU.addEventListener('mousedown',function(e){e.preventDefault()});tU.addEventListener('click',function(e){e.stopPropagation();e.preventDefault();if(up.busy)return;tUF.value='';tUF.click()});
+ tUF.addEventListener('click',function(e){e.stopPropagation()});tUF.addEventListener('change',function(){var f=tUF.files&&tUF.files[0];if(f)upGo(f)});
+ tUM.addEventListener('click',function(e){e.stopPropagation();if(tools.classList.contains('upe')){upClear();tIn.focus()}});
+ tIn.addEventListener('input',function(){if(tools.classList.contains('upe'))upClear()});
+ /* a file — or the text of one — pasted into the box */
+ tIn.addEventListener('paste',function(e){var cd=e.clipboardData;if(!cd)return;var f=cd.files&&cd.files[0];if(f){e.preventDefault();return upGo(f)}var s=cd.getData('text')||'';if(s.length>60&&/^\s*(\{[\s\S]*"(type|coordinates)"|<\?xml|<kml|<gpx|(SRID=\d+;\s*)?(MULTI)?(POLYGON|LINESTRING)\s*(Z|M|ZM)?\s*\()/i.test(s.slice(0,400))&&typeof File==='function'){e.preventDefault();upGo(new File([s],'pasted'))}});
+ /* a file dropped anywhere on the page */
+ var upDn=0,upFiles=function(e){var t=e.dataTransfer&&e.dataTransfer.types;if(!t)return false;for(var i=0;i<t.length;i++)if(t[i]==='Files')return true;return false},upDrop=function(on){tools.classList.toggle('drop',on);if(on)showHint('drop to add your outline \u00b7 GeoJSON, KML, GPX, zipped Shapefile',60000);else if(hint.textContent.indexOf('drop to add')===0)hint.classList.remove('on')};
+ window.addEventListener('dragenter',function(e){if(!upFiles(e))return;e.preventDefault();if(++upDn===1)upDrop(true)});
+ window.addEventListener('dragover',function(e){if(!upFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy'});
+ window.addEventListener('dragleave',function(e){if(!upFiles(e))return;if(--upDn<=0){upDn=0;upDrop(false)}});
+ window.addEventListener('drop',function(e){if(!upFiles(e))return;e.preventDefault();upDn=0;upDrop(false);var f=e.dataTransfer.files&&e.dataTransfer.files[0];if(f)upGo(f)})}
+/* ── positions in the find box (coord_parse.go) ── */
+var crd={q:'',it:[],note:'',t:0,ab:null,cache:{},n:0};
+function crdIt(r){return{t:'crd',lon:r.lon,lat:r.lat,n:r.text,sub:r.system+(r.acc_m>=20?' \u00b7 \u00b1'+fmt(Math.round(r.acc_m/2))+'\u202fm':'')}}
+/* plain decimal degrees, either order, point or comma decimals: read here, no request */
+function crdLocal(q){var m=/^\s*\(?\s*(-?\d{1,2}\.\d+)\s*°?\s*[,;\s\/]\s*(-?\d{1,2}\.\d+)\s*°?\s*\)?\s*$/.exec(q)||/^\s*\(?\s*(-?\d{1,2},\d+)\s*°?\s*(?:[;\s\/]|,\s)\s*(-?\d{1,2},\d+)\s*°?\s*\)?\s*$/.exec(q);if(!m)return null;var a=+m[1].replace(',','.'),b=+m[2].replace(',','.'),ok=function(lo,la){return lo>=9.45&&lo<=17.2&&la>=46.3&&la<=49.05};if(ok(b,a))return{lon:b,lat:a};if(ok(a,b))return{lon:a,lat:b};return null}
+/* could this text be a position? (letters only as far as coordinate notations use them) */
+function crdMaybe(q){if(q.length<4||q.length>1500)return false;if(/:\/\/|^geo:|^\/\/\/|goo\.gl|[23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{2}/i.test(q))return true;if(/^\s*(?:qth|loc(?:ator)?)?[:\s]*[a-r]{2}\d{2}(?:[a-x]{2}(?:\d{2})?)?\s*$/i.test(q)&&/\d{2}[a-x]{2}/i.test(q))return true;var d=(q.match(/\d/g)||[]).length;if(d<3)return false;
+ var rest=q.toLowerCase().replace(/latitude|longitude|breitengrad|l[\u00e4a]e?ngengrad|n[\u00f6o]rdliche|[\u00f6o]stliche|breite|l[\u00e4a]e?nge|north|nord|south|s[\u00fcu]d|east|ost|west|lat|long|lng|lon|grad|deg|min|sek|sec|utmref|utm|mgrs|epsg|esri|bmn|mgi|bev|gk|meridian|mitte|central|zentral|lambert|rechtswert|hochwert|easting|northing|rw|hw/g,'').replace(/[^a-z\u00df-\u00ff]/g,'');return rest.length<=4&&d>=(rest.length?4:3)}
+function crdKey(q){return q.trim().replace(/\s+/g,' ')}
+function crdItems(q){var k=crdKey(q),l=crdLocal(q);if(l)return[crdIt({lon:l.lon,lat:l.lat,text:coordS(l.lon,l.lat),system:'WGS 84 \u00b7 decimal degrees'})];var c=crd.cache[k];return c?c.it:[]}
+function crdNote(q){var c=crd.cache[crdKey(q)];return c&&c.note&&!c.it.length?esc(c.note):''}
+function crdAsk(q){var k=crdKey(q);clearTimeout(crd.t);if(crd.ab){crd.ab.abort();crd.ab=null}if(!k||crd.cache[k]||crdLocal(q)||!crdMaybe(k))return;
+ crd.t=setTimeout(function(){var ab=crd.ab=new AbortController(),v=viewLL();fetch('/api/v1/coord?q='+encodeURIComponent(k)+'&near='+v.c[0].toFixed(3)+','+v.c[1].toFixed(3),{credentials:'omit',signal:ab.signal}).then(jsonOf).then(function(d){if(crd.n++>200){crd.cache={};crd.n=0}crd.cache[k]={it:(d.results||[]).filter(function(r){return!r.outside}).map(crdIt),note:d.note||''};if(crd.ab===ab)crd.ab=null;if(crdKey(tIn.value)===k&&tools.classList.contains('open'))renderSearch()}).catch(function(){})},/:\/\//.test(k)?60:180)}
+`

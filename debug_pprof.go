@@ -80,6 +80,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"ne_revisit":       NERevisitStats(),      // api_ne_revisit.go: revisit-hint memo (≤ 1000 rows per list, 10 min)
 			"ne_obs_complete":  NEObsCompleteStats(),  // ne_obs_complete.go: observed vs declared view per KG (one row per KG with obs, ~7.6 k × ~100 B)
 			"ne_glyph":         NEGlyphStats(),        // ne_glyph.go: landing-page glyph SVG + tooltip JSON (1 slot)
+			"ne_glyph_upload":  neUpStats(),           // ne_glyph_upload.go: decoded uploads (LRU 64) + the sealed store on disk (bounded, 30 days)
 			"ne_glyph_admin":   neGlyphAdminStats(),   // ne_glyph_admin.go: admin rings (once) + outline memo (bounded)
 			"addresses_index":  AddressesIndexStats(), // addresses_index.go: street keys + postings for /addresses/search (fixed: one entry per street)
 			"osm_remote_grid":  RemoteGridStats(),     // osm_remote_grid.go: 250 m remoteness bytes for the roads ink (fixed, ~3 MB)

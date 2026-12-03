@@ -164,6 +164,21 @@ This API answers "what is AROUND this point?" for any WGS84 coordinate in Austri
                    could not be served (dataset not loaded, outside Austria, area_sqm absent).
   A block is never a reason for a failed request. Typical latency 5–40 ms.
 
+## A position, however it is written
+
+GET /api/v1/coord?q=<text>[&near=lon,lat]
+    Reads one position from what people really paste and answers WGS 84:
+    decimal degrees in either order, decimal comma ("48,2082 16,3738"), degrees + minutes
+    (N 48° 12.492' E 016° 22.428'), degrees minutes seconds (48°12'29.5"N 16°22'25.7"E, O = Ost),
+    geo: URIs, map links (Google Maps incl. maps.app.goo.gl short links, Apple Maps,
+    OpenStreetMap, Bing), Plus codes (8FWR695F+7G; short "695F+7G Wien" is completed from the
+    named Gemeinde, else from near=),
+    UTM (33U 601000 5340000), MGRS/UTMREF (33U XP 01000 40000), Maidenhead locators (JN88EE),
+    Austrian grids by name (EPSG:31256 2000 340000 · M34 … · BMN M34 … · Lambert …) and bare
+    metre pairs — every Austrian system that puts the pair inside Austria is returned.
+    → {results:[{lon, lat, system, text, acc_m?, outside?}], note?}   most likely first;
+    results is empty when the text is not a position. what3words is declined (keyed service).
+
 ## Municipalities & register lookups (Statistik Austria, EDM)
 
 GET /api/v1/search/municipalities?contains_lon=&contains_lat=     Gemeinde containing a point

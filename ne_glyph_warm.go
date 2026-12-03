@@ -155,6 +155,9 @@ func neWarmSorted() []*neWarmEntry {
 // does not send it in the first place (`opnMine`); this is the second lock.
 func neWarmCanonHash(h string) string {
 	h = strings.TrimLeft(strings.TrimSpace(h), "#!/")
+	if neUpInHash(h) {
+		return "" // a reader's upload: never stored, never warmed (ne_glyph_upload.go)
+	}
 	if u, err := url.PathUnescape(h); err == nil && strings.Contains(h, "%3B") {
 		h = u
 	}

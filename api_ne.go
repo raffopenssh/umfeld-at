@@ -198,6 +198,10 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if rest == "glyph/upload" || rest == "glyph/upload/share" { // a reader's own outline, temporary (ne_glyph_upload.go)
+		handleNEGlyphUpload(w, r, rest)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (rest == "cells" || rest == "glyph/opened")) {
 		apiError(w, "method not allowed", 405)
 		return

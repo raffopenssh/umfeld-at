@@ -327,6 +327,9 @@ func neStatsUnitPt(s string) (*neStatsUnit, string) {
 // large for one row — the caller gets the hint to pass kg= lists.
 func neStatsUnitAdm(code string) (*neStatsUnit, string) {
 	code = strings.TrimSpace(code)
+	if neUpIsCode(code) { // a reader's upload (ne_glyph_upload.go)
+		return neUpStatsUnit(code)
+	}
 	if n := len(code); (n == 5 || n == 3 || n == 1) && isNumericCode(code) {
 		kind, flt := "gemeinde", KGCodeFilter{Gemeinde: code}
 		switch n {
@@ -1289,7 +1292,7 @@ func neStatsEnvelopeOf(u *neStatsUnit, expr *neFiltExpr, acc *neStatsAcc, approx
 	now := time.Now().UTC()
 	e := &neStatsEnvelope{Schema: neStatsSchema, Service: neStatsService, License: "CC-BY-4.0", ComputedAt: now.Format(time.RFC3339),
 		Attribution: neFidxAttribution + " · aggregated by " + publicHost()}
-	e.Unit = map[string]interface{}{"kind": u.kind, "key": u.key, "bbox": neStatsRoundBox(u.bbox), "res": neCellRes, "cells_n": acc.match, "area_ha": neRound(acc.area, 2)}
+	e.Unit = map[string]interface{}{"kind": u.kind, "key": neUpKeyOut(u.key), "bbox": neStatsRoundBox(u.bbox), "res": neCellRes, "cells_n": acc.match, "area_ha": neRound(acc.area, 2)}
 	if u.name != "" {
 		e.Unit["name"] = u.name
 	}
@@ -2119,7 +2122,7 @@ func handleNEGlyphArea(w http.ResponseWriter, r *http.Request) {
 	if pending {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	writeJSON(w, 200, map[string]interface{}{"pending": pending, "kind": units[0].kind, "key": units[0].key, "area_ha": e.Unit["area_ha"], "cells_n": e.Unit["cells_n"],
+	writeJSON(w, 200, map[string]interface{}{"pending": pending, "kind": units[0].kind, "key": neUpKeyOut(units[0].key), "area_ha": e.Unit["area_ha"], "cells_n": e.Unit["cells_n"],
 		"approx": approx, "complete": complete, "figures": e.Figures})
 }
 
@@ -2153,7 +2156,7 @@ func neStatsReadoutFigs(u *neStatsUnit, acc *neStatsAcc, approx, pending bool) m
 	if !acc.treesRng || acc.treesX == acc.match {
 		f["trees_n"] = acc.trees
 	}
-	return map[string]interface{}{"pending": pending, "kind": u.kind, "key": u.key, "area_ha": f["area_ha"], "cells_n": acc.match,
+	return map[string]interface{}{"pending": pending, "kind": u.kind, "key": neUpKeyOut(u.key), "area_ha": f["area_ha"], "cells_n": acc.match,
 		"approx": approx, "complete": !pending, "bins": acc.bins, "bins_pending": acc.partial, "figures": f}
 }
 

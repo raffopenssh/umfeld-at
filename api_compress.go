@@ -298,10 +298,11 @@ func cacheablePath(p string) bool {
 	case strings.HasPrefix(p, "/debug/"),
 		strings.HasPrefix(p, "/api/v1/debug/"),
 		strings.HasPrefix(p, "/api/v1/feedback"),
-		p == "/api/v1/trees/report",     // relay, live answers (api_tree_report.go)
-		p == "/api/v1/ne/glyph/offline", // gate + ledger, never cached (ne_glyph_offline.go)
-		p == "/api/v1/ne/revisit",       // live revisit hints for peers (api_ne_revisit.go)
-		p == "/api/v1/ne/glyph/soak.js": // test driver: must see the current build (docs/ne-glyph.md §soak)
+		p == "/api/v1/trees/report",                     // relay, live answers (api_tree_report.go)
+		strings.HasPrefix(p, "/api/v1/ne/glyph/upload"), // a reader's own outline: private, never cached (ne_glyph_upload.go)
+		p == "/api/v1/ne/glyph/offline",                 // gate + ledger, never cached (ne_glyph_offline.go)
+		p == "/api/v1/ne/revisit",                       // live revisit hints for peers (api_ne_revisit.go)
+		p == "/api/v1/ne/glyph/soak.js":                 // test driver: must see the current build (docs/ne-glyph.md §soak)
 		return false
 	}
 	return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/llm/") || p == "/llm.txt"

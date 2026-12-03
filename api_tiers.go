@@ -88,6 +88,7 @@ var publicExactPaths = map[string]bool{
 	"/api/v1/land_prices/point":      true, // predict + Gemeinde resolved from lon/lat
 	"/api/v1/toponyms":               true,
 	"/api/v1/toponyms/search":        true,
+	"/api/v1/coord":                  true, // a typed / pasted position → WGS 84: pure arithmetic, no data (coord_parse.go)
 	"/api/v1/toponyms/near":          true,
 	"/api/v1/toponyms/stats":         true,
 }
