@@ -213,8 +213,9 @@ func dataSourceLicenses0() []dataSourceLicense {
 			ID: "wdpa", Name: "World Database on Protected Areas (UNEP-WCMC / IUCN)",
 			License: "WDPA terms (non-commercial, attribution)", LicenseURL: "https://www.protectedplanet.net/en/legal",
 			Attribution: "UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA)",
-			Modified:    false, SourceURL: "https://www.protectedplanet.net",
-			Endpoints: []string{"/api/v1/search/protected_area", "/api/v1/query/protected_area"},
+			Modified:    true, ModifiedNote: "find-box outlines: Natura 2000 rows left out, parks merged across Länder, zones nested; published only as an H3 res-10 cell mask (~1.5 ha cells), never as WDPA boundaries",
+			SourceURL: "https://www.protectedplanet.net/country/AUT",
+			Endpoints: []string{"/api/v1/search/protected_area", "/api/v1/query/protected_area", "/api/v1/ne/glyph/admin (pa)"},
 		},
 		{
 			ID: "invekos", Name: "INVEKOS Schläge — subsidy-claimed area per H3 cell (AMA / BML, aggregated by {SUB_NAME})",
@@ -732,7 +733,7 @@ func publicLicense() map[string]interface{} {
 				eps = []string{"/api/v1/legal/kg/{kg}", "/api/v1/legal/search", "/api/v1/legal/stats", "/api/v1/context?kg= (legal)"}
 			}
 			if id == "wdpa" {
-				eps = []string{"/api/v1/search/protected_area", "/api/v1/context (protected_area)"}
+				eps = []string{"/api/v1/search/protected_area", "/api/v1/context (protected_area)", "/api/v1/ne/glyph/admin (pa[]), /api/v1/ne/glyph/admin/outline?c=PA…|PG…"}
 			}
 			if id == "bev_dlm_namen" {
 				eps = []string{"/api/v1/toponyms/*", "/api/v1/kg/{kg}/toponyms", "/api/v1/lookup?type=toponym", "/api/v1/context (toponyms)"}

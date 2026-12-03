@@ -74,7 +74,7 @@ func neExportBoxPlace(b [4]float64) string {
 	return fmt.Sprintf("%.3fN-%.3fE", lat, lon)
 }
 
-var neExportKinds = map[string]string{"kg": "KG", "gemeinde": "Gemeinde", "bezirk": "Bezirk", "land": "Land", "natura2000": "Natura2000"}
+var neExportKinds = map[string]string{"kg": "KG", "gemeinde": "Gemeinde", "bezirk": "Bezirk", "land": "Land", "natura2000": "Natura2000", "protected_area": "Schutzgebiet"}
 
 // neExportUnitPlace — the unit(s) of an export: kind, code, name.
 func neExportUnitPlace(units []*neStatsUnit) string {

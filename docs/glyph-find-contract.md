@@ -110,7 +110,7 @@ GET /api/v1/ne/glyph/admin/outline?c=701      {c,kind,n,d:"M…Z",bbox,notice}  
 ### Adding a collection (e.g. national parks, Landschaftsschutzgebiete, Zählsprengel)
 
 1. **Licence first** — a row in `api_license.go` (`dataSourceLicenses`) naming the `/ne/glyph/admin`
-   endpoints, `/lizenzen` renders it. Non-commercial sources (GADM, WDPA) are out.
+   endpoints, `/lizenzen` renders it. Non-commercial sources are out by default (GADM). **WDPA is the owner-approved exception** (collection `pa`, `scripts/ne_glyph_pa_build.py <poly.jsonl> "<Month Year>"`, UI in `ne_glyph_pa.go`): **no WDPA geometry is committed or served** — the build writes each area as the edge of its H3 res-10 cell mask (`MASK_RES`, cells whose centre lies inside; areas under ~1.5 ha are one cell), and veil, card and unit stats all test against that mask; citation with version in the notice, footer and `/lizenzen`; never bundle its outlines into a paid export; raw download never committed. Rules of the build: no Natura 2000 rows (twin → `x2`), parks merged across Länder (`PG…`, zones `p`/`z`, Land parts `zk=l`), same-outline designations are one row (`x`).
 2. **Build**: one block in `scripts/ne_glyph_admin_build.py` → `out['<key>'] = [{c, n, bbox, r, …extras}]`.
    `c` must be unique across all collections (prefix it if numeric codes could collide). Pick a
    simplification tolerance by typical size (Gemeinde 0.0004° · Bezirk 0.0008° · Land 0.0012°);

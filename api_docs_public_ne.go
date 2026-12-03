@@ -113,7 +113,13 @@ GET /api/v1/ne/glyph/kgs                    the glyph's search index: every KG o
                                             Austria Gemeindekennzahl, Bezirk = gkz[0:3], Land = gkz[0]); 1 h cache.
 GET /api/v1/ne/glyph/admin                  outline collections the find box selects like a KG: bl[] Bundesländer (c = 1 digit),
                                             bz[] Bezirke (3), gem[] Gemeinden (5; Statistik Austria, CC BY 4.0), n2k[] Natura 2000
-                                            sites (c = SITECODE, t = A birds · B habitats · C both, ha; EEA). Every row {c, n, bbox}
+                                            sites (c = SITECODE, t = A birds · B habitats · C both, ha; EEA), pa[] protected areas (WDPA without its
+                                            Natura 2000 rows; c = PA<site id> or PG<id>[zone letter][Land digit] for a park merged across
+                                            Länder, its zones (p = parent, z = zone label) and its Land parts (zk = l); t = np bsp wild
+                                            nup nsg ssg ram ruh lnsg lsg pfl glt loc; ha, bl = Land digits, in = the park it lies in,
+                                            x2 = Natura 2000 site of the same outline; WDPA terms: non-commercial, no redistribution — its outline
+                                            is an H3 res-10 cell mask, approximate by ~60 m, not the WDPA boundary).
+                                            Every row {c, n, bbox}
                                             (viewBox units); kinds{} = label + notice per collection; 1 h cache.
 GET /api/v1/ne/glyph/admin/outline?c=701    one unit's outline: {c, kind, n, d (SVG path, M…Z per ring, evenodd), bbox, notice};
                                             c = any code of the index (701, 10310, AT1103112); 24 h cache.
@@ -254,7 +260,7 @@ GET /api/v1/ne/stats/unit?kg=|h3=|bbox=|adm=|pt=|share=[&f=][&format=json|flat|c
                                             ONE ROW PER UNIT (docs: /api/v1/docs/stats-envelope.md): declared/observed/diff/change/
                                             subsidy/protection aggregates of the cell set + the same unit's envelopes from {OBS_NAME}
                                             and {SUB_NAME} ("peers"). Units: kg (≤ 50, one envelope each), h3 res 5–12
-                                            (exact descendants), bbox ≤ 0.1°, adm = Gemeinde (5 digits), Bezirk (3) or Natura 2000 site, pt = the
+                                            (exact descendants), bbox ≤ 0.1°, adm = Gemeinde (5 digits), Bezirk (3), protected area (PA…/PG…) or Natura 2000 site, pt = the
                                             res-7 cell under a point, share = the landing page's #hash verbatim (kg= h3= adm= pt= f=; f=off:… = no filter) —
                                             share link and export are one URL. A unit wider than 48 bins (a large Gemeinde, a
                                             Natura 2000 site, a Bezirk) is answered from the national 1-in-49 sample: counts and
@@ -486,7 +492,8 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     — inlined as data-picks; the cursor visits six, any input stops it. Same scoring is yours from /ne/glyph fields.
   6 Find ("find", key /): one box, five sources merged into one keyboard-navigable list (↓↑ Enter, Tab/→ takes the
     ghost completion, Esc closes): KGs (name / Gemeinde / district / 5-digit code, /ne/glyph/kgs, local, instant);
-    Gemeinde · Bezirk · Bundesland · Natura 2000 site (/ne/glyph/admin, local, instant; a kind tag on the row);
+    Gemeinde · Bezirk · Bundesland · protected area · Natura 2000 site (/ne/glyph/admin, local, instant; a kind tag on
+    the row; a park is one row with its zones and Land parts as chips under it, the kind is searchable: "nsg lobau");
     addresses (BEV Adressregister via /addresses/search, ranked by what is on screen — "in view" or the distance —
     140 ms after the last keystroke) and names (DLM toponyms, /toponyms/search?near=). Address rows lead when
     the text carries a house number. Pick a KG or an admin unit → fly to its bbox, outline filled + stroked, white
@@ -501,7 +508,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
       selection (first):  #kg=63349   #cell=x,y (pinned at the overview unless ;at=/;z= say otherwise)
                           #h3=<res-12 id>   #q=<name> (first hit of the KG search —
                           name / Gemeinde / district / code; rewritten to #kg= once resolved)
-                          #adm=<code> an admin unit or Natura 2000 site (7, 701, 70101, AT1103112)
+                          #adm=<code> an admin unit, protected area or Natura 2000 site (7, 701, 70101, PG555596205K, AT1103112)
                           #kg=a,b;adm=c,d   several outlines combined into one area (≤ 50; the veil, the card
                           and share= exports cover all of them as one unit, every cell counted once)
                           #pt=lon,lat[;pn=<label | sub>] a found point (address / name): dot + the KG under it

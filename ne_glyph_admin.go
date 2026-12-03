@@ -17,6 +17,13 @@
 //	            Bundesland below. Codes: 1 digit / 3 / 5.
 //	n2k       — Natura 2000 sites (EEA, data/natura2000_at.geojson.gz), code =
 //	            SITECODE (AT + 7), t = A birds · B habitats · C both, ha = area.
+//	pa        — protected areas (WDPA Austria without its Natura 2000 rows; non-commercial;
+//	            rings = H3 res-10 cell mask, never the WDPA outline):
+//	            national / biosphere / nature parks, Naturschutz- and Landschaftsschutzgebiete,
+//	            Ramsar sites, … t = kind key. A park is ONE unit with its zones as children
+//	            (p = parent code, z = label under it), `in` = the park an area lies in,
+//	            x = further designations of the same outline, x2 = its Natura 2000 twin.
+//	            scripts/ne_glyph_pa_build.py; docs/glyph-find-contract.md §2a.
 //
 // Adding a collection = one key in the build script + one row in
 // neGlyphAdminKinds (code pattern, kind label, notice, index extras). The
@@ -67,8 +74,16 @@ type neGlyphAdminUnit struct {
 	N    string         `json:"n,omitempty"`
 	BL   string         `json:"bl,omitempty"`
 	BZ   string         `json:"bz,omitempty"`
-	T    string         `json:"t,omitempty"`  // n2k: site type A/B/C
-	Ha   int            `json:"ha,omitempty"` // n2k: area in ha
+	T    string         `json:"t,omitempty"`  // n2k: site type A/B/C · pa: kind key (np, bsp, nup, nsg, lsg, …)
+	Ha   float64        `json:"ha,omitempty"` // n2k, pa: area in ha
+	P    string         `json:"p,omitempty"`  // pa: parent code (a zone of a park, a Land part of a zone)
+	Z    string         `json:"z,omitempty"`  // pa: short label under the parent ("Kernzone")
+	P2   string         `json:"p2,omitempty"` // pa: second parent — the Land part a zone piece lies in
+	Z2   string         `json:"z2,omitempty"` // pa: label under the second parent
+	ZK   string         `json:"zk,omitempty"` // pa: "l" = a Land part of its parent
+	In   string         `json:"in,omitempty"` // pa: the park the area lies in
+	X    string         `json:"x,omitempty"`  // pa: further designations over the same ground ("also …")
+	X2   string         `json:"x2,omitempty"` // pa: the Natura 2000 site of the same outline
 	BBox [4]float64     `json:"bbox"`
 	R    [][][2]float64 `json:"r"`
 	kind *neGlyphAdminKind
@@ -88,6 +103,10 @@ var neGlyphAdminKinds = []neGlyphAdminKind{
 	{Key: "bz", Kind: "bezirk", Code: regexp.MustCompile(`^\d{3}$`), Notice: "© Statistik Austria, CC BY 4.0", Name: func(u *neGlyphAdminUnit) string { return neGlyphBezirkName(u.C) }},
 	{Key: "gem", Kind: "gemeinde", Code: regexp.MustCompile(`^\d{5}$`), Notice: "© Statistik Austria, CC BY 4.0"},
 	{Key: "n2k", Kind: "natura2000", Code: regexp.MustCompile(`^AT[0-9A-Z]{7}$`), Notice: "Source: European Environment Agency (EEA), Natura 2000 data"},
+	// protected areas under national / Land law and Ramsar sites (WDPA without its Natura 2000 rows):
+	// PA<site id> one area · PG<id> a park put together from its WDPA rows · PG<id><letter>[n] its zones.
+	// scripts/ne_glyph_pa_build.py; the notice gets the WDPA release from the file (neGlyphPANotice).
+	{Key: "pa", Kind: "protected_area", Code: regexp.MustCompile(`^P[AG]\d{1,10}(?:[A-Z]\d?)?$`), Notice: neGlyphPANoticeBase},
 	// the state border from OSM follows the BEV KG polygons to a few metres (the Statistik Austria
 	// outlines above are generalised by up to ~200 m there) — the glyph's relief clip, and
 	// "Österreich" as one unit in the find box. scripts/ne_glyph_at_outline_build.py.
@@ -95,6 +114,23 @@ var neGlyphAdminKinds = []neGlyphAdminKind{
 }
 
 type neGlyphAdminFile map[string][]neGlyphAdminUnit
+
+// WDPA terms: attribution in the citation form below, no commercial use without UNEP-WCMC's
+// permission, no redistribution of the data (downloads, web services, web maps). So the file holds
+// NO WDPA geometry: a pa unit's rings are the edge of its H3 res-10 cell mask (cells whose centre
+// lies inside, ~1.5 ha each; scripts/ne_glyph_pa_build.py MASK_RES) — the outline endpoint, the
+// veil and the unit stats all work on that mask. Never serve or commit the WDPA outlines.
+const neGlyphPANoticeBase = "UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), www.protectedplanet.net — shown as an H3 cell mask (res 10, ~1.5 ha cells), not the WDPA boundaries; park zones joined; non-commercial use (WDPA terms)"
+
+// neGlyphPAVersion — the WDPA release the pa collection was built from ("December 2026"), "" before the load.
+var neGlyphPAVersion string
+
+func neGlyphPANotice() string {
+	if neGlyphPAVersion == "" {
+		return neGlyphPANoticeBase
+	}
+	return strings.Replace(neGlyphPANoticeBase, "(WDPA),", "(WDPA), "+neGlyphPAVersion+",", 1)
+}
 
 var neGlyphAdmin struct {
 	once  sync.Once
@@ -126,9 +162,26 @@ func neGlyphAdminLoad() error {
 			a.err = err
 			return
 		}
-		f := neGlyphAdminFile{}
-		if a.err = json.NewDecoder(zr).Decode(&f); a.err != nil {
+		raw := map[string]json.RawMessage{}
+		if a.err = json.NewDecoder(zr).Decode(&raw); a.err != nil {
 			return
+		}
+		f := neGlyphAdminFile{}
+		for k, v := range raw {
+			if k == "pa_version" {
+				_ = json.Unmarshal(v, &neGlyphPAVersion)
+				continue
+			}
+			var us []neGlyphAdminUnit
+			if a.err = json.Unmarshal(v, &us); a.err != nil {
+				return
+			}
+			f[k] = us
+		}
+		for i := range neGlyphAdminKinds {
+			if neGlyphAdminKinds[i].Key == "pa" {
+				neGlyphAdminKinds[i].Notice = neGlyphPANotice()
+			}
 		}
 		a.f = f
 		a.by = map[string]*neGlyphAdminUnit{}
@@ -148,7 +201,15 @@ func neGlyphAdminLoad() error {
 			BL   string    `json:"bl,omitempty"`
 			BZ   string    `json:"bz,omitempty"`
 			T    string    `json:"t,omitempty"`
-			Ha   int       `json:"ha,omitempty"`
+			Ha   float64   `json:"ha,omitempty"`
+			P    string    `json:"p,omitempty"`
+			Z    string    `json:"z,omitempty"`
+			P2   string    `json:"p2,omitempty"`
+			Z2   string    `json:"z2,omitempty"`
+			ZK   string    `json:"zk,omitempty"`
+			In   string    `json:"in,omitempty"`
+			X    string    `json:"x,omitempty"`
+			X2   string    `json:"x2,omitempty"`
 			BBox []float64 `json:"bbox"`
 		}
 		idx := map[string]interface{}{}
@@ -164,13 +225,13 @@ func neGlyphAdminLoad() error {
 					u.N = k.Name(u)
 				}
 				a.by[u.C] = u
-				rows = append(rows, row{C: u.C, N: u.N, BL: u.BL, BZ: u.BZ, T: u.T, Ha: u.Ha, BBox: fbox(u.BBox)})
+				rows = append(rows, row{C: u.C, N: u.N, BL: u.BL, BZ: u.BZ, T: u.T, Ha: u.Ha, P: u.P, Z: u.Z, P2: u.P2, Z2: u.Z2, ZK: u.ZK, In: u.In, X: u.X, X2: u.X2, BBox: fbox(u.BBox)})
 			}
 			idx[k.Key] = rows
 			kinds[k.Key] = map[string]string{"kind": k.Kind, "notice": k.Notice}
 		}
 		idx["kinds"] = kinds
-		idx["notice"] = "Gemeindegrenzen © Statistik Austria, CC BY 4.0 (Bezirke/Bundesländer dissolved from them); Natura 2000: European Environment Agency (EEA); Staatsgrenze © OpenStreetMap contributors (ODbL)"
+		idx["notice"] = "Gemeindegrenzen © Statistik Austria, CC BY 4.0 (Bezirke/Bundesländer dissolved from them); Natura 2000: European Environment Agency (EEA); protected areas: " + neGlyphPANotice() + "; Staatsgrenze © OpenStreetMap contributors (ODbL)"
 		a.index, _ = json.Marshal(idx)
 	})
 	return a.err
@@ -263,7 +324,7 @@ func handleNEGlyphAdminOutline(w http.ResponseWriter, r *http.Request) {
 	}
 	c := r.URL.Query().Get("c")
 	if !neGlyphAdminCodeOK(c) {
-		apiError(w, "c= required: 1, 3 or 5 digits (Bundesland, Bezirk, Gemeinde) or a Natura 2000 SITECODE", 400)
+		apiError(w, "c= required: 1, 3 or 5 digits (Bundesland, Bezirk, Gemeinde), a Natura 2000 SITECODE or a protected-area code (PA…/PG…) from the index", 400)
 		return
 	}
 	b := neGlyphAdminOutline(c)

@@ -374,13 +374,16 @@ func neStatsUnitAdm(code string) (*neStatsUnit, string) {
 	}
 	au := neGlyphAdmin.by[code]
 	if au == nil {
-		return nil, "unknown adm code (Gemeinde 5 digits, Bezirk 3, Land 1, or a Natura 2000 AT… site)"
+		return nil, "unknown adm code (Gemeinde 5 digits, Bezirk 3, Land 1, a Natura 2000 AT… site or a protected area PA…/PG…)"
 	}
-	if au.kind == nil || au.kind.Key != "n2k" {
-		return nil, "adm= takes a Gemeinde, Bezirk, Land or a Natura 2000 site"
+	if au.kind == nil || (au.kind.Key != "n2k" && au.kind.Key != "pa") {
+		return nil, "adm= takes a Gemeinde, Bezirk, Land, a Natura 2000 site or a protected area"
 	}
 	rings := au.R
 	u := &neStatsUnit{kind: "natura2000", key: code, name: au.N, bbox: au.BBox, rings: rings, note: "cells whose centre lies inside the site outline (EEA Natura 2000)"}
+	if au.kind.Key == "pa" {
+		u.kind, u.note = "protected_area", "cells whose centre lies inside the area's H3 res-10 cell mask — approximate, not the legal boundary ("+neGlyphPANotice()+")"
+	}
 	u.member = func(_ uint64, lon, lat float64) float64 {
 		if neStatsInRings(rings, lon, lat) {
 			return 1
@@ -1087,6 +1090,9 @@ func neStatsFigures(u *neStatsUnit, acc *neStatsAcc, filt bool) map[string]inter
 	if u.kind == "natura2000" {
 		f["natura2000.site"], f["natura2000.name"] = u.key, u.name
 	}
+	if u.kind == "protected_area" {
+		f["protected_area.code"], f["protected_area.name"] = u.key, u.name
+	}
 	return f
 }
 
@@ -1498,7 +1504,7 @@ func neStatsUnitToken(u *neStatsUnit) string {
 		tok = "kg=" + u.key
 	case "h3":
 		tok = "h3=" + u.key
-	case "gemeinde", "bezirk", "land", "natura2000":
+	case "gemeinde", "bezirk", "land", "natura2000", "protected_area":
 		tok = "adm=" + u.key
 	case "combined":
 		tok = u.key

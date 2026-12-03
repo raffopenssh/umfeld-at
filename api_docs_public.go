@@ -101,7 +101,7 @@ This API answers "what is AROUND this point?" for any WGS84 coordinate in Austri
                                     ;f=<expr> FILTER — cells failing the expression are veiled, the readout counts the
                                               rest; cell-exact at the near tiles, from the national 1-in-49 sample
                                               farther out, so every term works at every zoom   filter · glyph/fidx · glyph/fnat
-  Selection                         #kg= #adm= (Gemeinde, Bezirk, Land, Natura 2000 site; lists combine: #kg=a,b;adm=c = one area) #h3= #pt=lon,lat #q=<name> #cell=x,y ;tree=lon,lat (one tree, picked)
+  Selection                         #kg= #adm= (Gemeinde, Bezirk, Land, protected area PA…/PG…, Natura 2000 site; lists combine: #kg=a,b;adm=c = one area) #h3= #pt=lon,lat #q=<name> #cell=x,y ;tree=lon,lat (one tree, picked)
   View                              ;full ;nofull ;screen ;z=<zoom> ;at=x,y,z ;open ;below ;card=fx,fy
   Card / peek                       the cell under the pointer: declared split, observed split, structures, change,
                                     diff, subsidy, trees — glyph/cell?lon=&lat=  ·  cell/{h3} (the rows)
@@ -479,7 +479,7 @@ endpoint, so a client can draw all of it itself (keys in brackets; paths under <
 <tr><td>trees (t) · relief (r)</td><td>every tree as a ring of its crown, greener = taller · hillshade from the 25 m terrain model</td><td><code>glyph/tile?v=tree</code> · hillshade tiles of {OBS_NAME}</td></tr>
 <tr><td>photo (o) · roads (w)</td><td>basemap.at orthophoto under the cells · OSM roads and rail in one ink, darker = more remote</td><td>basemap.at WMTS · <code>glyph/tile?v=rd</code> · <code>/api/v1/osm/geometry?bbox=</code></td></tr>
 <tr><td>my position (l · phones, tablets)</td><td>the browser's Geolocation as a pulsing dot at the deepest zoom, in the browser only; the map follows you until you move it (the button brings you back); second tap pins it as the point of the view (pt= in the link, moves with you), third tap off</td><td>— (nothing sent, nothing stored)</td></tr>
-<tr><td>find (/)</td><td>KG, Gemeinde, Bezirk, Land, Natura 2000 site, address or name · the outline becomes the selection</td><td><code>glyph/kgs</code> · <code>glyph/admin</code> · <code>/api/v1/lookup?q=</code></td></tr>
+<tr><td>find (/)</td><td>KG, Gemeinde, Bezirk, Land, protected area (national park with its zones and Land parts, Naturpark, NSG, LSG, Ramsar …), Natura 2000 site, address or name · the outline becomes the selection</td><td><code>glyph/kgs</code> · <code>glyph/admin</code> · <code>/api/v1/lookup?q=</code></td></tr>
 <tr><td>filter (f)</td><td>chips over the cells, e.g. <code>h>=8,sl=15..30,n2k</code> · cells that fail are veiled, the readout counts the rest</td><td><code>filter?bbox=&amp;f=</code> · <code>filter/fields</code></td></tr>
 <tr><td>card</td><td>the cell or place under the pointer: use split, structures, change, diff, subsidy, trees</td><td><code>glyph/cell?lon=&amp;lat=</code> · <code>cell/{h3}</code></td></tr>
 <tr><td>link ▾</td><td>the view as a link, with everything in it (profile, overlays, time window, filter, selection) · export of the selection: JSON, CSV, flat, a Sheets formula · for QGIS: a project of this view, vector tiles or a PMTiles archive</td><td><code>stats/unit?share=&amp;format=</code> · <code>mvt.qgs?share=</code> · <code>mvt/{z}/{x}/{y}.pbf</code> · <code>pmtiles?bbox=</code></td></tr></table>
@@ -510,7 +510,7 @@ GET /api/v1/ne/cells?lon=15.0857&amp;lat=47.0665&amp;k=1&amp;format=json</pre>
 <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a> · <a href="/lizenzen">Lizenzen</a></p>
 <p class="muted">Every response carries <code>meta.license</code> and an <code>X-Data-Attribution</code> header naming its own
 source; obligations differ (CC BY 4.0, EEA, WDPA non-commercial, ODbL). Datenquelle: STATISTIK AUSTRIA ·
-BEV – Geographische Namen (DLM) · © BEV (CC BY 4.0), bearbeitet · EEA Natura 2000 · UNEP-WCMC &amp; IUCN WDPA ·
+BEV – Geographische Namen (DLM) · © BEV (CC BY 4.0), bearbeitet · EEA Natura 2000 · protected areas: UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), <a href="https://www.protectedplanet.net/country/AUT">protectedplanet.net</a> (non-commercial use only, no redistribution; shown as an H3 cell mask, not the WDPA boundaries) ·
 © OpenStreetMap contributors · RIS, Bundeskanzleramt · observed layer © <a href="{OBS_API}/">{OBS_NAME}</a> (CC BY 4.0) ·
 INVEKOS Schläge © AMA / BML (CC BY 4.0), per cell by <a href="{SUB_API}/">{SUB_NAME}</a> ·
 orthophoto: <a href="https://basemap.at/">basemap.at</a> (CC BY 4.0, Datenquelle: basemap.at; fetched by your browser only with the photo layer on). Not operated by or affiliated with Statistik Austria,
