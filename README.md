@@ -176,7 +176,9 @@ lists every source with licence, attribution and date (`api_license.go`):
 - RIS — Rechtsinformationssystem des Bundes — CC BY 4.0
 - INVEKOS (AMA / BML, aggregated by the subsidy peer) — CC BY 4.0
 - basemap.at Orthofoto — CC BY 4.0
-- GADM v4.1 — academic / non-commercial use
+- GADM v4.1, Austria extract (`data/gadm41_AUT_3.json`) — CC BY-SA 2.0 (source: Government of
+  Austria, via GADM; GADM lists Austria as an exception to its non-commercial terms): attribution,
+  share-alike
 
 The only licensed source for BEV cadastral content is the public CC BY vector
 tile service (`kataster.bev.gv.at/…/tiles/{kataster|symbole}/{z}/{x}/{y}.pbf`).

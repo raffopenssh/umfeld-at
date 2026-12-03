@@ -170,7 +170,7 @@ GET /api/v1/search/municipalities?contains_lon=&contains_lat=     Gemeinde conta
 GET /api/v1/search/municipalities?q=Gerasdorf | ?id=61630 | ?district=617 | ?state=Steiermark | ?list=all&limit=5000
     rows: gemeinde_code, name, district_code, district_name, state, lon, lat (centre)
     format=geojson → official Statistik Austria polygons
-GET /api/v1/search/gadm?q= | ?contains_lon=&contains_lat=            GADM v4.1 (legacy, non-commercial licence)
+GET /api/v1/search/gadm?q= | ?contains_lon=&contains_lat=            GADM v4.1 Austria (legacy; CC BY-SA 2.0, share-alike)
 GET /api/v1/lookup?q=Kofla | ?q=8580 | ?q=Wien&type=gemeinde | ?q=61630&type=kg | ?q=Pflegalm&type=toponym
     Diacritics-insensitive autocomplete across 2 092 Gemeinden, 7 850 KG names/codes,
     16 988 Ortschaften, 2 236 PLZ (federal EDM register). Shorthand: ?kg= ?plz= ?gemeinde= ?ortschaft=.

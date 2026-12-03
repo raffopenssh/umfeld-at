@@ -243,9 +243,12 @@ func dataSourceLicenses0() []dataSourceLicense {
 		},
 		{
 			ID: "gadm", Name: "GADM v4.1 municipality boundaries (legacy)",
-			License: "GADM license (free for academic/non-commercial use)", LicenseURL: "https://gadm.org/license.html",
-			Attribution: "GADM (https://gadm.org)", Modified: false,
-			Endpoints: []string{"/api/v1/search/gadm"},
+			License: "CC-BY-SA-2.0", LicenseURL: "https://creativecommons.org/licenses/by-sa/2.0/",
+			Attribution: "GADM v4.1 (https://gadm.org), source: Government of Austria — CC BY-SA 2.0", Modified: false,
+			SourceURL:          "https://gadm.org/license.html",
+			SourceDate:         "GADM v4.1, level 3 (Austria)",
+			RedistributionNote: "GADM's general terms are non-commercial and forbid redistribution; its licence page lists Austria as an exception under CC BY-SA 2.0. Redistribute with this attribution and under the same licence (share-alike) — the polygons (format=geojson) are not CC BY 4.0 and not MIT.",
+			Endpoints:          []string{"/api/v1/search/gadm"},
 		},
 	}
 }
@@ -759,7 +762,7 @@ func publicLicense() map[string]interface{} {
 			"OpenStreetMap: '© OpenStreetMap contributors', ODbL — a redistributed DATABASE that merges osm{} fields becomes share-alike",
 			"BEV DLM – Geographische Namen: '" + BEVAttributionDE + " – Geographische Namen (DLM), CC BY 4.0, bearbeitet' with the Stichtag from /api/v1/toponyms/stats",
 			"RIS: 'Datenquelle: RIS, Bundeskanzleramt Österreich' (CC BY 4.0)",
-			"GADM: academic / non-commercial only",
+			"GADM (Austria extract, /api/v1/search/gadm): CC BY-SA 2.0 — 'GADM v4.1, source: Government of Austria', share-alike for redistributed polygons",
 		},
 		"not_served":       "Cadastre (parcels, building footprints, Benützungsart polygons, EZ, GNR). Clients that need it assemble it themselves from the BEV vector tiles (CC BY 4.0) — see bevdirect, https://github.com/raffopenssh/vtcseamless (MIT) — and pass us only a point (lon/lat) plus their own features.",
 		"personal_data":    "None. No owner data, no parcel identifiers are stored or returned.",

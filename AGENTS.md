@@ -225,7 +225,7 @@ curl 'localhost:8000/debug/pprof/goroutine?debug=2'              wedge triage
   RAM LRU, ≤ 4 GB / 400 k files, `NE_TILE_DISK_MB`, delete freely; `ne_glyph_tile_disk.go`), `data/osm_remote_grid.bin` (3 MB, rebuilt in a second),
   `data/ne_mvt/nat.bin`, `data/ne_mvt/nat_trees.bin` (peer's trees per hexagon, refetched when missing).
 - Shipped static data: `natura2000_at.geojson.gz`, `protected_areas_h3mask.geojson`, `gemeinden_v2.geojson.gz`,
-  `statistik_austria*`, `edm_*.json`, `gadm41_AUT_3.json`, `kg_universe.json.gz`, `kg_universe_bbox_diff.json.gz`,
+  `statistik_austria*`, `edm_*.json`, `gadm41_AUT_3.json` (CC BY-SA 2.0 — the Austria exception on gadm.org/license.html; share-alike, not MIT), `kg_universe.json.gz`, `kg_universe_bbox_diff.json.gz`,
   `kg_to_gemeinde.json`, `kg_meta_dump.sql.gz`, `bev_vgd_admin.json.gz`, `legal_parcel_refs.csv`,
   `ne_glyph_admin.json.gz`, `ne_glyph_austria_r7.json`, `ne_cells/dict/lu-1.zd`.
 

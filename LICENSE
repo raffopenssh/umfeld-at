@@ -22,4 +22,5 @@ SOFTWARE.
 
 Data served by this software is licensed separately per source; see
 /api/v1/license (CC BY 4.0 for BEV/Statistik Austria/RIS-derived data, ODbL
-for OpenStreetMap, non-commercial terms for WDPA and GADM).
+for OpenStreetMap, CC BY-SA 2.0 for the GADM Austria extract, non-commercial terms
+for WDPA).
