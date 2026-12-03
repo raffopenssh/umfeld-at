@@ -52,7 +52,7 @@ JSON · CORS * · gzip · ETag. No key, no login. Hit a limit (429)? POST /api/v
 ## 0 In short — what an agent can do here
 
   Ask about ANY piece of Austria — a Gemeinde, a national-park zone, a Natura 2000 site, a hexagon, your own uploaded polygon, or any
-  union / intersection / difference of those — narrow it with a filter over ~60 measured values per cell, and get back figures,
+  union / intersection / difference of those — narrow it with a filter over 50+ measured values per cell, and get back figures,
   the matching cells, or every single tree as a point. Open data in, CC BY out, no key. One GET per answer.
 {FACTS}
   Typical questions, one call each (§4):
@@ -78,7 +78,7 @@ JSON · CORS * · gzip · ETag. No key, no login. Hit a limit (429)? POST /api/v
 
 ## 1 What it holds
 
-Austria as H3 res-12 cells (~300 m² each). Per cell ~60 values:
+Austria as H3 res-12 cells (~300 m² each). Per cell 50+ values:
   declared use (official cadastre, BEV) · observed use (LiDAR + satellite) · the verdict between the two · change between monthly digests
   every tree top ≥ 3 m (height, crown, species) · object and structure heights · slope, aspect, elevation · canopy, NDVI, forest loss
   INVEKOS subsidy claim (class, crop, organic, lineage) · Natura 2000 · distance to road / water, remoteness
