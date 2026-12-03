@@ -541,7 +541,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           species where known, the tree's height, the distance to it). Nothing is
                           asked without that tap; on a desktop the link just shows the place and the trees.
       ;offline            keep the map, photo and trees around the reader (or the view) in this tab for a walk without
-                          signal; ;offline=WxH = an area of W × H metres (chosen in the export menu: "choose area…").
+                          signal; ;offline=WxH = an area of W × H metres (chosen in the export menu, row "offline").
                           Nothing is installed or stored on the device; closing or reloading the tab ends it.
       ;to=lon,lat         with ;sight: the tree the finder guides to (a tap on a ring chooses it; the trees icon of
                           the height scale chooses the tallest within 250 m). A dotted way on the map and the line
