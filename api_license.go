@@ -246,10 +246,11 @@ func dataSourceLicenses0() []dataSourceLicense {
 			License: "CC-BY-SA-2.0", LicenseURL: "https://creativecommons.org/licenses/by-sa/2.0/",
 			Attribution: "GADM v4.1 (https://gadm.org), source: Government of Austria — CC BY-SA 2.0", Modified: false,
 			SourceURL:          "https://gadm.org/license.html",
-			SourceDate:         "GADM v4.1, level 3 (Austria)",
+			SourceDate:         "GADM v4.1, level 3 (Austria); licence page read 2026-12-03",
 			ShareAlike:         true,
 			RedistributionNote: "GADM's general terms are non-commercial and forbid redistribution; its licence page lists Austria as an exception under CC BY-SA 2.0. Redistribute with this attribution and under the same licence (share-alike) — the polygons (format=geojson) are not CC BY 4.0 and not MIT.",
-			Endpoints:          []string{"/api/v1/search/gadm"},
+			Fields:             []string{"gid_3, name_1..3, type_3, centre; polygons with format=geojson", "country frame of the landing map: a list of H3 res-7 cells whose centre lies inside the outline (derived, no GADM geometry)"},
+			Endpoints:          []string{"/api/v1/search/gadm", "/ (landing map frame)"},
 		},
 	}
 }

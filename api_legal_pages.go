@@ -19,7 +19,7 @@ import (
 	"net/http"
 )
 
-const legalStand = "November 2026"
+const legalStand = "Dezember 2026"
 
 // legalPageCSS — same mono look as the docs, kept small.
 const legalPageCSS = `body{font:15px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;max-width:52rem;margin:2rem auto;padding:0 1rem;color:#222;background:#fff}
@@ -73,7 +73,7 @@ Schnittstellen können sich ändern.</p>
 <p>Dieser Dienst wird nicht vom BEV, von Statistik Austria, der AMA, dem BML, der EEA, UNEP-WCMC, OpenStreetMap oder dem Bundeskanzleramt
 betrieben und ist mit diesen nicht verbunden; eine Billigung durch diese Stellen wird nicht behauptet.</p>
 <h2>Urheberrecht, Open Source &amp; Lizenzen</h2>
-<p>Der Quellcode ist <a href="https://opensource.org/licenses/MIT">MIT</a>-lizenziert (Repository derzeit nicht öffentlich);
+<p>Der Quellcode ist <a href="https://opensource.org/licenses/MIT">MIT</a>-lizenziert und öffentlich (<a href="https://github.com/raffopenssh/umfeld-at">Repository</a>);
 die Katasterzusammensetzung <a href="https://github.com/raffopenssh/vtcseamless">vtcseamless / bevdirect</a> und die
 Referenzimplementierung der Zellstatistik (<code>ne_cells</code>, in <a href="https://github.com/raffopenssh/vtcseamless-py">vtcseamless-py</a>)
 sind öffentlich. Eigene Texte, Grafiken und abgeleitete
@@ -197,7 +197,7 @@ von uns vergebenen Schlüssels – die Zählwerte des Kontos (Punkt 3).</p>
 <h2>7. Beschwerderecht</h2>
 <p>Österreichische Datenschutzbehörde, Barichgasse 40–42, 1030 Wien, <a href="https://www.dsb.gv.at/">www.dsb.gv.at</a>.</p>
 <h2>8. Open Source</h2>
-<p>Der Quellcode ist MIT-lizenziert (Repository derzeit nicht öffentlich); Datenquellen und Lizenzen unter <a href="/lizenzen">Lizenzen</a>, Betreiberangaben im
+<p>Der Quellcode ist MIT-lizenziert und öffentlich (<a href="https://github.com/raffopenssh/umfeld-at">Repository</a>); Datenquellen und Lizenzen unter <a href="/lizenzen">Lizenzen</a>, Betreiberangaben im
 <a href="/impressum">Impressum</a>.</p>
 <p class="muted">Stand: `+legalStand+`</p>`)
 
