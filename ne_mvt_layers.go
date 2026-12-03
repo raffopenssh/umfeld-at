@@ -556,7 +556,7 @@ func neLayerTrees(z, x, y int, ht, filt string) ([]byte, bool, error) {
 // (a closed stand holds ~6 000 apices per km²); beyond it the tiles serve.
 const neLayerTreesMaxKm2 = 40.0
 
-// handleNELayerTreesGeoJSON — GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n[&ht=lo..hi]
+// handleNELayerTreesGeoJSON — GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n|adm=<code>[&ht=lo..hi]
 //
 // The apices of a box as plain points (h, crown_d, crown_m2, species,
 // vitality): a normal vector layer in QGIS, so the height classes are a
@@ -567,9 +567,27 @@ const neLayerTreesMaxKm2 = 40.0
 // not whole), relayed through here so the caller's identity is counted.
 func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	box, msg := neMVTParseBox(q.Get("bbox"))
-	if msg != "" {
-		apiError(w, msg, 400)
+	// adm=<code>: the trees of ONE area — a Gemeinde, a protected site, a reader's upload
+	// (its read / share / owner code). The same cells the unit stats count: a tree belongs
+	// when the centre of its res-12 cell lies in the unit, the cells behind trees_n (the count itself is the peer's stand figure there, a few trees apart).
+	var unit *neStatsUnit
+	var box [4]float64
+	var msg string
+	upload := false
+	if adm := strings.TrimSpace(q.Get("adm")); adm != "" {
+		upload = neUpIsCode(adm)
+		if upload {
+			neUpPrivate(w)
+		}
+		if unit, msg = neStatsUnitAdm(adm); unit == nil {
+			apiError(w, msg, 404)
+			return
+		}
+		box = unit.bbox
+		const pad = 0.0003 // a cell is filed by its centre
+		box[0], box[1], box[2], box[3] = box[0]-pad, box[1]-pad, box[2]+pad, box[3]+pad
+	} else if box, msg = neMVTParseBox(q.Get("bbox")); msg != "" {
+		apiError(w, msg+" (or adm=<code>)", 400)
 		return
 	}
 	pr := peers()
@@ -582,7 +600,9 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 		apiError(w, fmt.Sprintf("box too large (%.0f km², ≤ %.0f): use the tiles mvt/trees/{z}/{x}/{y}.pbf", km2, neLayerTreesMaxKm2), 413)
 		return
 	}
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	if !upload {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
 	// The pieces of the trees-by-extent layer (ne_mvt_ogc.go): a quarter of the
 	// peer's 0.025° tile each. The peer answers one box with ≤ 100 000 rows,
 	// tallest first, so a whole tile of closed stand lost its shorter trees
@@ -605,7 +625,12 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 	if pass != nil {
 		key += "/f=" + pass.canon + "/" + pass.key
 	}
-	gz, hit := neLayerLRU.get(key)
+	var gz []byte
+	hit := false
+	if unit == nil { // an area's answer is not kept: its code must not become a cache key
+		gz, hit = neLayerLRU.get(key)
+	}
+	inUnit := map[uint64]bool{}
 	whole := true
 	if !hit {
 		type ij struct{ i, j int }
@@ -669,6 +694,21 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 				if lon < bw || lon >= be || lat < bs || lat >= bn || h < qlo || h > qhi {
 					continue
 				}
+				if unit != nil {
+					id, err := neLatLngToCell(float64(lon)/1e6, float64(lat)/1e6, 12)
+					if err != nil {
+						continue
+					}
+					in, seen := inUnit[id]
+					if !seen {
+						clon, clat := neCellCentre(id)
+						in = unit.member(id, clon, clat) > 0
+						inUnit[id] = in
+					}
+					if !in {
+						continue
+					}
+				}
 				if pass != nil && !pass.pass(float64(lon)/1e6, float64(lat)/1e6) {
 					continue
 				}
@@ -692,14 +732,16 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 		}
 		buf.WriteString("]}")
 		gz = pmtGzip(buf.Bytes())
-		if whole && len(gz) <= 6<<20 {
+		if whole && unit == nil && len(gz) <= 6<<20 {
 			neLayerLRU.put(key, gz)
 		}
 	}
 	neLayerServed[1].Add(1)
 	w.Header().Set("Content-Type", "application/geo+json")
 	w.Header().Set("Cache-Control", "no-store")
-	if whole {
+	if upload {
+		w.Header().Set("Cache-Control", "private, no-store")
+	} else if whole {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 	} else {
 		w.Header().Set("X-Trees-Truncated", "1")

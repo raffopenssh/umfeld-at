@@ -127,6 +127,59 @@ This API answers "what is AROUND this point?" for any WGS84 coordinate in Austri
   share seen, ETA of the open pass and the figures per day; public figures count confirmed only.
   Self-check: /ne/glyph/passes → passes[] k=2 share, eta; /ne/stats → change.confirmed.cells, by_day.
 
+## Your own area — upload an outline, then ask for it by code (no key, no account)
+
+Any outline of yours (a forest stand, a farm, a project site, a route with a buffer) becomes an AREA like a
+Gemeinde or a protected site: every endpoint that takes adm= takes its code, and #adm=<code> selects it on the map.
+
+  POST {BASE}/api/v1/ne/glyph/upload?name=<label>      body = the file itself (raw or gzip; or multipart field "file")
+       formats  GeoJSON · KML / KMZ · GPX · WKT / EWKT · coordinate list (lon,lat per line) · zipped Shapefile (.prj read)
+       CRS      WGS 84, Austrian MGI (GK M28/M31/M34, BMN, Lambert), ETRS89 UTM 32/33, Web Mercator — detected
+       shapes   polygons as they are; lines and points are buffered; parts are unioned (one area per file)
+       limits   8 MB per file · inside Austria · 10 files in a row, then one every 20 s per client address
+       → 201 {"c":"uk_…" OWNER code, "r":"ur_…" READ code, "h":"u_…" handle, "n": name, "ha", "bbox":[w,s,e,n], "expires"}
+       errors   422 with one sentence (unreadable, outside Austria) · 413 too large · 429 slow down
+  One file = one area with its own codes. Several areas: upload each, then combine them by code (below).
+
+  The codes — treat them like passwords of that one outline:
+    uk_…  OWNER   read + share + delete. Keep it; never put it in a link you pass on.
+    ur_…  READ    read only (derived from the owner code) — the one for your own scripts, sheets and QGIS.
+    us_…  SHARE   read only, made on request, revocable: POST …/glyph/upload/share?c=<owner> → {"s":"us_…"} ·
+                  DELETE the same URL = the share stops working. Map link for others: {BASE}/#adm=us_…
+    u_…   handle  what the map shows in its own address bar; opens nothing (403) outside the uploading browser.
+  GET    …/glyph/upload?c=<any code>     the stored outline back as GeoJSON (WGS 84)
+  DELETE …/glyph/upload?c=<owner>        gone, with its share
+  Stored sealed (encrypted under the code itself), kept 30 days after the last use, then deleted. There is no
+  list and no lookup by name; answers to requests naming a code are private, no-store.
+
+  What to ask with the code (CODE = ur_… or us_…):
+    GET /api/v1/ne/stats/unit?adm=CODE&format=json|flat|csv[&f=<filter>]
+          ONE row for the area: area_ha, declared_ha.* and observed_ha.* per land-use class, diff_ha.*,
+          change_ha.*, canopy.cover_pct, height.*, ndvi.mean, structures_n, natura2000_ha, subsidy.*, and the
+          TREES: trees_n, trees.per_ha, trees.height_mean_m, trees.tallest_m, trees_height_n.<band> (3_5 … 55_up).
+          f= narrows it to matching cells (f=forest, f=ht>=25, …; grammar below). Fields: /api/v1/docs/stats-envelope.md
+    GET /api/v1/ne/mvt/trees.geojson?adm=CODE[&ht=lo..hi][&f=<filter>]
+          EVERY TREE of the area as a point: h (m), crown_d (m), crown_m2, species, vitality, frame. A tree
+          belongs when the centre of its res-12 cell lies inside — the same cells stats/unit counts.
+          Area box ≤ 40 km² (larger → 413: split the outline, or page …/ne/mvt/ogc/collections/trees/items?bbox=).
+          "truncated":true = a piece is still being read at the source — ask again.
+    GET /api/v1/ne/filter?adm=CODE&f=<filter>          how much of the area matches (national sample, approx)
+    GET /api/v1/ne/mvt.qgs?adm=CODE                    a QGIS project opening on the area (cells, trees, relief)
+    GET /api/v1/ne/pmtiles?adm=CODE                    the area's cells as an offline PMTiles archive
+    GET /api/v1/ne/mvt/cells.geojson?bbox=<the upload's bbox>   the cells as polygons (clip with your outline)
+    Combine and compare — sel= on stats/unit, mvt.qgs, pmtiles (, ∪ · . ∩ · - −; a KG is k<code>):
+      sel=CODE.PA…          your area inside a protected area        sel=CODE-k61115   your area without one KG
+      sel=CODE1,CODE2       two uploads as one unit                  share=<map hash>  whatever the map shows
+    On the map: {BASE}/#adm=CODE;trees=h (tree heights) · ;f=forest (filter) · ;chg (change) — any state token.
+
+  Recipe — the trees of my forest:
+    curl -s --data-binary @stand.kml '{BASE}/api/v1/ne/glyph/upload?name=stand'      # keep "r" (and "c")
+    curl -s '{BASE}/api/v1/ne/stats/unit?adm=ur_…&format=flat'                       # trees_n, height bands, canopy
+    curl -s '{BASE}/api/v1/ne/mvt/trees.geojson?adm=ur_…&ht=25..' -o tall.geojson    # the trees ≥ 25 m as points
+    curl -s -X DELETE '{BASE}/api/v1/ne/glyph/upload?c=uk_…'                         # when done
+  In the browser the same is the paper clip in the find box (or files dropped on the map; several files =
+  several areas, combined), then link ▾ for the exports.
+
 ## Keys and conventions
 
   lon, lat        WGS84 decimal degrees (lon 9–17.5, lat 46–49.1). lon first.

@@ -1,6 +1,7 @@
 // ne_glyph_upfind.go — the page side of two find-box additions:
 //
-//  1. TEMPORARY UPLOADS (server: ne_glyph_upload.go). A paper clip in the open, empty find box
+//  1. TEMPORARY UPLOADS (server: ne_glyph_upload.go). A paper clip in the open find box (any state;
+//     several files = several uploads, combined: upGo → upOne → upPlan)
 //     (also: drop a file anywhere on the page, or paste one / paste GeoJSON, KML, WKT text).
 //     Text formats are gzipped in the browser; progress is the box itself (one line of text,
 //     a 2 px bar on its lower edge), then the outline is selected like any other area.
@@ -17,13 +18,13 @@
 // (upNest), copyLink (upLink), assemble (crdItems), renderSearch (crdAsk, crdNote), rowHTML.
 package main
 
-const neGlyphUploadBtn = `<span class="gt-um" role="status" aria-live="polite"></span><button type="button" class="gt-b gt-u" aria-label="upload your own outline: GeoJSON, KML or KMZ, GPX, zipped Shapefile, WKT" title="your own outline · GeoJSON, KML, GPX, zipped Shapefile, WKT — or drop a file on the map · private until you share it" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></svg></button><input type="file" class="gt-uf" hidden tabindex="-1" aria-hidden="true" accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.wkt,.csv,.txt,.gz,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/gpx+xml,application/zip,text/plain">`
+const neGlyphUploadBtn = `<span class="gt-um" role="status" aria-live="polite"></span><button type="button" class="gt-b gt-u" aria-label="upload your own outline: GeoJSON, KML or KMZ, GPX, zipped Shapefile, WKT" title="your own outline · GeoJSON, KML, GPX, zipped Shapefile, WKT — or drop a file on the map · private until you share it" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></svg></button><input type="file" class="gt-uf" multiple hidden tabindex="-1" aria-hidden="true" accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.wkt,.csv,.txt,.gz,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/gpx+xml,application/zip,text/plain">`
 
 const neGlyphUploadCSS = `
 .gt-s .gt-u,.gt-um{display:none}
 .glyph-tools.open .gt-s .gt-u{display:inline-flex;padding:.1em .15em;opacity:.5;transition:opacity .15s}.glyph-tools.open .gt-s .gt-u svg{width:.92em;height:.92em;stroke-width:1.9}
 .glyph-tools.open .gt-s .gt-u:hover,.glyph-tools.open .gt-s .gt-u:focus-visible{opacity:1}
-.glyph-tools.open.ty .gt-s .gt-u,.glyph-tools.set .gt-s .gt-u,.glyph-tools.open.add .gt-s .gt-u,.glyph-tools.upl .gt-s .gt-u{display:none}
+.glyph-tools.set .gt-s .gt-u,.glyph-tools.upl .gt-s .gt-u{display:none}.glyph-tools.open .gt-s .gt-u{flex:none}
 .glyph-tools.open.upl .gt-um{display:block;width:17em;min-width:0;flex:1 1 auto;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default;font-variant-numeric:tabular-nums}
 .glyph-tools.open.upl .gt-in,.glyph-tools.open.upl .gt-g{display:none!important}
 .glyph-tools.open.upl .gt-s::after{content:"";position:absolute;left:0;bottom:-1px;height:2px;border-radius:1px;width:calc(var(--up,0)*100%);background:var(--fg);opacity:.5;transition:width .25s ease-out;pointer-events:none}
@@ -76,32 +77,42 @@ function upMsg(s,p,w){if(!tools.classList.contains('open'))showHint(s,4000);tool
 function upClear(){clearTimeout(up.t);tools.classList.remove('upl','upe','upw');tUM.textContent='';tools.style.removeProperty('--up')}
 function upErr(s){up.busy=false;if(!tools.classList.contains('open')){upClear();showHint(s,9000);return}tools.classList.add('upl','upe');tools.classList.remove('upw');tUM.textContent=s;clearTimeout(up.t);up.t=setTimeout(upClear,14000)}
 function upHa(ha){return ha>=1000?fmt(Math.round(ha/100))+'\u202fkm\u00b2':ha>=10?Math.round(ha)+'\u202fha':(Math.round(ha*100)/100)+'\u202fha'}
-function upGo(f){if(!f||up.busy)return;var name=String(f.name||'pasted').slice(0,120),short=name.length>28?name.slice(0,18)+'\u2026'+name.slice(-8):name,MAX=8*1048576;
- if(!tools.classList.contains('open'))openSearch(true);upClear();
- if(f.size>64*1048576)return upErr('this file is too large \u2014 8\u202fMB is the limit');if(!f.size)return upErr('this file is empty');
- up.busy=true;upMsg('reading '+short+' \u2026',0,true);
+/* one file → one sealed upload (its own codes); resolves with the server's answer. i of n only words the progress line */
+function upOne(f,i,n){var name=String(f.name||'pasted').slice(0,120),short=name.length>28?name.slice(0,18)+'\u2026'+name.slice(-8):name,MAX=8*1048576,pre=n>1?(i+1)+'\u202f/\u202f'+n+' \u00b7 ':'',p0=i/n,pw=1/n;
+ if(f.size>64*1048576)return Promise.reject(new Error(short+' is too large \u2014 8\u202fMB is the limit'));if(!f.size)return Promise.reject(new Error(short+' is empty'));
+ upMsg(pre+'reading '+short+' \u2026',p0,true);
  var raw=/\.(zip|kmz|shp|gz|gpkg|sqlite|png|jpe?g|pdf|tiff?)$/i.test(name),zip=!raw&&typeof CompressionStream==='function'&&f.stream&&f.size>2048;
- (zip?new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob().catch(function(){zip=false;return f}):Promise.resolve(f)).then(function(b){
-  if(b.size>MAX)throw new Error('this file is too large \u2014 8\u202fMB is the limit'+(raw?'':' (after compression)'));
+ return(zip?new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob().catch(function(){zip=false;return f}):Promise.resolve(f)).then(function(b){
+  if(b.size>MAX)throw new Error(short+' is too large \u2014 8\u202fMB is the limit'+(raw?'':' (after compression)'));
   return new Promise(function(res,rej){var x=new XMLHttpRequest();x.open('POST','/api/v1/ne/glyph/upload?name='+encodeURIComponent(name+(zip?'.gz':'')));x.timeout=90000;x.withCredentials=false;
-   x.upload.onprogress=function(e){if(e.lengthComputable)upMsg('uploading '+short+' \u00b7 '+Math.round(e.loaded/e.total*100)+'\u202f%',e.loaded/e.total*.85)};
-   x.upload.onload=function(){upMsg('reading the outline \u2026',.9,true)};
-   x.onload=function(){var d=null;try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===201&&d&&d.c&&d.h)res(d);else rej(new Error(d&&d.error?d.error:x.status===413?'this file is too large \u2014 8\u202fMB is the limit':x.status===429?'too many uploads in a row \u2014 try again in a minute':'the upload failed ('+x.status+')'))};
-   x.onerror=function(){rej(new Error('no connection \u2014 nothing was uploaded'))};x.ontimeout=function(){rej(new Error('this took too long \u2014 nothing was uploaded'))};x.send(b)})})
- .then(function(d){var m=upAll();m[d.h]={c:d.c,r:d.r,n:d.n,t:Date.now()};upSave();delete admOut[d.h];upMsg(d.n+' \u00b7 '+upHa(d.ha),1);up.busy=false;up.t=setTimeout(function(){upClear();collapse();selectAdm(d.h,true)},420)})
- .catch(function(e){upErr(String(e&&e.message||'the upload failed'))})}
+   x.upload.onprogress=function(e){if(e.lengthComputable)upMsg(pre+'uploading '+short+' \u00b7 '+Math.round(e.loaded/e.total*100)+'\u202f%',p0+pw*e.loaded/e.total*.85)};
+   x.upload.onload=function(){upMsg(pre+'reading the outline \u2026',p0+pw*.9,true)};
+   x.onload=function(){var d=null;try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===201&&d&&d.c&&d.h)res(d);else rej(new Error(d&&d.error?d.error:x.status===413?short+' is too large \u2014 8\u202fMB is the limit':x.status===429?'too many uploads in a row \u2014 try again in a minute':'the upload failed ('+x.status+')'))};
+   x.onerror=function(){rej(new Error('no connection \u2014 nothing was uploaded'))};x.ontimeout=function(){rej(new Error('this took too long \u2014 nothing was uploaded'))};x.send(b)})})}
+/* upPlan (pure): where the new outlines go. had = the selection's members when the box was the add box (else null), op = its joiner, ed = the member being edited, hs = the new handles.
+   Every file is its own member (its own tag, its own codes); several files combine (∪); in the add box they join what is selected by the joiner; over an edited member the first takes its place */
+function upPlan(had,op,ed,hs,max){var nw=hs.map(function(h){return{t:'adm',c:h,op:'u'}}),o=[];if(!had||!had.length)o=nw;else if(ed&&had.length>1){had.forEach(function(m){if(m.t===ed.t&&m.c===ed.c){nw.forEach(function(x,k){o.push({t:'adm',c:x.c,op:k?'u':m.op})})}else o.push(m)})}else{o=had.slice();nw.forEach(function(x,k){o.push({t:'adm',c:x.c,op:k?'u':(op||'u')})})}return o.slice(0,max)}
+var UP_N=10;/* files per go: the server's burst per client address */
+function upGo(fl){if(!fl||up.busy)return;var fs=(typeof Blob==='function'&&fl instanceof Blob?[fl]:[].slice.call(fl)).filter(Boolean),over=fs.length>UP_N;if(!fs.length)return;fs=fs.slice(0,UP_N);
+ var had=addM&&selParts().length?selParts():null,op=addOp,ed=edM,got=[],errs=[];
+ if(!tools.classList.contains('open'))openSearch(true);upClear();up.busy=true;
+ var fin=function(){up.busy=false;if(!got.length)return upErr(errs[0]||'the upload failed');var m=upAll();got.forEach(function(d){m[d.h]={c:d.c,r:d.r,n:d.n,t:Date.now()};delete admOut[d.h]});upSave();
+  upMsg(got.length===1?got[0].n+' \u00b7 '+upHa(got[0].ha):got.length+' outlines \u00b7 combined',1);
+  up.t=setTimeout(function(){upClear();collapse();var l=upPlan(had,op,ed,got.map(function(d){return d.h}),SETMAX);if(l.length===1)selectAdm(l[0].c,true);else selGo(l,true);
+   if(errs.length)showHint(errs.length+' of '+fs.length+' not added \u2014 '+errs[0],9000);else if(over)showHint('the first '+UP_N+' files were added \u2014 the rest in a minute',6000)},420)},
+ next=function(i){if(i>=fs.length)return fin();upOne(fs[i],i,fs.length).then(function(d){got.push(d)},function(e){errs.push(String(e&&e.message||'the upload failed'))}).then(function(){next(i+1)})};next(0)}
 if(tU){tU.addEventListener('mousedown',function(e){e.preventDefault()});tU.addEventListener('click',function(e){e.stopPropagation();e.preventDefault();if(up.busy)return;tUF.value='';tUF.click()});
- tUF.addEventListener('click',function(e){e.stopPropagation()});tUF.addEventListener('change',function(){var f=tUF.files&&tUF.files[0];if(f)upGo(f)});
+ tUF.addEventListener('click',function(e){e.stopPropagation()});tUF.addEventListener('change',function(){if(tUF.files&&tUF.files.length)upGo(tUF.files)});
  tUM.addEventListener('click',function(e){e.stopPropagation();if(tools.classList.contains('upe')){upClear();tIn.focus()}});
  tIn.addEventListener('input',function(){if(tools.classList.contains('upe'))upClear()});
  /* a file — or the text of one — pasted into the box */
- tIn.addEventListener('paste',function(e){var cd=e.clipboardData;if(!cd)return;var f=cd.files&&cd.files[0];if(f){e.preventDefault();return upGo(f)}var s=cd.getData('text')||'';if(s.length>60&&/^\s*(\{[\s\S]*"(type|coordinates)"|<\?xml|<kml|<gpx|(SRID=\d+;\s*)?(MULTI)?(POLYGON|LINESTRING)\s*(Z|M|ZM)?\s*\()/i.test(s.slice(0,400))&&typeof File==='function'){e.preventDefault();upGo(new File([s],'pasted'))}});
+ tIn.addEventListener('paste',function(e){var cd=e.clipboardData;if(!cd)return;if(cd.files&&cd.files.length){e.preventDefault();return upGo(cd.files)}var s=cd.getData('text')||'';if(s.length>60&&/^\s*(\{[\s\S]*"(type|coordinates)"|<\?xml|<kml|<gpx|(SRID=\d+;\s*)?(MULTI)?(POLYGON|LINESTRING)\s*(Z|M|ZM)?\s*\()/i.test(s.slice(0,400))&&typeof File==='function'){e.preventDefault();upGo(new File([s],'pasted'))}});
  /* a file dropped anywhere on the page */
- var upDn=0,upFiles=function(e){var t=e.dataTransfer&&e.dataTransfer.types;if(!t)return false;for(var i=0;i<t.length;i++)if(t[i]==='Files')return true;return false},upDrop=function(on){tools.classList.toggle('drop',on);if(on)showHint('drop to add your outline \u00b7 GeoJSON, KML, GPX, zipped Shapefile',60000);else if(hint.textContent.indexOf('drop to add')===0)hint.classList.remove('on')};
+ var upDn=0,upFiles=function(e){var t=e.dataTransfer&&e.dataTransfer.types;if(!t)return false;for(var i=0;i<t.length;i++)if(t[i]==='Files')return true;return false},upDrop=function(on){tools.classList.toggle('drop',on);if(on)showHint('drop to add your outline(s) \u00b7 GeoJSON, KML, GPX, zipped Shapefile',60000);else if(hint.textContent.indexOf('drop to add')===0)hint.classList.remove('on')};
  window.addEventListener('dragenter',function(e){if(!upFiles(e))return;e.preventDefault();if(++upDn===1)upDrop(true)});
  window.addEventListener('dragover',function(e){if(!upFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy'});
  window.addEventListener('dragleave',function(e){if(!upFiles(e))return;if(--upDn<=0){upDn=0;upDrop(false)}});
- window.addEventListener('drop',function(e){if(!upFiles(e))return;e.preventDefault();upDn=0;upDrop(false);var f=e.dataTransfer.files&&e.dataTransfer.files[0];if(f)upGo(f)})}
+ window.addEventListener('drop',function(e){if(!upFiles(e))return;e.preventDefault();upDn=0;upDrop(false);var f=e.dataTransfer.files;if(f&&f.length)upGo(f)})}
 /* ── positions in the find box (coord_parse.go) ── */
 var crd={q:'',it:[],note:'',t:0,ab:null,cache:{},n:0};
 function crdIt(r){return{t:'crd',lon:r.lon,lat:r.lat,n:r.text,sub:r.system+(r.acc_m>=20?' \u00b7 \u00b1'+fmt(Math.round(r.acc_m/2))+'\u202fm':'')}}

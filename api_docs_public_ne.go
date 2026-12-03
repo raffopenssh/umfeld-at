@@ -344,6 +344,10 @@ GET /api/v1/ne/mvt/cells.geojson?bbox=w,s,e,n[&f=][&veil=1][&res=10|11]
                                             lat, match — a plain vector layer for identify, the attribute table and processing tools.
                                             f= the matching cells, f=…&veil=1 the rest (together: the view). res 12 up to 16 km²,
                                             res-11 aggregates up to 110 km², res-10 up to 700 km², larger → 413.
+GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n|adm=<code>[&ht=lo..hi][&f=]
+                                            the TREES of one box or ONE AREA as points (h, crown_d, crown_m2, species, vitality, frame),
+                                            box ≤ 40 km². adm= = a Gemeinde, a site, or an upload's code: trees whose res-12 cell centre
+                                            lies inside — the cells stats/unit?adm= counts (llm.txt § Your own area).
 GET /api/v1/ne/mvt/ogc                      the TREES as points BY EXTENT — OGC API Features (collection "trees"):
                                             /collections/trees/items?bbox=w,s,e,n[&limit=][&offset=][&ht=lo..hi], box ≤ 40 km², pages ≤ 50 000
                                             with a next link. Properties name, h (m), crown_d (m), species, vitality; id = the position.

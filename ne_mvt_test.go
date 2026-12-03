@@ -347,6 +347,8 @@ func TestNEMVTLayerRoutes(t *testing.T) {
 		"/api/v1/ne/mvt/relief/12/0/0.png":                                 204, // outside Austria
 		"/api/v1/ne/mvt/trees.geojson?bbox=9,46,17,49":                     413,
 		"/api/v1/ne/mvt/trees.geojson":                                     400,
+		"/api/v1/ne/mvt/trees.geojson?adm=u_aaaaaaaaaaaaaaaa":              404,
+		"/api/v1/ne/mvt/trees.geojson?adm=nonsense":                        404,
 		"/api/v1/ne/mvt/cells.geojson":                                     400,
 		"/api/v1/ne/mvt/cells.geojson?bbox=9,46,17,49":                     413,
 		"/api/v1/ne/mvt/cells.geojson?bbox=10.07,47.13,10.09,47.14&veil=1": 400, // a veil needs its filter

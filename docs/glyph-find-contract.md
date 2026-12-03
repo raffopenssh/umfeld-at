@@ -82,6 +82,11 @@ its street in natural order (≤ 80, `numbers_more` beyond; `addressesNumbers`),
   an address with the caret behind it, a KG / admin unit / name selected (typing replaces). While text
   is typed the tags step aside (`.ty`). × over a typed text empties the text first, then clears.
 - **One member of a combined selection** is edited by a tap on its tag (`edM`): the pick replaces it.
+- **A tag beside the input always means add** (`addAuto`, 2026-12): the box emptied over a selection of
+  areas (× or deleting the text) is the add box — joiner, *add …* prompt, member list. There is no
+  "replace …" prompt: replacing is typing over the selection's own text. One more Backspace drops the tag
+  and the box stays open as a plain search.
+- **The paper clip** is there in every open state (empty, typing, add box) — `docs/uploads.md`.
 - Phones: the open box is one line across the bar, the list hangs directly under it.
 
 ## 2. Outline collections — Bundesland · Bezirk · Gemeinde · Natura 2000 (`ne_glyph_admin.go`)

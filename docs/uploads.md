@@ -6,11 +6,17 @@ Two additions to the find box on `/`. Code: `ne_glyph_upload.go` (server), `geo_
 
 ## 1. Upload — your own outline, private until shared
 
-**UX.** A paper clip (Lucide `paperclip`) in the open, empty find box; a file dropped anywhere on
-the page; a file or GeoJSON / KML / WKT text pasted into the box. Progress is the box itself: one
+**UX.** A paper clip (Lucide `paperclip`) in the open find box — empty, while a text is typed, and
+in the add box; one or several files dropped anywhere on the page; a file or GeoJSON / KML / WKT text pasted into the box. Progress is the box itself: one
 line of text and a 2 px bar on its lower edge (`reading … → uploading … 63 % → reading the outline …
 → name · area`), then the outline is selected like any other area and the card steps beside it.
-Errors are one sentence in the box (tap to dismiss). The card line reads *private · this browser
+Errors are one sentence in the box (tap to dismiss).
+**Several files / the add box** (`upGo` → `upOne` per file → `upPlan`, pure, `TestGlyphUploadPlan`): every
+file is its own request, its own sealed upload with its own codes, and its own tag in the box — there is
+no batch endpoint. Several files combine (∪); in the add box (the **+**, or the emptied box over a
+selection) they join what is selected by the joiner (∪ ∩ −); over an edited member the first takes its
+place. ≤ 10 files per go (the server's burst per address); files that fail are named in a hint, the
+rest are added. The card line reads *private · this browser
 only* with the link icon, *remove*; **the link icon (card and tool bar) is the share link**: the
 first click makes it, every click copies it; then the card says *shared by link* · *stop sharing*.
 
@@ -36,6 +42,10 @@ The page's one `fetch` swaps the handle for the owner code on same-origin API pa
 the unit stats (`neStatsUnitAdm`) dispatch on `neUpIsCode`. Peers never receive a code — an
 upload unit sends them cell lists like a bbox unit. Routes: `POST|GET|DELETE
 /api/v1/ne/glyph/upload[?c=&name=]`, `POST|DELETE /api/v1/ne/glyph/upload/share?c=<owner>`.
+
+**API use** is documented for clients in `llm.txt` § *Your own area* (upload → codes → `stats/unit?adm=`,
+`mvt/trees.geojson?adm=` = the area's trees as points, `sel=`, QGIS, PMTiles). `trees.geojson?adm=` takes any
+adm code; membership = the unit's own (`unit.member` on the tree's res-12 cell centre), never cached per code.
 
 **Security.** Store `data/uploads/` (0700): one AES-256-GCM sealed file per code, named by a
 hash of the code, the key derived from the code — the disk alone opens nothing. Sliding TTL of
