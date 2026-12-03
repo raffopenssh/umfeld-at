@@ -119,7 +119,7 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 	lo, hi := neLayerReliefMinZ, neLayerReliefMaxZ
 	switch kind {
 	case "trees":
-		lo, hi = neLayerTreesZ, neLayerTreesZ
+		lo, hi = neLayerTreesMinZ(r.URL.Query().Get("ht"), r.URL.Query().Get("f")), neLayerTreesZ
 	case "pic":
 		lo, hi = neLayerPicMinZ, neLayerPicMaxZ
 	}
@@ -468,6 +468,21 @@ func neLayerHtRange(s string) (lo, hi float64, ok bool) {
 // neLayerTrees — gzip'd MVT of the apices in a z-14 tile; whole=false when the
 // peer answered a partial list (not cached). um = the selection (u=): only the
 // trees whose cell is a member (ne_mvt_mask.go); nil = every tree.
+// neLayerTreesMinZ — tree tiles exist at zoom 14; a height term that leaves only the tall trees (≥ 40 m:
+// a few thousand in a Gemeinde) also at zoom 12–13, so a project marks every matching TREE where the
+// page does (1:34 000 – 1:140 000) instead of a speck per 66 m hexagon. The peer is asked with min_height.
+func neLayerTreesMinZ(ht, filt string) int {
+	if lo, _, ok := neLayerHtRange(neTreeHtOf(ht, filt)); ok && lo >= neLayerTreesFarHt {
+		return neLayerTreesFarZ
+	}
+	return neLayerTreesZ
+}
+
+const (
+	neLayerTreesFarZ  = 12
+	neLayerTreesFarHt = 40.0
+)
+
 func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, error) {
 	pr := peers()
 	if pr.ObsAPI == "" {
@@ -500,7 +515,11 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 	tm := um.trees()
 	// a crown's margin (≈ 16 m): a disc centred just outside is drawn in this tile too
 	mx, my := (e-w)*0.01, (n-s)*0.01
-	url := fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.6f,%.6f,%.6f,%.6f&min_height=3&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code&limit=100000", pr.ObsAPI, w-mx, s-my, e+mx, n+my)
+	minH := 3
+	if hasHt && z < neLayerTreesZ { // far tiles: only the tall trees are asked for (the 0.5 m rounding below still decides)
+		minH = max(3, int(math.Floor(hlo-0.5)))
+	}
+	url := fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.6f,%.6f,%.6f,%.6f&min_height=%d&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code&limit=100000", pr.ObsAPI, w-mx, s-my, e+mx, n+my, minH)
 	b, code, err := neLayerPeerGet(url, 24<<20)
 	if err != nil {
 		return nil, false, err

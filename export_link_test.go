@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	ltAcctKey = "xk_linktest_0123456789abcdef"
+	ltAcctKey  = "xk_linktest_0123456789abcdef"
 	ltOtherKey = "xk_linktest_other_0123456789"
 )
 
@@ -579,9 +579,9 @@ func TestBillingLive(t *testing.T) {
 		{"/api/v1/ne/stats/unit?kg=63349&peers=none&format=csv", "table", 'q', 1},
 		{"/api/v1/ne/stats/unit?kg=63349&peers=none&format=flat", "table", 'q', 1},
 		{"/api/v1/ne/mvt.qgs?bbox=14.11,47.11,14.13,47.13", "project", 'd', 1},
-		{"/api/v1/ne/mvt.json", "tiles", 'p', 0},      // metadata: not counted
-		{"/api/v1/ne/mvt/ogc", "features", 'p', 0},    // metadata: not counted
-		{"/api/v1/ne/mvt.qml", "project", 0, 0},       // a style: not counted
+		{"/api/v1/ne/mvt.json", "tiles", 'p', 0},   // metadata: not counted
+		{"/api/v1/ne/mvt/ogc", "features", 'p', 0}, // metadata: not counted
+		{"/api/v1/ne/mvt.qml", "project", 0, 0},    // a style: not counted
 		{"/api/v1/ne/glyph/offline?w=500&h=500", "offline", 0, 1},
 	}
 	for _, c := range cases {

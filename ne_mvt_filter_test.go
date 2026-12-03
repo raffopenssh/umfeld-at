@@ -358,6 +358,16 @@ func TestNEMVTMaskCompanions(t *testing.T) {
 		if strings.Contains(xml, `value="250,250,247,158"`) || strings.Contains(xml, `value="250,250,247,194"`) {
 			t.Errorf("project (f=%q): a veil symbol carries the weight — it belongs on the layer", sp.canon)
 		}
+		if sp.archive == "" {
+			// far out the selection is veiled too (u=…&veil=1 below zoom 12, from the sample)
+			if strings.Count(xml, `<layername>Selection veil · far zooms</layername>`) != 1 {
+				t.Errorf("project (f=%q): no far-zoom veil of the selection", sp.canon)
+			}
+			// a filter that limits the crowns keeps every crown in sight under the veil, as the page does
+			if got := strings.Contains(xml, `all (under the veil)</layername>`); got != (sp.canon != "") {
+				t.Errorf("project (f=%q): every-tree layer under the veil = %v", sp.canon, got)
+			}
+		}
 		if sp.archive == "" && sp.canon != "" {
 			if strings.Count(xml, `<layername>Selection veil</layername>`) != 1 || strings.Count(xml, `<layername>Filter veil</layername>`) != 1 {
 				t.Errorf("project (f=%q): selection × filter wants one Selection veil over one Filter veil", sp.canon)
@@ -366,6 +376,13 @@ func TestNEMVTMaskCompanions(t *testing.T) {
 				t.Errorf("far veil is not limited to scales beyond 1:140 000: %s", m)
 			}
 		}
+	}
+	// a height term that leaves the tall trees: tree tiles from zoom 12, every tree a dot, no speck per hexagon
+	if neLayerTreesMinZ("43..", "") != neLayerTreesFarZ || neLayerTreesMinZ("", "ht>=43") != neLayerTreesFarZ || neLayerTreesMinZ("20..", "") != neLayerTreesZ || neLayerTreesMinZ("", "") != neLayerTreesZ {
+		t.Error("neLayerTreesMinZ: far tree tiles are for height terms ≥ 40 m only")
+	}
+	if xml, _ := neQGSProject(neQGSSpec{base: "https://umfeld.example", box: [4]float64{16.17, 48.24, 16.19, 48.26}, name: "t", share: "sel=masktest;trees", unit: tok, canon: neFiltParse("ht>=43").Canonical()}); strings.Contains(xml, "mid zooms (speck per cell)") || !strings.Contains(xml, "· far&quot;") && !strings.Contains(xml, `· far"`) {
+		t.Error("project with a tall-tree filter: wants the trees as dots at the mid zooms and no speck layer")
 	}
 	if xml, _ := neQGSProject(neQGSSpec{base: "https://umfeld.example", box: [4]float64{16.17, 48.24, 16.19, 48.26}, name: "t", share: "trees"}); strings.Contains(xml, "u%3D") || strings.Contains(xml, "u=") && strings.Contains(xml, "selection") {
 		t.Error("a project without a selection names one")

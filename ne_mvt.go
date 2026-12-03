@@ -814,7 +814,11 @@ func neMVTRenderSample(sp *neSamp, z, x, y int, w, s, e, n float64, res int, exp
 			aggs[p] = a
 		}
 		a.nAll += neSampK
-		if !match(k) || !mask.in(sp.id(k)) {
+		if expr.Veil { // the selection's veil far out: count what lies OUTSIDE
+			if mask.in(sp.id(k)) {
+				continue
+			}
+		} else if !match(k) || !mask.in(sp.id(k)) {
 			continue
 		}
 		neMVTAggAdd(a, bin, k)
@@ -822,7 +826,7 @@ func neMVTRenderSample(sp *neSamp, z, x, y int, w, s, e, n float64, res int, exp
 	layer := newMVTLayer(neMVTLayerName)
 	parents := make([]uint64, 0, len(aggs))
 	for p, a := range aggs {
-		if a.n > 0 {
+		if a.n > 0 && (!expr.Veil || 2*a.n*neSampK >= a.nAll) { // veil: the hexagons that lie mostly outside the selection
 			parents = append(parents, p)
 		}
 	}
@@ -1039,7 +1043,7 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask
 	if expr != nil && (!expr.empty() || expr.Veil && mask != nil) {
 		canon = expr.Canonical()
 		if expr.Veil {
-			if neMVTZoomRes(z) <= neNatRes { // the veil exists where the cells' own index does (z 12+)
+			if neMVTZoomRes(z) <= neNatRes && !(mask != nil && expr.empty()) { // a FILTER's veil exists where the cells' own index does (z 12+); a bare selection's also far out, from the sample (neMVTRenderSample)
 				return nil, "empty", neMVTProgress{}, true, nil
 			}
 			canon += ";veil"

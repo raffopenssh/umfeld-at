@@ -114,6 +114,8 @@ inside the filter, the cells the map leaves un-veiled and the legend's bars coun
 Zoom 12–15 are cell-exact; zoom 9–11 are folded from the 1-in-49 sample
 (`approx=true`) because only cells know their membership. `&veil=1` with `u=` is
 everything else — outside the selection or failing the filter — also without `f=`.
+Without `f=` it answers at zoom 9–11 too: the hexagons whose sampled cells lie
+mostly outside the selection.
 
 **Everything an export hands out follows the selection**, so a project, an archive
 or a copied URL made from a state of the map holds what the map shows un-veiled:
@@ -145,8 +147,10 @@ an archive (`&format=zip`) reads the cut cells from the file and asks the live t
 layers with the same `u=`.
 
 Not cut: the pictures (`mvt/pic/…`: land use, tree sheet, subsidy, roads) and the
-relief — they are the map's background and lie under the veil; farther out than
-zoom 12 a project of a selection without a filter has no veil.
+relief — they are the map's background and lie under the veil. Farther out than
+zoom 12 the **Selection veil · far zooms** takes over: the hexagons that lie mostly
+outside the selection (`u=…&veil=1` on the far tiles, counted from the 1-in-49
+sample, so the edge is one hexagon coarse).
 
 `/api/v1/ne/mvt.json?f=…` is a TileJSON with the filter in its tile URL (for
 MapLibre and scripts; QGIS wants the `{z}/{x}/{y}` template, the project carries
@@ -182,7 +186,7 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   rings, the cell sheet and the far hexagons come in the page's height ramp
   for a light page (olive low → violet tall; 5 m classes, top height `ht_p90`
   for hexagons) over a ground veiled in the paper colour. Live tiles
-  (`mvt/trees/14/{x}/{y}.pbf[?ht=lo..hi][&f=…]`, zoom 14, layer `trees`): they load
+  (`mvt/trees/14/{x}/{y}.pbf[?ht=lo..hi][&f=…]`, zoom 14 — zoom 12–14 with a height term from 40 m up —, layer `trees`): they load
   wherever the map goes. Identify a ring: `h` (m), `crown_d` (m), `crown_m2`,
   `species`, `vitality`. One legend entry per height band (3–5 · 5–15 · 15–25 ·
   25–35 · ≥ 35 m). In a filtered project the trees follow the filter as on the
@@ -225,7 +229,14 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   **complement** of the filter (zoom 12+), whitened like the page's veil over
   the pictures below. Identify a veiled cell to see why it fails. The veil's
   weight is the layer's opacity (the symbol is opaque, so touching hexagons
-  show no seams); change it there.
+  show no seams); change it there. With a filter that limits the trees, the
+  layer **Trees · crowns by height · all (under the veil)** keeps every crown
+  in sight below the veil, as the map does; the crowns that pass lie filled on
+  top, and no ring is drawn smaller than 1.3 mm. A height term from 40 m up
+  (`ht>=43`) leaves few enough trees for the tree tiles to answer at zoom
+  12–13 as well (`mvt/trees/12…14/…?ht=40..` and higher): the project then
+  marks **every matching tree as a dot** out to 1:140 000 instead of a speck
+  per hexagon.
 - **Filter veil · far zooms** and **Cells in the filter · far zooms** — farther
   out than 1:140 000 (zoom < 12) a hexagon is an aggregate of 49 to 100 000
   cells: everything is whitened, and each hexagon that holds matching cells is

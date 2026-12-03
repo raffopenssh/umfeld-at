@@ -584,7 +584,7 @@ func handleLinkToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		URLs []string   `json:"urls"`
+		URLs []string    `json:"urls"`
 		BBox *[4]float64 `json:"bbox"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&in) != nil || len(in.URLs) == 0 || len(in.URLs) > 12 {
