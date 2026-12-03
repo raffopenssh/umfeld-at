@@ -1,6 +1,6 @@
 // ne_mvt_qgs.go — the cell layer as something QGIS opens in one step:
 //
-//	GET /api/v1/ne/mvt.qgs?bbox=w,s,e,n|kg=|adm=|share=&f=&key=   a QGIS project
+//	GET /api/v1/ne/mvt.qgs?bbox=w,s,e,n|kg=|adm=|share=&f=   a QGIS project (X-Export-Key header, lt= or old key=: its layers carry a link token)
 //	GET /api/v1/ne/mvt.qml?for=tiles|ogr                            the style alone
 //
 // A bare tile URL cannot carry a view: QGIS opens it on the whole world with
@@ -739,22 +739,22 @@ type neQGSSpec struct {
 	name    string     // file-name part
 	canon   string     // filter
 	share   string     // the page's hash
-	key     string     // the caller's key ("" = anonymous)
+	lt      string     // the caller's link token for this project's area ("" = anonymous) — never a key (export_link.go)
 	archive string     // "" = live cell tiles; else the file name of a PMTiles archive next to the project
 	maxZ    int        // the archive's deepest zoom
 }
 
 // neQGSProject — the project XML. Every layer of ours — cells, tree crowns,
 // subsidy Schläge, roads ink, relief — is fetched from THIS service with the
-// caller's key, so one identity is counted for the whole map; only the two
+// caller's link token (never the key itself), so one identity is counted for the whole map; only the two
 // third-party basemaps (basemap.at photo, OpenStreetMap) are asked directly.
 func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 	view := neQGSViewOf(sp.share)
 	base, box := sp.base, sp.box
-	// q("…/x.pbf", "f=…") — our URL with the caller's key
+	// q("…/x.pbf", "f=…") — our URL with the caller's link token (a-z 2-7 and "-": survives neQGSEnc as it is)
 	q := func(u string, params ...string) string {
-		if sp.key != "" {
-			params = append(params, "key="+url.QueryEscape(sp.key))
+		if sp.lt != "" {
+			params = append(params, linkParam+"="+sp.lt)
 		}
 		ps := params[:0]
 		for _, p := range params {
@@ -1058,7 +1058,16 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 	}
 	b.WriteString(`</layerorder>`)
 	b.WriteString(`<properties><Gui><CanvasColorRedPart type="int">250</CanvasColorRedPart><CanvasColorGreenPart type="int">250</CanvasColorGreenPart><CanvasColorBluePart type="int">247</CanvasColorBluePart></Gui><Measurement><AreaUnits type="QString">ha</AreaUnits><DistanceUnits type="QString">meters</DistanceUnits></Measurement><Paths><Absolute type="bool">false</Absolute></Paths><SpatialRefSys><ProjectionsEnabled type="int">1</ProjectionsEnabled></SpatialRefSys></properties>`)
-	fmt.Fprintf(&b, `<projectMetadata><title>%s</title><abstract>%s</abstract><author>umfeld-at</author></projectMetadata>`, html.EscapeString(lname), attrib)
+	// sharing: the view's own link — who opens it exports under their own identity
+	own := base + "/"
+	if strings.HasPrefix(sp.share, "#") && len(sp.share) < 2000 {
+		own += sp.share
+	}
+	note := "Get your own copy of this map: " + own
+	if sp.lt != "" {
+		note += " — the layers of this file are counted for the account it was exported with, for the area around this view; pass the link on rather than the file."
+	}
+	fmt.Fprintf(&b, `<projectMetadata><title>%s</title><abstract>%s&#10;&#10;%s</abstract><author>umfeld-at</author><links><link name="this view on the map" type="WWW:LINK" url="%s"/></links></projectMetadata>`, html.EscapeString(lname), attrib, html.EscapeString(note), html.EscapeString(own))
 	b.WriteString(`<ProjectViewSettings rotation="0" UseProjectScales="0"><Scales/><DefaultViewExtent xmin="` + fmt.Sprintf("%.2f", x0) + `" ymin="` + fmt.Sprintf("%.2f", y0) + `" xmax="` + fmt.Sprintf("%.2f", x1) + `" ymax="` + fmt.Sprintf("%.2f", y1) + `">` + neQGSCRS3857 + `</DefaultViewExtent></ProjectViewSettings>`)
 	b.WriteString(`</qgis>` + "\n")
 	return b.String(), lname
@@ -1100,6 +1109,7 @@ func neQGSSpecOf(r *http.Request) (sp neQGSSpec, msg string, code int) {
 	if msg != "" {
 		return sp, msg, code
 	}
+	ubox := box
 	share := q.Get("share")
 	if v := q.Get("view"); v != "" { // the archive's unit is share=/bbox=; view= is the page state to style it by
 		share = v
@@ -1117,9 +1127,9 @@ func neQGSSpecOf(r *http.Request) (sp neQGSSpec, msg string, code int) {
 		}
 	}
 	sp = neQGSSpec{base: publicBaseURL(r), box: box, name: name, canon: canon, share: share}
-	if k := exportKeyOf(r); k != "" && len(k) <= 64 {
-		sp.key = k
-	}
+	// what the file carries instead of the caller's credential: a token for this view and its surroundings
+	// (the unit AND the view it opens on: an archive covers the unit, its project starts at the view)
+	sp.lt = linkArtefact(r, [4]float64{math.Min(ubox[0], box[0]), math.Min(ubox[1], box[1]), math.Max(ubox[2], box[2]), math.Max(ubox[3], box[3])})
 	return sp, "", 0
 }
 
@@ -1136,7 +1146,7 @@ func handleNEMVTProject(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Content-Type", "application/x-qgis-project; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+fn+`.qgs"`)
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(200)
 	w.Write([]byte(xml))
 	exportAccountFor(r, len(xml))
@@ -1178,7 +1188,7 @@ func handleNEMVTStyle(w http.ResponseWriter, r *http.Request) {
 //	LIESMICH.txt   three lines
 //
 // Stored, not deflated: the tiles inside are gzip'd already.
-func neQGSBundle(w http.ResponseWriter, r *http.Request, path, fn string, maxZ int) {
+func neQGSBundle(w http.ResponseWriter, r *http.Request, path, fn string, maxZ int, served func(n int)) {
 	f, err := os.Open(path)
 	if err != nil {
 		apiError(w, "archive gone — request again", 404)
@@ -1194,7 +1204,7 @@ func neQGSBundle(w http.ResponseWriter, r *http.Request, path, fn string, maxZ i
 	xml, _ := neQGSProject(sp)
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+fn+`.zip"`)
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "private, no-store")
 	cw := &countWriter{w: w}
 	zw := zip.NewWriter(cw)
 	now := time.Now()
@@ -1214,7 +1224,7 @@ func neQGSBundle(w http.ResponseWriter, r *http.Request, path, fn string, maxZ i
 		"3. Or drag "+fn+".pmtiles into any project: the .qml of the same name styles it.\n\n"+
 		"Fields: "+sp.base+"/api/v1/docs/qgis-layer.md\n"+BEVNotice()+"\n"))
 	zw.Close()
-	exportAccountFor(r, int(cw.n))
+	served(int(cw.n))
 }
 
 type countWriter struct {

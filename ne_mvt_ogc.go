@@ -205,7 +205,8 @@ func handleNEOGC(w http.ResponseWriter, r *http.Request, rest string) bool {
 		return true
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	// links point back at the prefix the caller used and keep its key / ht
+	// links point back at the prefix the caller used and keep its ht / f; a caller with a
+	// credential gets its link token in them — never the key (export_link.go)
 	path := r.URL.Path
 	if i := strings.Index(path, "/mvt/ogc"); i >= 0 {
 		path = path[:i+len("/mvt/ogc")]
@@ -213,10 +214,19 @@ func handleNEOGC(w http.ResponseWriter, r *http.Request, rest string) bool {
 	base := publicBaseURL(r) + path
 	q := r.URL.Query()
 	keep := url.Values{}
-	for _, k := range []string{"key", "ht", "f"} {
+	for _, k := range []string{"ht", "f"} {
 		if v := q.Get(k); v != "" && len(v) <= map[bool]int{true: 512, false: 64}[k == "f"] {
 			keep.Set(k, v)
 		}
+	}
+	abox := [4]float64{neMVTAustria[0], neMVTAustria[1], neMVTAustria[2], neMVTAustria[3]}
+	if b, ok := linkBoxOf(r.URL.Path, q); ok {
+		abox = b
+	}
+	credentialed := false
+	if lt := linkArtefact(r, abox); lt != "" {
+		keep.Set(linkParam, lt)
+		credentialed = true
 	}
 	qs := ""
 	if len(keep) > 0 {
@@ -224,6 +234,9 @@ func handleNEOGC(w http.ResponseWriter, r *http.Request, rest string) bool {
 	}
 	meta := func(v interface{}) {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if credentialed {
+			w.Header().Set("Cache-Control", "private, no-store")
+		}
 		writeJSON(w, 200, v)
 	}
 	switch sub {

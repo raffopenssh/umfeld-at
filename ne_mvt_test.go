@@ -311,9 +311,10 @@ func TestNEMVTProject(t *testing.T) {
 			t.Errorf("view box from at= = %v", vb)
 		}
 	}
-	// nothing of ours may be fetched from anywhere but this service, and a key rides on every one of them
-	if _, body = get("/api/v1/ne/mvt.qgs?bbox=10.07,47.13,10.09,47.14&key=k1"); strings.Contains(body, peers().ObsAPI+"/") && peers().ObsAPI != "" || strings.Count(body, "key%3Dk1") < 8 {
-		t.Errorf("keyed project: peer URL leaked or key missing (%d)", strings.Count(body, "key%3Dk1"))
+	// nothing of ours may be fetched from anywhere but this service, and no key is ever written into the file
+	// (a valid one becomes a link token on every layer: TestNoKeyInArtefacts)
+	if _, body = get("/api/v1/ne/mvt.qgs?bbox=10.07,47.13,10.09,47.14&key=k1"); strings.Contains(body, peers().ObsAPI+"/") && peers().ObsAPI != "" || strings.Contains(body, "k1") && strings.Contains(body, "key%3D") {
+		t.Errorf("keyed project: peer URL leaked or the key was written into it")
 	}
 	w, body = get("/api/v1/ne/mvt.qml?for=ogr")
 	if w.Code != 200 || !strings.Contains(body, `type="RuleRenderer"`) {
@@ -408,9 +409,9 @@ func TestNEOGCTrees(t *testing.T) {
 		return w.Code, m, w.Body.String()
 	}
 	const B = "/api/v1/ne/mvt/ogc"
-	// what QGIS walks: landing (data + service-desc, the caller's key kept) → api → collection → items
+	// what QGIS walks: landing (data + service-desc, ht kept, a key never echoed) → api → collection → items
 	_, _, land := get(B + "?key=k1&ht=20..")
-	for _, want := range []string{`"rel":"data"`, `"rel":"service-desc"`, `https://umfeld.example/api/v1/ne/mvt/ogc/collections?ht=20..\u0026key=k1`} {
+	for _, want := range []string{`"rel":"data"`, `"rel":"service-desc"`, `https://umfeld.example/api/v1/ne/mvt/ogc/collections?ht=20.."`} {
 		if !strings.Contains(land, want) {
 			t.Errorf("landing lacks %s: %s", want, land)
 		}
@@ -435,7 +436,7 @@ func TestNEOGCTrees(t *testing.T) {
 	}
 	// pages: limit + next link with the offset, the last page without
 	_, m, body = get(B + "/collections/trees/items?" + box + "&limit=2&key=k1")
-	if n(m) != 2 || !strings.Contains(body, `"rel":"next"`) || !strings.Contains(body, "offset=2") || !strings.Contains(body, "key=k1") {
+	if n(m) != 2 || !strings.Contains(body, `"rel":"next"`) || !strings.Contains(body, "offset=2") || strings.Contains(body, "key=k1") {
 		t.Errorf("page 1 → %s", body)
 	}
 	if _, m, body = get(B + "/collections/trees/items?" + box + "&limit=2&offset=2"); n(m) != 1 || strings.Contains(body, `"rel":"next"`) {
@@ -459,7 +460,7 @@ func TestNEOGCTrees(t *testing.T) {
 	// the project's point layer reads this source by the view
 	w := httptest.NewRecorder()
 	handleNEMVT(w, httptest.NewRequest("GET", "/api/v1/ne/mvt.qgs?bbox=10.07,47.13,10.09,47.14&key=k1&f=ht%3E%3D20", nil), "mvt.qgs")
-	if p := w.Body.String(); !strings.Contains(p, `providerKey="OAPIF"`) || !strings.Contains(p, `restrictToRequestBBOX=&#39;1&#39;`) || !strings.Contains(p, `/api/v1/ne/mvt/ogc?ht=20..&amp;key=k1&#39;`) || strings.Contains(p, "trees.geojson") {
+	if p := w.Body.String(); !strings.Contains(p, `providerKey="OAPIF"`) || !strings.Contains(p, `restrictToRequestBBOX=&#39;1&#39;`) || !strings.Contains(p, `/api/v1/ne/mvt/ogc?ht=20..&#39;`) || strings.Contains(p, "key=k1") || strings.Contains(p, "trees.geojson") {
 		t.Errorf("project lacks the OAPIF tree layer")
 	}
 }

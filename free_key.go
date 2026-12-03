@@ -174,7 +174,7 @@ func handleFreeKey(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]interface{}{
 		"key": key, "valid_until": until.Format("2006-01-02"),
-		"use":     "append key=… to a URL, or send it as the header X-Export-Key",
+		"use":     "send it as the header X-Export-Key; for a URL you pass on, POST /api/v1/token gives a link token to append instead (key=… on a URL still works)",
 		"privacy": "nothing about you or this key is stored: the key proves itself, its counters live in memory only",
 		"more":    base + "/impressum",
 	})
@@ -217,7 +217,7 @@ func limitRefuse(w http.ResponseWriter, r *http.Request, code int, msg string, w
 		}
 		h.Set("Link", "<"+base+"/#getkey>; rel=\"help\"")
 		out["error"] = msg + " — a free key goes further: POST " + base + "/api/v1/key (no sign-up), or open " + base + "/#getkey"
-		out["free_key"] = map[string]string{"get": "POST " + base + "/api/v1/key", "page": base + "/#getkey", "use": "key=… on the URL, or the header X-Export-Key"}
+		out["free_key"] = map[string]string{"get": "POST " + base + "/api/v1/key", "page": base + "/#getkey", "use": "the header X-Export-Key (links take a link token: POST /api/v1/token)"}
 		if strong && r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate" && strings.Contains(r.Header.Get("Accept"), "text/html") {
 			h.Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(code)
@@ -253,11 +253,14 @@ func limitPage(msg string, wait int) string {
 <h1>Demo limit reached</h1>
 <p>This link was opened without a key, and the free demo budget is used up for now.` + html.EscapeString(wt) + `</p>
 <p><button id="b" type="button">Get a free key and continue</button></p>
-<p><small>Free, no sign-up. Nothing about you or the key is stored on the server; the key is kept in this browser and added to this link.</small></p>
+<p><small>Free, no sign-up. Nothing about you or the key is stored on the server; the key stays in this browser; the link gets a link token made from it, not the key.</small></p>
 <p class="m" id="s" role="status"></p><noscript><p class="m">` + html.EscapeString(msg) + `</p></noscript>
-<script>(function(){var b=document.getElementById('b'),s=document.getElementById('s');function go(k){var u=new URL(location.href);u.searchParams.set('key',k);location.replace(u.toString())}
-var k='';try{k=localStorage.getItem('ne.key')||''}catch(e){}var have=k.replace(/[^a-z0-9]/gi,'').length>12&&!/[?&]key=/.test(location.search);if(have)b.textContent='Continue with the key in this browser';
-b.onclick=function(){if(have){go(k);return}b.disabled=true;s.textContent='';fetch('/api/v1/key',{method:'POST',credentials:'omit'}).then(function(r){return r.json().then(function(j){if(!j.key)throw new Error(j.error||'no key');try{localStorage.setItem('ne.key',j.key)}catch(e){}go(j.key)})}).catch(function(e){b.disabled=false;s.textContent=String(e&&e.message||e)})}})()</script></html>`
+<script>(function(){var b=document.getElementById('b'),s=document.getElementById('s');
+/* the key never goes into the address bar: it is sent as a header for a link token, and the token goes into the link */
+function go(k){var u=new URL(location.href);u.searchParams.delete('key');u.searchParams.delete('lt');var plain=u.pathname+u.search;
+ fetch('/api/v1/token',{method:'POST',credentials:'omit',headers:{'X-Export-Key':k,'Content-Type':'application/json'},body:JSON.stringify({urls:[plain]})}).then(function(r){return r.json()}).then(function(j){var l=j&&j.links&&j.links[0];if(!l||!l.lt)throw 0;u.searchParams.set('lt',l.lt);location.replace(u.toString())}).catch(function(){b.disabled=false;s.textContent='The key is in this browser; open the link again from the map’s export menu.'})}
+var k='';try{k=localStorage.getItem('ne.key')||''}catch(e){}var have=k.replace(/[^a-z0-9]/gi,'').length>12&&!/[?&](key|lt)=/.test(location.search);if(have)b.textContent='Continue with the key in this browser';
+b.onclick=function(){b.disabled=true;if(have){go(k);return}s.textContent='';fetch('/api/v1/key',{method:'POST',credentials:'omit'}).then(function(r){return r.json().then(function(j){if(!j.key)throw new Error(j.error||'no key');try{localStorage.setItem('ne.key',j.key)}catch(e){}go(j.key)})}).catch(function(e){b.disabled=false;s.textContent=String(e&&e.message||e)})}})()</script></html>`
 }
 
 // FreeKeyStats — the debug inflight page line `free_keys` (counters only; there is no list to show).

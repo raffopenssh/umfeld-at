@@ -1185,12 +1185,15 @@ func handleNEMVT(w http.ResponseWriter, r *http.Request, rest string) {
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
 	w.Header().Add("Vary", "Accept-Encoding")
+	// a 304 and an empty tile passed the gate: one request, no bytes — as the companion layers count (ne_mvt_layers.go)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
+		exportAccountFor(r, 0)
 		return
 	}
 	if len(gz) == 0 {
 		w.WriteHeader(http.StatusNoContent)
+		exportAccountFor(r, 0)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.mapbox-vector-tile")
@@ -1320,15 +1323,19 @@ func handleNEMVTJSON(w http.ResponseWriter, r *http.Request) {
 	neMVTTreeFields(fields)
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	// a caller's key travels into the tile URL (like mvt.qgs), so a TileJSON
-	// client's tiles count on the key, not on its address; such an answer is
-	// the caller's own — never in a shared cache.
-	if k := strings.TrimSpace(r.URL.Query().Get("key")); k != "" && len(k) <= 128 {
+	// a caller with a credential gets its LINK TOKEN in the tile URL (like mvt.qgs; never
+	// the key — export_link.go), so a TileJSON client's tiles count on the account, not on
+	// its address; such an answer is the caller's own — never in a shared cache.
+	box := [4]float64{neMVTAustria[0], neMVTAustria[1], neMVTAustria[2], neMVTAustria[3]}
+	if b, msg := neMVTParseBox(r.URL.Query().Get("bbox")); msg == "" {
+		box = b
+	}
+	if lt := linkArtefact(r, box); lt != "" {
 		sep := "?"
 		if strings.Contains(tileURL, "?") {
 			sep = "&"
 		}
-		tileURL += sep + "key=" + url.QueryEscape(k)
+		tileURL += sep + linkParam + "=" + lt
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	writeJSON(w, 200, map[string]interface{}{

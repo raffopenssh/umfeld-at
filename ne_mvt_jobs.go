@@ -228,6 +228,7 @@ func nePMTSubmit(box [4]float64, minZ, maxZ int, ident, canon string) (*nePMTJob
 		Tiles: nePMTTileCount(box, minZ, maxZ)}
 	if fi, err := os.Stat(path); err == nil { // built earlier (restart): serve it
 		j.Status, j.Bytes, j.Finished = "done", fi.Size(), fi.ModTime()
+		j.ident = "" // nobody of this process built it: every download is its caller's own request
 		nePMTJobs[id] = j
 		return j, false, ""
 	}
@@ -467,8 +468,22 @@ func handleNEPMTiles(w http.ResponseWriter, r *http.Request, rest string) {
 			return
 		}
 	}
+	// Billing (docs/accounts.md §Archives): the BUILD is the export — one request for whoever
+	// started it, counted here, once. Progress polls count nothing. A download adds its bytes;
+	// it is a request of its own only for somebody who did not start the build.
+	cred := exportCredOf(r)
 	if j == nil {
-		j, _, msg = nePMTSubmit(box, minZ, maxZ, gateID, canon)
+		var fresh bool
+		if j, fresh, msg = nePMTSubmit(box, minZ, maxZ, gateID, canon); fresh {
+			exportAccountCred(&cred, r, 0)
+		}
+	}
+	served := func(n int) {
+		if j.ident != "" && j.ident == cred.id {
+			exportAccountTierVia(cred.id, nil, n, "archive", cred.via, 0) // bytes only
+			return
+		}
+		exportAccountCred(&cred, r, n)
 	}
 	if msg != "" {
 		w.Header().Set("Retry-After", "60")
@@ -500,6 +515,10 @@ func handleNEPMTiles(w http.ResponseWriter, r *http.Request, rest string) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch c.Status {
 	case "done":
+		if q.Get("poll") == "1" { // the progress page asking: ready, nothing sent, nothing counted
+			writeJSON(w, 200, map[string]interface{}{"status": "done", "job": c.ID, "bytes": c.Bytes})
+			return
+		}
 		f, err := os.Open(c.path)
 		if err != nil {
 			apiError(w, "archive gone — request again", 404)
@@ -514,7 +533,7 @@ func handleNEPMTiles(w http.ResponseWriter, r *http.Request, rest string) {
 		stem := neExportStem("cells", name, q.Get("view"), canon, "z"+strconv.Itoa(c.MinZ)+"-"+strconv.Itoa(c.MaxZ))
 		if fm := neQuery(r).Get("format"); fm == "zip" || fm == "qgis" {
 			// the archive with its style and project (ne_mvt_qgs.go): what QGIS opens styled
-			neQGSBundle(w, r, c.path, stem, c.MaxZ)
+			neQGSBundle(w, r, c.path, stem, c.MaxZ, served)
 			return
 		}
 		w.Header().Set("Content-Type", "application/vnd.pmtiles")
@@ -522,7 +541,7 @@ func handleNEPMTiles(w http.ResponseWriter, r *http.Request, rest string) {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		w.Header().Set("ETag", `"`+c.ID+`"`)
 		http.ServeContent(w, r, c.ID+".pmtiles", fi.ModTime(), f)
-		exportAccountFor(r, int(fi.Size()))
+		served(int(fi.Size()))
 	case "error":
 		apiError(w, "archive failed: "+c.Err+" — request again later", 500)
 		nePMTMu.Lock()
@@ -577,7 +596,7 @@ p{margin:.4em 0;color:#555}b{color:#222;font-weight:500}small{color:#888}@media(
 <main><h1>preparing your archive</h1><p><b id="st">%s</b> · <span id="pc">%d</span> %% · about <span id="et">%d</span> s left</p><div class="bar"><i></i></div>
 <p>box %.3f, %.3f – %.3f, %.3f · zoom %d–%d · <span id="td">%d</span> of %d tiles</p>
 <p><small>This page watches the build and becomes the download when the file is ready (without JavaScript it reloads every %d s). You can close it and open the same link later — the archive stays 48 h.</small></p></main>
-<script>(function(){var u=new URL(location.href);u.searchParams.set('format','json');var st=document.getElementById('st'),pc=document.getElementById('pc'),et=document.getElementById('et'),td=document.getElementById('td'),bar=document.querySelector('.bar i'),n=0;
+<script>(function(){var u=new URL(location.href);u.searchParams.set('format','json');u.searchParams.set('poll','1');var st=document.getElementById('st'),pc=document.getElementById('pc'),et=document.getElementById('et'),td=document.getElementById('td'),bar=document.querySelector('.bar i'),n=0;
 function tick(){fetch(u.toString(),{cache:'no-store'}).then(function(r){if(r.status===200){location.reload();return}if(r.status!==202){if(++n>3)location.reload();return}return r.json()}).then(function(j){if(!j)return;var p=j.progress||{},tot=Math.max((p.bins_total||0)*8+(p.tiles_total||0),1),d=(p.bins_done||0)*8+(p.tiles_done||0),pct=Math.floor(d*100/tot);
 st.textContent=j.status==='queued'?'queued \u00b7 position '+j.queue_position:'preparing';pc.textContent=pct;et.textContent=j.eta_s;td.textContent=p.tiles_done||0;bar.style.width=pct+'%%'}).catch(function(){}).then(function(){setTimeout(tick,1000)})}
 setTimeout(tick,700)})()</script>`,
