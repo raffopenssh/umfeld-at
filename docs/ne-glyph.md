@@ -238,6 +238,15 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   sheet cannot disagree). Until it arrives the outline estimate (`setArea`) stands with `≈`; a selection beyond
   48 bins shows the sample figure with `≈` and is re-asked until the background cell-exact pass is in
   (`neStatsExactAsk`). Hash `#kg=a,b;adm=c,d` = the `share=` of the export (one combined row).
+  **Set operations** (∪ ∩ −): members carry `op` (`''` first, `u`/`i`/`d`); `selOps`/`selNorm`/`setRuns` hold
+  the rule (∪-runs first, then left to right; removing the head of a run hands its op on, `selLess`); the hash
+  is `#sel=a,b.c-d` (`setU`; `,` ∪ `.` ∩ `-` −, KG = `k<code>`), a pure union stays `#kg=;adm=`. Server:
+  `api_ne_stats_sel.go` (`neSelParse` → `neSelCombine`; `neSelWeight` splits a cell into its KG shares and asks
+  the expression per share — A∩B + A−B = A; `TestNESel*`). Veil: `veilPlan` — plain paths (`g.veil.vg`) when
+  the first run and every ∩ run is one outline, else the mask painted in order (white ∪, black −, a nested
+  mask `g.veild` for a ∩ with several members). Result idx / fit box in `selectSet`; nothing left → hint, the
+  selection stays. UI: `.gt-op` between tags (menu `selOpMenu`), joiner `.gt-j` in add mode (`addJ`), the same
+  button on member rows. Labels: a kind word is said once (`lblN`/`lblHas`, `paSub`).
   Bounds `SETMAX` 50 members / `SETKG` 300 KGs (= `neStatsMaxKGs`) → refused with a hint, selection kept.
   UI, all in the find box: a quiet **+** at the end of the settled box (`.gt-a`, shown while the selection is a
   shape — `.cmb`) opens add mode (`openAdd`, `.add`): shapes only, a ＋/− mark per row, the empty box lists the

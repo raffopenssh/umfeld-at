@@ -132,12 +132,13 @@ type neStatsUnit struct {
 type neStatsKGSet struct {
 	rows  [][]byte
 	boxes [][4]float64
+	src   []int // per row: its index in the list the set was built from
 	built int
 }
 
 func neStatsKGSetOf(kgs []string) *neStatsKGSet {
 	s := &neStatsKGSet{}
-	for _, kg := range kgs {
+	for i, kg := range kgs {
 		b, ok := neStatsKGBox(kg)
 		if !ok {
 			continue
@@ -147,6 +148,7 @@ func neStatsKGSetOf(kgs []string) *neStatsKGSet {
 			continue
 		}
 		s.built++
+		s.src = append(s.src, i)
 		s.rows = append(s.rows, v.Rows[:v.CellsN()*neLURowBytes])
 		s.boxes = append(s.boxes, b)
 	}
@@ -420,7 +422,7 @@ func neStatsParseShare(h string) (unitKey, unitVal, f string) {
 			continue
 		}
 		switch k {
-		case "kg", "h3", "adm", "pt":
+		case "kg", "h3", "adm", "pt", "sel":
 			if unitKey == "" {
 				unitKey, unitVal = k, v
 			}
@@ -574,6 +576,14 @@ func neStatsUnits(q url.Values) ([]*neStatsUnit, string, int) {
 		}
 	}
 	q.Set("f", f)
+	// sel=<expr> — areas combined by set operations, one unit (api_ne_stats_sel.go)
+	if s := q.Get("sel"); s != "" {
+		u, msg, code := neStatsUnitSel(s)
+		if u == nil {
+			return nil, msg, code
+		}
+		return []*neStatsUnit{u}, "", 0
+	}
 	for _, code := range splitCSV(q.Get("kg")) {
 		if msg := add(neStatsUnitKG(code)); msg != "" {
 			return nil, msg, 404
@@ -600,7 +610,7 @@ func neStatsUnits(q url.Values) ([]*neStatsUnit, string, int) {
 		}
 	}
 	if len(units) == 0 {
-		return nil, "one of kg= h3= bbox= adm= pt= share= required", 400
+		return nil, "one of kg= h3= bbox= adm= sel= pt= share= required", 400
 	}
 	if len(units) > neStatsMaxUnit {
 		return nil, fmt.Sprintf("≤ %d units per call", neStatsMaxUnit), 413

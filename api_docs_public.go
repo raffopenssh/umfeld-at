@@ -31,7 +31,7 @@ func publicBaseURL(r *http.Request) string {
 }
 
 func publicLLMText(r *http.Request) string {
-	rp := strings.NewReplacer("{NE}", publicNELLMSection, "{BASE}", publicBaseURL(r), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage, "{FILTER_REF}", neFilterRefText(), "{METHOD}", publicMethodText())
+	rp := strings.NewReplacer("{NE}", publicNELLMSection, "{BASE}", publicBaseURL(r), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage, "{SEARCH_REF}", neSearchRefText(), "{FILTER_REF}", neFilterRefText(), "{METHOD}", publicMethodText())
 	return neSpliceCoverage(rp.Replace(publicLLMTemplate))
 }
 
@@ -101,13 +101,15 @@ This API answers "what is AROUND this point?" for any WGS84 coordinate in Austri
                                     ;f=<expr> FILTER — cells failing the expression are veiled, the readout counts the
                                               rest; cell-exact at the near tiles, from the national 1-in-49 sample
                                               farther out, so every term works at every zoom   filter · glyph/fidx · glyph/fnat
-  Selection                         #kg= #adm= (Gemeinde, Bezirk, Land, protected area PA…/PG…, Natura 2000 site; lists combine: #kg=a,b;adm=c = one area) #h3= #pt=lon,lat #q=<name> #cell=x,y ;tree=lon,lat (one tree, picked)
+  Selection                         #kg= #adm= (Gemeinde, Bezirk, Land, protected area PA…/PG…, Natura 2000 site; lists combine: #kg=a,b;adm=c = one area; set operations: #sel=PG….61253-k67401 — , ∪ · . ∩ · - −, see the find box below) #h3= #pt=lon,lat #q=<name> #cell=x,y ;tree=lon,lat (one tree, picked)
   View                              ;full ;nofull ;screen ;z=<zoom> ;at=x,y,z ;open ;below ;card=fx,fy
   Card / peek                       the cell under the pointer: declared split, observed split, structures, change,
                                     diff, subsidy, trees — glyph/cell?lon=&lat=  ·  cell/{h3} (the rows)
   Link ▾ / export                   the hash verbatim is an export: stats/unit?share=<hash>&format=json|flat|csv — one row
                                     per unit (KG, admin unit, h3, bbox, point) with the SAME filter applied, federated with
                                     {OBS_NAME} and {SUB_NAME}; QGIS: mvt.qgs?share= (project) · mvt/{z}/{x}/{y}.pbf (+ ?f=) · pmtiles?share=
+
+{SEARCH_REF}
 
   Filter grammar  f=<group>(,<group>)*  group=<term>(|<term>)*  term=<field><op><value>
     , = AND between groups · | = OR inside a group · >=a <=b a..b a.. ..b · sets =m1+m2 · flags bare (n2k) ·
@@ -535,7 +537,7 @@ BEV, AMA, BML, EEA, UNEP-WCMC, OpenStreetMap, basemap.at or the Bundeskanzleramt
 // publicDocsHTMLText — the landing page with the NE block spliced in
 // (publicNEHTMLSection lives in the ban-checked api_docs_public_ne.go).
 func publicDocsHTMLText() string {
-	r := strings.NewReplacer("{NE}", publicNEHTMLSection, "{SEO}", seoHeadMeta, "{CSS}", monoDocsCSS+neGlyphCSS+neFilterRefCSS, "{FILTER_REF}", neFilterRefHTML(), "{METHOD}", publicMethodHTML(), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage)
+	r := strings.NewReplacer("{NE}", publicNEHTMLSection, "{SEO}", seoHeadMeta, "{CSS}", monoDocsCSS+neGlyphCSS+neFilterRefCSS+neSearchRefCSS, "{FILTER_REF}", neFilterRefHTML(), "{METHOD}", publicMethodHTML(), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage)
 	return neSpliceCoverage(strings.Replace(r.Replace(publicDocsHTMLTemplate), "{TREES}", publicTreesSentence(), 1))
 }
 

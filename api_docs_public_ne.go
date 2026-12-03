@@ -266,7 +266,7 @@ GET /api/v1/ne/stats/unit?kg=|h3=|bbox=|adm=|pt=|share=[&f=][&format=json|flat|c
                                             Natura 2000 site, a Bezirk) is answered from the national 1-in-49 sample: counts and
                                             hectares ×49, coverage.approx=true, coverage.sample=49, kg.* empty — and, without f=, computed cell-exact
                                             in the background (coverage.exact="pending"; ask again a minute later). A share naming several areas
-                                            (#kg=a,b;adm=c) is ONE unit, their union: every cell once whatever the overlap (combine=0 = one row each). f= filters the cells (grammar above; unit_cells_n /
+                                            (#kg=a,b;adm=c) is ONE unit, their union: every cell once whatever the overlap (combine=0 = one row each); #sel=a.b-c (also ?sel=) is one unit by set operations — , ∪ · . ∩ · - − (§7). f= filters the cells (grammar above; unit_cells_n /
                                             unit_area_ha keep the whole unit; the peers get the SAME matching cells as a cell list — POST NEI1,
                                             stats-envelope.md §6 — so every column of the row is filtered; a peer without cell-list
                                             support shows available=false with the reason, never whole-unit figures). figures{} is
@@ -298,7 +298,7 @@ GET /api/v1/ne/glyph/trees[?res=8|9|10&bbox=w,s,e,n | ?u=<unit>]
                                               u=adm%3D6             a Land (1–9); longer adm codes = Bezirk, Gemeinde
                                               u=adm%3DAT1209000     a Natura 2000 site (its site code)
                                               u=kg%3D63330%2C63331%3Badm%3D60101
-                                                                    several KGs and admin units combined (kg=a,b;adm=c)
+                                                                    several KGs and admin units combined (kg=a,b;adm=c), or by set operations (sel=PG….61253)
                                             404 = a unit the index cannot answer (h3 cell, box, a combination holding a
                                             site, an outline too detailed); 400 = not a unit token; 502/503 = index not at
                                             hand, retry later. Cached 1 h, changes with gen. The page draws the card row
@@ -511,6 +511,14 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           #adm=<code> an admin unit, protected area or Natura 2000 site (7, 701, 70101, PG555596205K, AT1103112)
                           #kg=a,b;adm=c,d   several outlines combined into one area (≤ 50; the veil, the card
                           and share= exports cover all of them as one unit, every cell counted once)
+                          #sel=<run>((.|-)<run>)*   areas combined by SET OPERATIONS. run = areas joined by "," (∪, either);
+                          "." = ∩ (both: only where they meet), "-" = − (without: taken off what stands before). No
+                          brackets: the runs are unions, then ∩ and − apply left to right. area = k<5-digit KG> or
+                          any adm code (Gemeinde, Bezirk, Land, PA…/PG…, AT…, an upload's code).
+                          #sel=PG555597879B.61253 a park zone inside a Gemeinde · #sel=PG555597879-61253,61251 the park
+                          without two Gemeinden · #sel=61253-k67401 a Gemeinde without one KG. Exact to the cell: a
+                          border cell goes to each KG by its share, outlines take cells by their centre, so
+                          A.B + A-B = A. The page writes a pure union as #kg=…;adm=… (old links stay valid).
                           #pt=lon,lat[;pn=<label | sub>] a found point (address / name): dot + the KG under it
                           A bare #kg= / #adm= / #pt= (no ;at= / ;z=) lands like the find box: full resolution
                           whenever the fit is deep enough (;nofull keeps the overview). ;z= / ;at= past the

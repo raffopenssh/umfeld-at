@@ -133,6 +133,14 @@ KGs and admin units / sites combine into one selection (`#kg=a,b;adm=c,d`, ≤ 5
 **+** at the end of the settled box adds, every tag and every row of the add list removes. Points never
 combine. Code map: `docs/ne-glyph.md` §Area selection (*Combined selection*).
 
+**Set operations.** Every member after the first carries how it joins: ∪ either (default), ∩ both, − without
+(`#sel=<run>((.|-)<run>)*`, run = areas joined by `,`; a KG is `k<code>`; a pure union keeps the `#kg=;adm=`
+form). No brackets — ∪ joins first, then ∩ / − left to right (the filter's and/or rule). In the box: the sign
+between two tags is a button (`.gt-op` → menu `selOpMenu`); in add mode the joiner before the input (`.gt-j`)
+says how the next pick joins; member rows carry the same button. No geometry is intersected anywhere: the
+server weighs cells (`api_ne_stats_sel.go`), the page composes the veil from the members' outlines
+(`veilPlan`). Uploads take part by their handle (`upSub`/`upX` swap codes anywhere in the string).
+
 ## 3. Points — addresses and names in the box
 
 An address (`/addresses/search`) or a DLM toponym (`/toponyms/search?near=`) is a **point**: the

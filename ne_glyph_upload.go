@@ -72,7 +72,7 @@ var (
 	neUpCodeRe   = regexp.MustCompile(`^u[krs]_[a-z2-7]{26}$`)
 	neUpHandleRe = regexp.MustCompile(`^u_[a-z2-7]{16}$`)
 	neUpAnyRe    = regexp.MustCompile(`u[krs]_[a-z2-7]{26}`)
-	neUpHashRe   = regexp.MustCompile(`(?:^|[;,=#])u[krs]?_[a-z2-7]{16}`)
+	neUpHashRe   = regexp.MustCompile(`(?:^|[;,=#.*+ -])u[krs]?_[a-z2-7]{16}`)
 	neUpB32      = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 )
 

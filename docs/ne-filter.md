@@ -280,7 +280,7 @@ named word that covers the field — `ht` → `ht>=20` *tall-trees*, `d` → `d=
 *farmland* — else a third of the range / the first member), applies it at once, writes the complete
 link and marks the chip `.gf-c.asm` (dashed, 8 s) with a fading `.gf-note` *assumed from ht ·
 tap to change*. The landing page carries a collapsed **filter reference** (`api_docs_filter_ref.go`,
-`<details id="filter-fields">`, generated from the catalogue: every field, its values, aliases,
+`<details id="filter-fields">` (one block with the search reference, `api_docs_search_ref.go`; the filter half starts at `#filter-ref`), generated from the catalogue: every field, its values, aliases,
 words, presets); the suggestion list's last row *all fields ↓* (`fltRefGo`) opens it. `curHash` writes the **canonical form** (fields sorted inside a group, groups in
 creation order, numbers minimal) so equal filters give equal links and equal Worker cache keys.
 

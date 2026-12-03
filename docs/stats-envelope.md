@@ -23,6 +23,7 @@ URL logic** — whatever `#…` a user copies from the map is a valid `share=` a
 ```
 ?adm=61630              Gemeinde (5 digits, union of its KGs) · ?adm=606 Bezirk · ?adm=AT2205000  Natura 2000 site · ?adm=PA… / PG…  protected area (its H3 res-12 cell membership: cells whose centre lies inside)
 ?combine=1              several kg= / adm= units as ONE unit, their union (kind "combined", key "kg=a,b;adm=c")
+?sel=PG555597879B.61253 areas combined by set operations: "," ∪ · "." ∩ · "-" − ; a KG is k<code> (kind "combined", key "sel=…")
 ?pt=15.1,47.12          the res-7 cell under a point
 ?share=%23kg%3D63330%3Bf%3Dforest   the map's hash verbatim (kg= h3= adm= pt= and f= are read, view tokens ignored)
 ?f=<expr>               the glyph filter (same grammar as /api/v1/ne/filter): figures cover the MATCHING cells,
@@ -35,6 +36,15 @@ Gemeinde adds nothing, a Natura 2000 site partly inside a listed KG adds only it
 sharing a border cell hold it whole between them. So `area_ha` of a combination is never the sum of its
 members' rows unless they are disjoint. `combine=0` keeps the members apart (one row each, overlaps in each).
 A unit holds up to 300 KGs (a Bezirk fits, a Bundesland does not — pass its Bezirke).
+
+**Set operations.** `sel=<run>((.|-)<run>)*` (as a parameter or inside `share=`) combines areas beyond the
+union: a run is areas joined by `,` (∪), `.` intersects (∩), `-` takes off (−); no brackets — runs first, then
+left to right. An area is `k<KG>` or any `adm` code. The answer is one row (`unit.kind` `combined`, `unit.key`
+`sel=…`, `unit.name` with the signs). Membership is per cell and exact for shared cells: a cell on a KG border
+is split by the KGs' shares and the expression is asked per share; an outline (protected area, Natura 2000
+site, upload) owns the cells whose centre lies inside. So `A.B` and `A-B` add up to `A` in every figure, a
+KG taken off its Gemeinde leaves exactly the other KGs, and two different KGs never intersect. Areas that
+do not meet answer 404 `nothing left`.
 
 **Exact and approximate.** A unit up to 48 bins (0.025°) is answered cell-exact at once; a combined unit is
 measured by its members' boxes, not their hull (two small KGs far apart stay exact). A larger unit is

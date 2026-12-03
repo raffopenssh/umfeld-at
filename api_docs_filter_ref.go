@@ -35,7 +35,8 @@ func neFilterRefHTML() string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(`<details class="fref" id="filter-fields"><summary>Filter reference — every field, its values, and the words that stand for them</summary>`)
+	b.WriteString(`<details class="fref" id="filter-fields"><summary>Search and filter reference — what the find box takes, how areas combine, every filter field and its words</summary>`)
+	b.WriteString(neSearchRefHTML() + `<h3 id="filter-ref">Filter</h3>`)
 	b.WriteString(`<p>A filter is <code>field</code> <code>operator</code> <code>value</code>, joined by <code>,</code> (and) and <code>|</code> (or): <code>d=wald,sl>=20|el>=1500</code>. ` +
 		`Ranges read <code>>=a</code>, <code><=b</code>, <code>a..b</code>; sets <code>=m1+m2</code>; a flag stands bare (<code>n2k</code>); ` +
 		`<code>field=unk</code> keeps the cells without a value; <code>k>=n</code> keeps only match clusters of at least n cells. ` +
