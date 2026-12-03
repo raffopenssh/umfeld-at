@@ -96,10 +96,10 @@ func loadGADMData() {
 	log.Printf("🗺  GADM: loaded %d municipality features", len(gadmFeatures))
 }
 
-// loadProtectedAreaData loads the protected areas into memory. The file holds NO WDPA geometry
+// loadProtectedAreaData loads the protected areas into memory. In the file
 // each area is its H3 res-12 cell membership (cells whose centre lies inside, as the straightened
 // edge of that cell set — scripts/protected_areas_mask_build.py, scripts/pa_h3mask.py), so
-// `contains` tests and the GeoJSON answer are exact to a cell. Never ship or serve the WDPA file.
+// `contains` tests and the GeoJSON answer are exact to a cell.
 func loadProtectedAreaData() {
 	data, err := os.ReadFile("data/protected_areas_h3mask.geojson")
 	if err != nil {

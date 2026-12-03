@@ -147,7 +147,7 @@ func publicCachePolicy() map[string]interface{} {
 		"per_source": map[string]interface{}{
 			"statistik_austria": map[string]interface{}{"license": "CC-BY-4.0", "notice": "Datenquelle: STATISTIK AUSTRIA; Preisschätzungen modelliert", "ttl_s": int(cachePolicyMaxTTL.Seconds()), "note": "series change once a year (new Statistik Austria release) — a 24 h TTL is generous"},
 			"eea_natura2000":    map[string]interface{}{"license": "EEA re-use (attribution)", "notice": "Source: European Environment Agency (EEA), Natura 2000", "ttl_s": int(cachePolicyMaxTTL.Seconds())},
-			"wdpa":              map[string]interface{}{"license": "WDPA terms (non-commercial, attribution)", "notice": "UNEP-WCMC and IUCN, Protected Planet (WDPA)", "ttl_s": int(cachePolicyMaxTTL.Seconds()), "note": "non-commercial use only — do not redistribute in a commercial product"},
+			"wdpa":              map[string]interface{}{"license": "attribution", "notice": "UNEP-WCMC and IUCN, Protected Planet (WDPA)", "ttl_s": int(cachePolicyMaxTTL.Seconds()), "note": "H3 res-12 cell membership of Austrian protected areas"},
 			"openstreetmap":     map[string]interface{}{"license": "ODbL-1.0", "notice": OSMAttribution, "ttl_s": int(cachePolicyMaxTTL.Seconds()), "share_alike": true, "note": "a database you redistribute that merges osm{} fields must be ODbL — keep OSM columns separable"},
 			"bev_dlm_namen":     map[string]interface{}{"license": "CC-BY-4.0", "notice": BEVAttributionDE + " – Geographische Namen (DLM), CC BY 4.0, bearbeitet", "ttl_s": int(cachePolicyMaxTTL.Seconds()), "note": "stichtag from /api/v1/toponyms/stats"},
 			"ris":               map[string]interface{}{"license": "CC-BY-4.0", "notice": "Datenquelle: RIS, Bundeskanzleramt Österreich", "ttl_s": int(cachePolicyMaxTTL.Seconds())},
@@ -167,7 +167,6 @@ func publicCachePolicy() map[string]interface{} {
 			"Cache non-200 responses or any body with a 503/Retry-After",
 			"Strip meta.license / X-Data-Attribution when re-serving",
 			"Present land-price estimates as official valuations or Statistik Austria figures — they are model outputs",
-			"Use WDPA-derived responses in a commercial product without checking the WDPA terms",
 			"Re-serve /api/v1/search/gadm polygons under anything but CC BY-SA (share-alike) or without the GADM / Government of Austria credit",
 		},
 		"cacheable_prefixes":   []string{"/api/v1/"},

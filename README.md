@@ -172,7 +172,7 @@ lists every source with licence, attribution and date (`api_license.go`):
 - OpenStreetMap (Geofabrik extract, Nominatim) — ODbL 1.0
 - Statistik Austria (Gemeinden, land prices) — CC BY 4.0
 - Natura 2000 (EEA) — EEA standard re-use policy (attribution)
-- WDPA (UNEP-WCMC / IUCN) — WDPA terms (non-commercial, attribution)
+- WDPA (UNEP-WCMC / IUCN) — attribution; served as H3 res-12 cell membership
 - RIS — Rechtsinformationssystem des Bundes — CC BY 4.0
 - INVEKOS (AMA / BML, aggregated by the subsidy peer) — CC BY 4.0
 - basemap.at Orthofoto — CC BY 4.0

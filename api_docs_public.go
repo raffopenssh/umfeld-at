@@ -257,7 +257,7 @@ GET /api/v1/natura2000/search?q=Wachau | ?type=A|B|C | ?list=all&limit=400
     A = Birds Directive (SPA), B = Habitats Directive, C = both. habitats[] are tags
     inferred from the site name (moor, floodplain, river, lake, forest, alpine, …).
 GET /api/v1/search/protected_area?contains_lon=&contains_lat= | ?q=Nationalpark | ?near_lon=&near_lat=
-    43 WDPA areas (national parks etc.); format=geojson gives each area as its H3 res-12 cell membership (cells whose centre lies inside, exact to a ~17 m cell; not the WDPA boundary). WDPA terms: non-commercial, no redistribution.
+    43 WDPA areas (national parks etc.); format=geojson gives each area as its H3 res-12 cell membership (cells whose centre lies inside, exact to a ~17 m cell).
 
 ## OpenStreetMap proximity (ODbL)
 
@@ -354,7 +354,7 @@ ETag/If-None-Match (a 304 costs nothing) and cache what you fetched (/api/v1/cac
 
 ## Attribution (short form; full texts in /api/v1/license)
   Statistik Austria: "Datenquelle: STATISTIK AUSTRIA" (CC BY 4.0; price estimates are modelled)
-  EEA: "Source: European Environment Agency (EEA), Natura 2000"      WDPA: UNEP-WCMC & IUCN (non-commercial)
+  EEA: "Source: European Environment Agency (EEA), Natura 2000"      WDPA: UNEP-WCMC & IUCN
   OpenStreetMap: "© OpenStreetMap contributors" (ODbL)                RIS: "Datenquelle: RIS, Bundeskanzleramt"
   BEV DLM-Namen: "Datenquelle: BEV – Geographische Namen (DLM), CC BY 4.0, bearbeitet"
   NE cells: "© BEV (CC BY 4.0), bearbeitet · observed layer © {OBS_NAME} (CC BY 4.0)" — statistics per cell, no object geometry
@@ -524,8 +524,8 @@ GET /api/v1/ne/cells?lon=15.0857&amp;lat=47.0665&amp;k=1&amp;format=json</pre>
 <a href="/api/v1/feedback?status=open">Feedback</a> ·
 <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a> · <a href="/lizenzen">Lizenzen</a></p>
 <p class="muted">Every response carries <code>meta.license</code> and an <code>X-Data-Attribution</code> header naming its own
-source; obligations differ (CC BY 4.0, EEA, WDPA non-commercial, ODbL). Datenquelle: STATISTIK AUSTRIA ·
-BEV – Geographische Namen (DLM) · © BEV (CC BY 4.0), bearbeitet · EEA Natura 2000 · protected areas: UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), <a href="https://www.protectedplanet.net/country/AUT">protectedplanet.net</a> (non-commercial use only, no redistribution; shown as an H3 cell mask, not the WDPA boundaries) ·
+source; obligations differ (CC BY 4.0, EEA, ODbL). Datenquelle: STATISTIK AUSTRIA ·
+BEV – Geographische Namen (DLM) · © BEV (CC BY 4.0), bearbeitet · EEA Natura 2000 · protected areas: UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), <a href="https://www.protectedplanet.net/country/AUT">protectedplanet.net</a> (shown as H3 res-12 cell membership) ·
 © OpenStreetMap contributors · RIS, Bundeskanzleramt · observed layer © <a href="{OBS_API}/">{OBS_NAME}</a> (CC BY 4.0) ·
 INVEKOS Schläge © AMA / BML (CC BY 4.0), per cell by <a href="{SUB_API}/">{SUB_NAME}</a> ·
 orthophoto: <a href="https://basemap.at/">basemap.at</a> (CC BY 4.0, Datenquelle: basemap.at; fetched by your browser only with the photo layer on). Not operated by or affiliated with Statistik Austria,

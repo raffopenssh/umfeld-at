@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """data/protected_areas_h3mask.geojson — the 43 protected areas behind /api/v1/search/protected_area
-and /api/v1/context, WITHOUT any WDPA geometry.
+and /api/v1/context.
 
     python3 scripts/protected_areas_mask_build.py <WDPA polygons>.geojson
 
 Each area is written as its H3 res-12 MEMBERSHIP (the product's cells whose centre lies inside,
 ~307 m² each; the straightened edge of that cell set, scripts/pa_h3mask.py) and only the
-attributes the endpoints answer with. The input (a WDPA extract with lower-case property names)
-is never committed. Same rule as scripts/ne_glyph_pa_build.py. Needs shapely 2 and h3 4.
+attributes the endpoints answer with. Input: a WDPA extract with lower-case property names.
+Same rule as scripts/ne_glyph_pa_build.py. Needs shapely 2 and h3 4.
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,6 +24,6 @@ for f in json.load(open(sys.argv[1]))['features']:
     pr['gis_area'] = round(pr['gis_area'], 2) if pr.get('gis_area') else pr.get('gis_area')
     out.append({'type': 'Feature', 'properties': pr, 'geometry': {'type': 'MultiPolygon', 'coordinates': polys}})
 json.dump({'type': 'FeatureCollection', 'name': 'protected_areas_h3mask',
-           'note': 'H3 res-%d cell membership (cells whose centre lies inside), not WDPA boundaries. Source: UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), www.protectedplanet.net; non-commercial use (WDPA terms).' % MASK_RES,
+           'note': 'H3 res-%d cell membership (cells whose centre lies inside). Source: UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), www.protectedplanet.net.' % MASK_RES,
            'features': out}, open('data/protected_areas_h3mask.geojson', 'w'), separators=(',', ':'), ensure_ascii=False)
 print(len(out), 'areas', sum(len(r) for f in out for p in f['geometry']['coordinates'] for r in p), 'verts')

@@ -78,8 +78,7 @@ die Katasterzusammensetzung <a href="https://github.com/raffopenssh/vtcseamless"
 Referenzimplementierung der Zellstatistik (<code>ne_cells</code>, in <a href="https://github.com/raffopenssh/vtcseamless-py">vtcseamless-py</a>)
 sind öffentlich. Eigene Texte, Grafiken und abgeleitete
 Daten (NE-Zellen, Veränderungssignal, Modellwerte) stehen unter <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
-(Namensnennung: „umfeld-at“) – soweit die jeweilige Quelle nichts Strengeres verlangt (WDPA: nur nicht-kommerziell;
-GADM Österreich: CC BY-SA 2.0, Weitergabe unter gleichen Bedingungen; OSM: ODbL). Alle verwendeten Datenquellen mit ihren Lizenzen und Pflichten: <a href="/lizenzen">Lizenzen</a>
+(Namensnennung: „umfeld-at“) – soweit die jeweilige Quelle nichts Strengeres verlangt (GADM Österreich: CC BY-SA 2.0, Weitergabe unter gleichen Bedingungen; OSM: ODbL). Alle verwendeten Datenquellen mit ihren Lizenzen und Pflichten: <a href="/lizenzen">Lizenzen</a>
 (maschinenlesbar <a href="/api/v1/license?format=json">/api/v1/license?format=json</a>).</p>
 <p class="muted">Stand: `+legalStand+`</p>`)
 

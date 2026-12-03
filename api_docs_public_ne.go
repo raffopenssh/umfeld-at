@@ -117,8 +117,8 @@ GET /api/v1/ne/glyph/admin                  outline collections the find box sel
                                             Natura 2000 rows; c = PA<site id> or PG<id>[zone letter][Land digit] for a park merged across
                                             Länder, its zones (p = parent, z = zone label) and its Land parts (zk = l); t = np bsp wild
                                             nup nsg ssg ram ruh lnsg lsg pfl glt loc; ha, bl = Land digits, in = the park it lies in,
-                                            x2 = Natura 2000 site of the same outline; WDPA terms: non-commercial, no redistribution — its outline
-                                            is its H3 res-12 cell membership, not the WDPA boundary).
+                                            x2 = Natura 2000 site of the same outline; its outline
+                                            is its H3 res-12 cell membership).
                                             Every row {c, n, bbox}
                                             (viewBox units); kinds{} = label + notice per collection; 1 h cache.
 GET /api/v1/ne/glyph/admin/outline?c=701    one unit's outline: {c, kind, n, d (SVG path, M…Z per ring, evenodd), bbox, notice};

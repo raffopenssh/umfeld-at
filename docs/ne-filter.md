@@ -327,7 +327,7 @@ grammar and three worked examples.
 | change state of a cell (confirmed / candidate, day) | `ne_change.go` deltas per KG | every KG with ≥ 2 sightings |
 | subsidy `cls cov bio rel chg dcov` | the subsidy peer H3 bins already in `neSubLRU` | national, per release |
 | Natura 2000 site polygons + codes/types | `data/natura2000_at.geojson.gz`, `ne_glyph_admin.json.gz` | national |
-| national parks (WDPA) | `data/protected_areas_h3mask.geojson` | national; **non-commercial licence — §6** |
+| national parks (WDPA) | `data/protected_areas_h3mask.geojson` | national; H3 res-12 membership |
 
 So height/slope/aspect/elevation **do not need a peer call at all** for ~87 % of KGs — they come out
 of the obs rows we already read for `v=obs` tiles. The peers are asked only for the fields the
@@ -640,11 +640,8 @@ the `ne_fidx` LRU hit rate on `the debug inflight page`.
 
 ## 6. Open points and later
 
-- **Protected areas licence:** WDPA is non-commercial (`glyph-find-contract.md` §2 rule 1) — fine for
-  a membership *bit* we derive? No: the bit is derived data under the same terms. v1 ships `pa` from
-  national park outlines of the Länder open-data portals (CC BY) where available, WDPA bit otherwise
-  **off** until replaced; `n2k` (EEA, free) is the v1 "protected" chip. Landschafts-/Naturschutzgebiete
-  = one `ne_glyph_admin_build.py` block each once a CC BY source per Land is collected.
+- **Protected areas:** a `pa` filter bit can be derived from the res-12 membership in the `pa`
+  collection (`scripts/pa_h3mask.py`); not built yet. `n2k` (EEA) is the v1 "protected" chip.
 - **LOD 2:** a res-7 filter index (`fidx7`, one national file ~16 k rows, histograms per field) would
   let the overview *dim* res-7 cells where no child could match. Cheap, later.
 - **Tree terms** (`ht`) veil the trees layer too? v1: the veil goes under trees always; revisit if
@@ -684,7 +681,7 @@ GET, zstd body kept as `samp_<name>.src` + `.etag` + `.meta`; observed-layer NEX
 2.7 MB zstd, built once per osm db). Image `NSMP`: ids9/lon9/lat9/start9 per res-9 run, `d10` per row, planar
 columns in `neFiltFields` order; zstd on disk (`data/ne_mvt/samp.bin`), decoded into an **anonymous mmap**
 (off-heap); size line `ne_mvt.sample` on the inflight page; rebuilt with the table or when a peer ETag moves
-(`neSampPeersCheck`, hourly). No `pa` column (WDPA, §6). (2) `fnat?f=`: d/o/chg-only one-group expressions keep the
+(`neSampPeersCheck`, hourly). No `pa` column yet (§6). (2) `fnat?f=`: d/o/chg-only one-group expressions keep the
 exact table; everything else = `neFnatSample` (`neFiltEval` over the sample, `fold9` cached per state+canonical
 form in `neSampFoldLRU`, `fold7` over the frame; `exact:false`, `sample:49`, `k>=` → `skipped[]`);
 `&res=9&bbox=` (≤ 2.5°) → `NSF9` binary. (3) Page: `fv9*` block veils res-9 dots in the mid band (full res on,

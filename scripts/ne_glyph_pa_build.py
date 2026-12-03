@@ -29,7 +29,6 @@ would name:
   7. Areas under 0.2 ha (a handful of res-12 cells) are left out.
   8. 'r' is the area's H3 res-12 MEMBERSHIP (the product's cells whose centre lies inside, ~307 m²
      each) as the straightened edge of that cell set, bbox is its box — scripts/pa_h3mask.py.
-     The WDPA file itself is never committed or served.
 
 Row: {c, n, t, ha, bl, p?, z?, p2?, z2?, zk?, in?, x?, x2?, bbox, r}   (zk = 'l': a Land part)
   c   PA<SITE_ID> (merged rows: the smallest) · PG<smallest SITE_ID of the park>[zone letter][Land digit | n] · …L<Land digit> a Land part
@@ -283,8 +282,7 @@ for u in units:
 # product's own cells, centre inside the area) belong to it, as the straightened edge of that cell
 # set — scripts/pa_h3mask.py (band fill, tolerance below the cell apothem, verified cell for cell).
 # Every consumer (veil, card, unit stats) tests res-12 cell centres against these rings, so the
-# rings ARE the membership list: nothing finer than a cell is carried. The WDPA file itself
-# (attributes, vertices) is never committed or served.
+# rings ARE the membership list: nothing finer than a cell is carried.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pa_h3mask import mask_rings
 def rings(g): return mask_rings(g)[0]

@@ -17,8 +17,8 @@
 //	            Bundesland below. Codes: 1 digit / 3 / 5.
 //	n2k       — Natura 2000 sites (EEA, data/natura2000_at.geojson.gz), code =
 //	            SITECODE (AT + 7), t = A birds · B habitats · C both, ha = area.
-//	pa        — protected areas (WDPA Austria without its Natura 2000 rows; non-commercial;
-//	            rings = H3 res-12 cell membership, never the WDPA file):
+//	pa        — protected areas (WDPA Austria without its Natura 2000 rows;
+//	            rings = H3 res-12 cell membership):
 //	            national / biosphere / nature parks, Naturschutz- and Landschaftsschutzgebiete,
 //	            Ramsar sites, … t = kind key. A park is ONE unit with its zones as children
 //	            (p = parent code, z = label under it), `in` = the park an area lies in,
@@ -115,13 +115,12 @@ var neGlyphAdminKinds = []neGlyphAdminKind{
 
 type neGlyphAdminFile map[string][]neGlyphAdminUnit
 
-// WDPA terms: attribution in the citation form below, no commercial use without UNEP-WCMC's
-// permission. The WDPA file is not passed on: a pa unit's rings are its H3 res-12 MEMBERSHIP — the
+// Attribution in the citation form below. A pa unit's rings are its H3 res-12 MEMBERSHIP — the
 // product's own cells whose centre lies inside (~307 m² each), written as the straightened edge of
 // that cell set (scripts/pa_h3mask.py: nothing finer than a cell is carried, verified cell for
 // cell). The outline endpoint, the veil and the unit stats all work on those rings and so agree
-// cell for cell. Never serve or commit the WDPA file itself.
-const neGlyphPANoticeBase = "UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), www.protectedplanet.net — shown as H3 cell membership (res 12, cells whose centre lies inside), not the WDPA boundaries; park zones joined; non-commercial use (WDPA terms)"
+// cell for cell.
+const neGlyphPANoticeBase = "UNEP-WCMC and IUCN, Protected Planet: The World Database on Protected Areas (WDPA), www.protectedplanet.net — shown as H3 cell membership (res 12, cells whose centre lies inside); park zones joined"
 
 // neGlyphPAVersion — the WDPA release the pa collection was built from ("December 2026"), "" before the load.
 var neGlyphPAVersion string
