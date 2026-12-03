@@ -155,7 +155,7 @@ known, or if the lookup fails, the res-7 hexagon under the point stands in.
 
 Every find landing (KG, admin unit, point — typed or from a bare `#kg=`/`#adm=`/`#pt=` link) ends in
 full resolution when the fit is deep enough (`landFull`: waits for the animation and any outline
-refit, then `hiOn()` if zoom ≥ `HI_MIN`, unless the overview was asked for via ⤢/`;nofull` or the
+refit, then `hiOn()` if zoom ≥ `HI_MIN`, unless the
 user moved meanwhile). Small units lift `ZMAX` to `HI_ZMAX` before the fit like `selectKG` does.
 
 ## Phone behaviour of the box (2026-11)

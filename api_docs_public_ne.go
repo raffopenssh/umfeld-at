@@ -521,13 +521,13 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           A.B + A-B = A. The page writes a pure union as #kg=…;adm=… (old links stay valid).
                           #pt=lon,lat[;pn=<label | sub>] a found point (address / name): dot + the KG under it
                           A bare #kg= / #adm= / #pt= (no ;at= / ;z=) lands like the find box: full resolution
-                          whenever the fit is deep enough (;nofull keeps the overview). ;z= / ;at= past the
+                          whenever the fit is deep enough. ;z= / ;at= past the
                           overview's deepest zoom (24×) land at full resolution too, like a pinch that crosses it.
       ;v=obs              profile (declared when absent; legacy ;v=chg reads as declared + ;change)
       ;change             change overlay (vermilion marks, any profile)
       ;diff | ;diff=raw   diff overlay (magenta marks where register and LiDAR disagree, any profile, near tiles
                           ≥110×; =raw lifts the corroboration filter)
-      ;full               full resolution (res-12 tiles)      ;nofull  no automatic full res at the deepest zoom
+      ;full               full resolution (res-12 tiles)      (;nofull in old links is ignored)
       ;trees              every tree as a ring of its crown (srtm apices; any profile; drawn from the near
                           tiles, ≥110×)
       ;sight              the tree finder (phones): one tap on the position button pins the reader's position at

@@ -578,7 +578,7 @@ func handleNEWhere(w http.ResponseWriter, r *http.Request) {
 			e0, n0 := neGlyphUnproj(cx+vw/2, cy-vh/2)
 			vbox = &[4]float64{w0, s0, e0, n0}
 			lod := neWhereLOD(z)
-			full := z >= neWhereHiMin && (sv.has("full") || (z > neWhereZMAX0 && !sv.has("nofull")))
+			full := z >= neWhereHiMin && (sv.has("full") || z > neWhereZMAX0)
 			view["zoom"], view["lod"], view["full"] = neRound(z, 2), lod, full
 			view["aspect"] = neRound(ar, 4)
 			view["bbox"] = []float64{neRound(w0, 5), neRound(s0, 5), neRound(e0, 5), neRound(n0, 5)}

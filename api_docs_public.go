@@ -102,7 +102,7 @@ This API answers "what is AROUND this point?" for any WGS84 coordinate in Austri
                                               rest; cell-exact at the near tiles, from the national 1-in-49 sample
                                               farther out, so every term works at every zoom   filter · glyph/fidx · glyph/fnat
   Selection                         #kg= #adm= (Gemeinde, Bezirk, Land, protected area PA…/PG…, Natura 2000 site; lists combine: #kg=a,b;adm=c = one area; set operations: #sel=PG….61253-k67401 — , ∪ · . ∩ · - −, see the find box below) #h3= #pt=lon,lat #q=<name> #cell=x,y ;tree=lon,lat (one tree, picked)
-  View                              ;full ;nofull ;screen ;z=<zoom> ;at=x,y,z ;open ;below ;card=fx,fy
+  View                              ;full ;screen ;z=<zoom> ;at=x,y,z ;open ;below ;card=fx,fy
   Card / peek                       the cell under the pointer: declared split, observed split, structures, change,
                                     diff, subsidy, trees — glyph/cell?lon=&lat=  ·  cell/{h3} (the rows)
   Link ▾ / export                   the hash verbatim is an export: stats/unit?share=<hash>&format=json|flat|csv — one row
