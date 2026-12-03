@@ -317,6 +317,10 @@ func handleNEGlyphAdmin(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "admin outlines unavailable", 503)
 		return
 	}
+	if q := r.URL.Query().Get("q"); q != "" { // name → code (ne_glyph_admin_find.go)
+		handleNEGlyphAdminFind(w, r, q)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "public, max-age=3600")

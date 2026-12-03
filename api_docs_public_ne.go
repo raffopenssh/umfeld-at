@@ -121,6 +121,9 @@ GET /api/v1/ne/glyph/admin                  outline collections the find box sel
                                             is its H3 res-12 cell membership).
                                             Every row {c, n, bbox}
                                             (viewBox units); kinds{} = label + notice per collection; 1 h cache.
+GET /api/v1/ne/glyph/admin?q=<name|code>[&limit=50]   name → area code without the list: {q, total, results[≤ 20: {c, n, kind, bbox (degrees
+                                            w,s,e,n), t?, ha?, parent?, zone?}]} — every word of q must be in the name (umlauts folded),
+                                            or q is the start of a code; exact names first. c goes into adm= / sel= / #adm=.
 GET /api/v1/ne/glyph/admin/outline?c=701    one unit's outline: {c, kind, n, d (SVG path, M…Z per ring, evenodd), bbox, notice};
                                             c = any code of the index (701, 10310, AT1103112); 24 h cache.
 GET /api/v1/ne/glyph/tile?lod=0|1|2&i=&j=[&v=obs|tree|chg|dif|rd|sub|subc][&raw=1][&t=] full-resolution PNG tile (lon/lat grid 0.025° / 0.01° / 0.1°): one hexagon

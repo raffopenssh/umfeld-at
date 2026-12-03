@@ -38,7 +38,10 @@ The service does two things:
 
 - AGENTS.md ≤ ~200 lines. New hard rule → one line under *Invariants* + pointer.
   Narrative/measurements → `docs/<topic>.md` + a routing-table row.
-- Client-facing docs: `llm.txt` (`/api/v1/docs/llm.txt`, `api_docs_public.go`) and the embedded
+- Client-facing docs: `llm.txt` (`/api/v1/docs/llm.txt`, `api_docs_llm.go`) = the SHORT guide every agent
+  reads (area × filter → output, upload, free key; ≤ 36 KB, `TestLLMGuide`) — a new capability gets ONE line
+  there and its long form in `reference.txt` (`/api/v1/docs/reference.txt`, `api_docs_public.go` + the NE
+  section in `api_docs_public_ne.go`); and the embedded
   NE docs (`/api/v1/docs/ne.md`, `ne-change.md`, `stats-envelope.md`, `qgis-layer.md`;
   `api_docs_public_ne.go`). They are served through `peerText` — write `{OBS_NAME}`,
   `{SUB_NAME}`, `{MAP_NAME}`, `{PUBLIC_URL}` and `<private>` instead of names, hosts, prefixes.
@@ -160,7 +163,7 @@ Cross-cutting
 | NE cells: product, container, triage, observers, coverage rule | `docs/ne-cells.md` (§triage first) | `ne_cells/`, `api_ne.go`, `api_ne_manifest.go`, `tests_py/` |
 | NE reports `/contrib/api/v1/ne/{kg}/report` (baseline, `since_last`, lossy) | `docs/ne-cells.md` §triage, §observers, §coverage | `api_ne_reports.go`, `peer_ne_ready.go`, `data/ne_cells/{kg}.reports.jsonl` |
 | NE change (`{kg}.chunks.zst`, `digest_ap`, confirmed/candidate, `chg` layer, `/ne/stats`, landing chart) | `docs/ne-change.md` | `ne_change.go`, `ne_change_declared.go`, `ne_change_passes.go`, `api_ne_change.go`, `api_ne_revisit.go`, `ne_cells/change.py` |
-| Glyph find box (`/`: KGs · Gemeinde/Bezirk/Land · protected areas (WDPA) · Natura 2000 outlines · BEV addresses · toponyms; adding an outline collection) | `docs/glyph-find-contract.md` | `ne_glyph_admin.go`, `ne_glyph_pa.go` + `scripts/ne_glyph_pa_build.py` (protected areas, WDPA: parks merged across Länder, zones/Land parts as chips), `addresses.go`, `scripts/ne_glyph_admin_build.py`, find block in `ne_glyph.go` |
+| Glyph find box (`/`: KGs · Gemeinde/Bezirk/Land · protected areas (WDPA) · Natura 2000 outlines · BEV addresses · toponyms; adding an outline collection) | `docs/glyph-find-contract.md` | `ne_glyph_admin.go` (+ `ne_glyph_admin_find.go`: `glyph/admin?q=` name → code for clients without the box), `ne_glyph_pa.go` + `scripts/ne_glyph_pa_build.py` (protected areas, WDPA: parks merged across Länder, zones/Land parts as chips), `addresses.go`, `scripts/ne_glyph_admin_build.py`, find block in `ne_glyph.go` |
 | Landing glyph (dots, hex faces, full-res tiles, views, trees, relief, subsidy, share links) · **soak test** · **phone load triage** (`?trace` recorder, emulated screencast, before-deploy `node --check`) | `docs/ne-glyph.md` (code map; §soak = one-line browser check of every state; §Paint budget + §Phone load triage) · `docs/ne-change.md` §6a–6c | `ne_glyph.go`, `ne_glyph_tile.go`, `ne_glyph_dif.go`, `ne_glyph_sub.go`, `ne_glyph_subpoly.go`, `ne_glyph_roads.go`, `ne_glyph_treerep.go` (+ `ne_glyph_treemerged.go`: merged tops `kd 5`, objections, notes, forced tile revalidation — §Tree card; relay `api_tree_report.go`: tree species/measure/add reports to the observed-layer peer, row *TREE REPORTS*), `ne_glyph_soak.js`, `ne_where.go` (+ `ne_glyph_where.go`: the `?dbg` panel = `/api/v1/ne/where` text) |
 | **Soak fails by the dozen / page gets no frames** (compositor stall: probe with frame meter, `KX=` bisect, `TRACE=` + `--trace` reader, soak step `jump`; never rerun the whole soak to test a guess) | `docs/ne-glyph.md` §No frames | `scripts/glyph_soak_probe.js`, `ne_glyph_soak.js` (`jump`, `framesGuard`), `ne_glyph.go` (`vbJump`, `svg.jmp`) |
 | **Glyph on a weak signal** (request deadlines + breaker in the page's one `fetch`, tree outbox `neg-ob` → relay `X-Idem` exactly-once, probe) | `docs/ne-glyph.md` §Weak signal | `ne_glyph.go` (`netGo`), `ne_glyph_outbox.go`, `api_tree_report_idem.go`, `scripts/glyph_net_probe.js` |
@@ -181,8 +184,8 @@ Cross-cutting
 | **Height change is measured only where re-flown** (`dh`/`dtm` gate: diff kinds, filter fields nodata, card) | `docs/ne-change.md` §6d *Re-flown gate* | `ne_als_gate.go`, `ne_glyph_dif.go` (`neDifKind`), `ne_glyph_fidx.go`, `ne_mvt_samp.go` |
 | INVEKOS subsidy layer (subsidy-peer H3 + IVP1 outline contracts, `v=sub|subc` tiles, `/ne/glyph/sub`) | `docs/invekos-subsidy-layer.md` | `ne_glyph_sub.go`, `ne_glyph_subpoly.go` |
 | NE public read API (H3-keyed, tokenless, `.nex`, word ban, K bucketing) | `docs/ne-public-api.md` | `ne_store.go`, `ne_h3.go`, `api_ne_public.go`, `api_ne_vocab.go`, `api_docs_public_ne.go` |
-| **"How the data was made"** (method note per layer: one text, collapsed on `/` and a section of `llm.txt`; change the sentence when a threshold, cadence or sample rate changes) | header comment of the file | `api_docs_method.go` |
-| Tiers, tokens, peers, `/api/v1/context`, public docs | `docs/api-tiers.md` | `api_tiers.go`, `peers.go`, `api_context.go`, `api_docs_public.go` |
+| **"How the data was made"** (method note per layer: one text, collapsed on `/` and §9 of `llm.txt`; change the sentence when a threshold, cadence or sample rate changes) | header comment of the file | `api_docs_method.go` |
+| Tiers, tokens, peers, `/api/v1/context`, public docs (`llm.txt` guide, `reference.txt` long form) | `docs/api-tiers.md` | `api_tiers.go`, `peers.go`, `api_context.go`, `api_docs_llm.go`, `api_docs_public.go` |
 | **Public fair-use gate** (per client address: requests, wire bytes, handler time, in-flight; global daily valve; `PUBLIC_GATE_*` env; 429 + Retry-After) | `docs/api-tiers.md` §Public fair-use gate | `public_gate.go`, `egress_stats.go` |
 | Impressum / Datenschutz / Lizenzen (`/impressum`, `/datenschutz`, `/lizenzen`) — keep in step with what the service really logs/stores | header comment of the file | `api_legal_pages.go`, `LICENSE` |
 | KG universe `/api/v1/kgs` | `docs/api-tiers.md` (last section) | `kg_universe.go`, `kg_universe_bbox.go`, `kg_bbox_index.go` |

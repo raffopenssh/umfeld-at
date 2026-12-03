@@ -59,6 +59,7 @@ var publicExactPaths = map[string]bool{
 	"/og.jpg":                        true,
 	"/api/v1/docs":                   true,
 	"/api/v1/docs/llm.txt":           true,
+	"/api/v1/docs/reference.txt":     true, // long form of llm.txt (api_docs_public.go)
 	"/api/v1/docs/cache-client.py":   true,
 	"/api/v1/docs/cache-client.js":   true,
 	"/api/v1/docs/ne.md":             true, // NE contract in public vocabulary (api_docs_public_ne.go)
@@ -323,7 +324,7 @@ func tierPrefixFor(r *http.Request) string {
 }
 
 func isDocsTextPath(p string) bool {
-	return p == "/llm.txt" || p == "/api/v1/docs/llm.txt" || p == "/api/v1/docs/examples" || p == "/api/v1/docs/ne.md" || p == "/api/v1/docs/ne-change.md" ||
+	return p == "/llm.txt" || p == "/api/v1/docs/llm.txt" || p == "/api/v1/docs/reference.txt" || p == "/api/v1/docs/examples" || p == "/api/v1/docs/ne.md" || p == "/api/v1/docs/ne-change.md" ||
 		p == "/api/v1/docs/cache-client.py" || p == "/api/v1/docs/cache-client.js"
 }
 

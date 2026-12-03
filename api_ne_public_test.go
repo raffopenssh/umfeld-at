@@ -103,7 +103,7 @@ func TestNEPublicWordBan(t *testing.T) {
 		t.Errorf("/api/v1/docs/ne-change.md: %v", bad)
 	}
 	// the public docs never mention the private prefix
-	for name, txt := range map[string]string{"ne.md": nePublicDocText(), "llm.txt": publicLLMText(nil), "index.html": publicDocsHTMLText(), "ne-change.md": nePublicChangeDocText()} {
+	for name, txt := range map[string]string{"ne.md": nePublicDocText(), "llm.txt": publicLLMText(nil), "reference.txt": publicRefText(nil), "index.html": publicDocsHTMLText(), "ne-change.md": nePublicChangeDocText()} {
 		if strings.Contains(txt, "/k/") || strings.Contains(txt, "UMFELD_TOKEN") {
 			t.Errorf("%s mentions the private prefix", name)
 		}

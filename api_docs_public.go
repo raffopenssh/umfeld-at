@@ -31,13 +31,23 @@ func publicBaseURL(r *http.Request) string {
 }
 
 func publicLLMText(r *http.Request) string {
-	rp := strings.NewReplacer("{NE}", publicNELLMSection, "{BASE}", publicBaseURL(r), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage, "{SEARCH_REF}", neSearchRefText(), "{FILTER_REF}", neFilterRefText(), "{METHOD}", publicMethodText())
-	return neSpliceCoverage(rp.Replace(publicLLMTemplate))
+	rp := strings.NewReplacer("{BASE}", publicBaseURL(r), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage, "{FILTER_REF}", neFilterRefText(), "{METHOD}", publicMethodText())
+	return rp.Replace(publicLLMTemplate)
 }
 
-const publicLLMTemplate = `# umfeld-at — context layers around a place in Austria (public API) — stage: {STAGE}
-base: {BASE}      docs: /api/v1/docs/llm.txt (this file)      licence: /api/v1/license (per source)
-stage {STAGE}: {STAGE_NOTE} — pin to what you read, send breakage to /api/v1/feedback.
+// publicRefText — /api/v1/docs/reference.txt: the long form llm.txt points into (every endpoint with
+// its answer shape, binary layouts, the landing page inventory, the peer contract). llm.txt
+// (api_docs_llm.go) is the short guide; a new capability gets a line there and its detail here.
+func publicRefText(r *http.Request) string {
+	rp := strings.NewReplacer("{NE}", publicNELLMSection, "{BASE}", publicBaseURL(r), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage, "{SEARCH_REF}", neSearchRefText(), "{FILTER_REF}", neFilterRefText(), "{METHOD}", publicMethodText())
+	return neSpliceCoverage(rp.Replace(publicRefTemplate))
+}
+
+const publicRefTemplate = `# umfeld-at — REFERENCE: every public endpoint in long form — stage: {STAGE}
+base: {BASE}      docs: /api/v1/docs/reference.txt (this file)      licence: /api/v1/license (per source)
+START WITH /api/v1/docs/llm.txt — the short guide (area × filter → figures, cells, trees; uploads; the free key).
+This file is what that guide points into: answer shapes, binary layouts, the landing page piece by piece, the
+contract for peers that report cells. stage {STAGE}: {STAGE_NOTE} — pin to what you read, send breakage to /api/v1/feedback.
 JSON, CORS *, gzip, ETag + Cache-Control. No key, no login. Please keep ≤ 5 req/s sustained per client.
 Over the demo limit (429)? POST /api/v1/key → a free key, no sign-up, nothing stored — see "Fair use" below.
 
@@ -594,7 +604,7 @@ GET /api/v1/ne/cells?lon=15.0857&amp;lat=47.0665&amp;k=1&amp;format=json</pre>
 <tr><td>Register autocomplete</td><td><code>/api/v1/lookup?q=</code></td><td>EDM / Statistik Austria</td></tr>
 <tr><td>Coverage, licences</td><td><code>/api/v1/ne</code> · <code>/api/v1/ne/manifest</code> · <code>/api/v1/kgs</code> · <code>/api/v1/license</code></td><td>—</td></tr></table>
 {NE}<h2>Documentation</h2>
-<p><a href="/api/v1/docs/llm.txt">Full reference (plain text, for humans and agents)</a> ·
+<p><a href="/api/v1/docs/llm.txt">API guide (plain text, for humans and agents)</a> · <a href="/api/v1/docs/reference.txt">full reference</a> ·
 <a href="/api/v1/docs/ne.md">NE cells</a> · <a href="/api/v1/docs/ne-change.md">change</a> ·
 <a href="/api/v1/docs/stats-envelope.md">unit stats &amp; export</a> · <a href="/api/v1/docs/qgis-layer.md">QGIS layer</a> ·
 <a href="https://github.com/raffopenssh/umfeld-at">source</a> ·
@@ -625,6 +635,13 @@ func servePublicLLM(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	_, _ = w.Write([]byte(peerText(publicLLMText(r))))
+}
+
+func servePublicRef(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write([]byte(peerText(publicRefText(r))))
 }
 
 func servePublicDocs(w http.ResponseWriter, r *http.Request) {

@@ -94,6 +94,7 @@ func RegisterAPIv1(mux *http.ServeMux) {
 	v1("/api/v1/docs/cache-client.js", handleV1CacheClientJS)
 	v1("/api/v1/docs", handleV1Docs)
 	v1("/api/v1/docs/llm.txt", handleV1DocsLLM)
+	v1("/api/v1/docs/reference.txt", servePublicRef) // the long form llm.txt points into (api_docs_public.go)
 	v1("/api/v1/docs/ne.md", serveNEPublicDoc)
 	v1("/api/v1/docs/ne-change.md", serveNEChangeDoc)
 	v1("/api/v1/docs/stats-envelope.md", serveNEStatsEnvelopeDoc) // the shared unit-stats answer shape (api_ne_stats_unit.go)
