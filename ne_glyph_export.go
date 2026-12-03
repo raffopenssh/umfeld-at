@@ -12,7 +12,8 @@
 //	                                          of the CURRENT VIEW (z 9–14); when the view
 //	                                          would exceed ~100 MB the link is replaced by
 //	                                          "view too big — zoom in" (xArchMB estimate).
-//	…/ne/stats/unit?share=#…&format=csv&key=[your key]   key optional, localStorage only.
+//	…/ne/stats/unit?share=#…&format=csv[&lt=…]           the link as it is copied
+//	key [your key]                                        optional, localStorage only, sent as a header only
 //	no key · demo budget                 [get a free key]   the key line (xKy): one tap → POST /api/v1/key
 //	free-…4x7q · in this browser          [remove]
 //
@@ -24,16 +25,23 @@
 //
 // The key and sharing: the share link (chain icon, curHash) never holds a
 // key — a recipient is anonymous until a limit, then gets an own free key.
-// Export URLs (menu links, the URL box, Sheets, .qgs) do carry it, and the
-// copy hint says so (xKn); on screen the key is masked (xMask) unless its
-// field has the focus. xTake strips #key= before anything reads the hash
-// and does not let a link's free key displace an issued one.
+// Export URLs (menu links, the URL box, Sheets, the tile URL, .qgs, the zip)
+// never hold it either: with a key in this browser they carry a LINK TOKEN
+// (export_link.go; xTok asks POST /api/v1/token with the key in a header when
+// the menu opens, xK appends `lt=`) — same account, bound to that table /
+// that area / that download, expiring. A link whose token has not arrived
+// works anonymously; a click that beats the answer waits for it (xTokWait).
+// On screen the key is masked (xMask) unless its field has the focus. xTake
+// strips #key= before anything reads the hash and does not let a link's free
+// key displace an issued one.
 //
 // The key gets there by typing it into that field or by opening an activation
 // link …/#key=<key> (xTake; accounts.go §member keys). With a key set, tree
 // reports carry it to our relay (obHdr, ne_glyph_outbox.go).
 //
-// Nothing in the menu is a fetch: links only; the export endpoint counts.
+// Nothing in the menu is an export fetch: links only; the export endpoint
+// counts. The one request the menu makes is the token question above (not
+// counted, nothing stored).
 // Docs: docs/ne-glyph.md row *EXPORT*, docs/stats-envelope.md, docs/qgis-layer.md.
 package main
 
@@ -78,12 +86,33 @@ function limNote(head,ra){var el=limEl();if(!el)return;if(!el.hidden&&el.getAttr
  el.innerHTML=XKI+'<span class="tx"><b>'+esc(head)+'</b><span>A free key goes on \u2014 no sign-up, nothing stored.</span></span><button type="button" class="x" data-a="x" aria-label="close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button><span class="ac"><button type="button" class="go" data-a="free">get a free key</button><button type="button" data-a="have">I have a key</button>'+(w?'<span class="wt">or wait '+w+'</span>':'')+'</span>';
  if(!el.onclick)el.onclick=function(e){var b=e.target.closest('button');if(!b)return;var a=b.getAttribute('data-a');if(a==='x'){lim.t=Date.now()+600000;limHide()}else if(a==='have'){limHide();lim.ask=1;xOpen(true);var i=tXM.querySelector('.url input');if(i)i.focus()}else if(a==='free'){b.disabled=true;xFree(function(){b.disabled=false})}};el.hidden=false;dbgLog('limit note')}
 function xFree(done){if(lim.busy)return;lim.busy=true;var fin=function(msg,ms){lim.busy=false;if(done)done();if(!tXM.hidden)xMenu();showHint(msg,ms||5000)};
- _fetch('/api/v1/key',{method:'POST',credentials:'omit',cache:'no-store'}).then(function(r){return r.json().then(function(j){if(!j||!j.key){fin(r.status===429?'no new key for now \u2014 try again in a few minutes':'no key for now \u2014 try again later');return}try{localStorage.setItem('ne.key',j.key)}catch(e){}var hit=lim.hit;lim.ask=0;lim.hit=0;lim.t=0;if(hit)limSet(true);limHide();fin('free key saved in this browser'+(hit?' \u2014 continuing':' \u2014 it is in every export link now'),5200);dbgLog('free key');if(hit&&typeof hi!=='undefined'&&hi.on&&typeof hiView==='function')setTimeout(function(){hiView(true)},400)})}).catch(function(){fin('no connection \u2014 no key for now')})}
+ _fetch('/api/v1/key',{method:'POST',credentials:'omit',cache:'no-store'}).then(function(r){return r.json().then(function(j){if(!j||!j.key){fin(r.status===429?'no new key for now \u2014 try again in a few minutes':'no key for now \u2014 try again later');return}try{localStorage.setItem('ne.key',j.key)}catch(e){}var hit=lim.hit;lim.ask=0;lim.hit=0;lim.t=0;if(hit)limSet(true);limHide();xTok();fin('free key saved in this browser'+(hit?' \u2014 continuing':' \u2014 exports now count on it'),5200);dbgLog('free key');if(hit&&typeof hi!=='undefined'&&hi.on&&typeof hiView==='function')setTimeout(function(){hiView(true)},400)})}).catch(function(){fin('no connection \u2014 no key for now')})}
 /* the key line of the menu: what this browser holds (never the whole key), or the way to a free one */
 var XKI='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>';/* lucide key-round */
 function xKy(){var k=xKey(),hit=lim.ask||lim.hit&&Date.now()-lim.hit<600000;if(!k)return XKI+(hit?'<span><span class="hit">demo limit reached</span> \u00b7 a key goes on: free, no sign-up, nothing stored</span>':'<span>no key \u00b7 demo budget</span>')+'<button type="button" class="'+(hit?'go':'')+'" data-a="free" title="a free key: larger budgets for the map and every export. No sign-up; nothing about you or the key is stored on the server \u2014 it is kept in this browser only">get a free key</button>';
- var lng=!!xLong(),kind=/^free-/.test(k)?'':lng?'key ':'mail key ';/* a free key names itself (free-…) */return XKI+'<span title="'+(lng?'in every export link':'links tree reports only')+' \u00b7 kept in this browser only">'+kind+'<b>'+esc(xMask(k))+'</b> \u00b7 '+(lng?'in this browser':'tree reports only')+'</span><button type="button" data-a="nokey" title="forget the key in this browser \u2014 exports are anonymous again">remove</button>'}
-function xK(u){var k=xKey();if(k.replace(/[^a-z0-9]/gi,'').length<=12)k='';/* a mail key (short) links tree reports only: it never rides in a link or a project file (accounts.go acctMailKeyMax) */return k?u+(u.indexOf('?')<0?'?':'&')+'key='+encodeURIComponent(k):u}
+ var lng=!!xLong(),kind=/^free-/.test(k)?'':lng?'key ':'mail key ';/* a free key names itself (free-…) */return XKI+'<span title="'+(lng?'exports from this browser count on this key \u2014 links, sheets and projects carry a link token made from it, never the key itself':'links tree reports only')+' \u00b7 kept in this browser only">'+kind+'<b>'+esc(xMask(k))+'</b> \u00b7 '+(lng?'in this browser':'tree reports only')+'</span><button type="button" data-a="nokey" title="forget the key in this browser \u2014 exports are anonymous again">remove</button>'}
+/* ── link tokens (export_link.go). ONE RULE: the key travels only in a request header; whatever lives in a URL or a file carries a link token
+   made from it (same account, bound to that one table / this area / that one download, expiring) — so a link, a sheet or a project that is
+   passed on never holds the key. Nothing here blocks: a link without its token works, on the demo budget, like anybody's.
+   xK(u)     u + &lt=<token> when this tab holds the token for exactly that URL, else u as it is
+   xTok()    asks POST /api/v1/token (X-Export-Key) for the tokens of the menu's links — when the ▾ button is pointed at and when the menu opens;
+             cached per URL (and view, for the tile URL) for this tab, dropped when the key changes; the open menu's links are then filled in
+   xTokWait  a click that beats the answer (rare: ~50 ms) waits for it, 2.5 s at most, then goes on with what there is
+   A mail key (short) links tree reports only: it never asks for tokens (accounts.go acctMailKeyMax). */
+var xt={m:{},k:'',p:null,n:0};
+function xTk(u){/* cache key: path + query; the two CSV links are one table; the tile URL's token is for the area in view */var o=pubOrigin();if(u.indexOf(o)===0)u=u.slice(o.length);u=u.replace('&download=1','');if(u.indexOf('{z}')>=0)u+='|'+xViewBox().map(function(v){return v.toFixed(2)}).join(',');return u}
+function xK(u){var k=xLong();if(!k||xt.k!==k)return u;var t=xt.m[xTk(u)];return t&&t.until>Date.now()+60000?u+(u.indexOf('?')<0?'?':'&')+'lt='+t.lt:u}
+function xPlain(){/* every link of the menu, without a token */var k=xt.k;xt.k='\u0000';var a=[],u=xUnit(),t=xArchT();try{if(u){a.push(xURL('json'),xURL('csv'),xURL('flat'))}a.push(xMVT(),xProj(),xArch(t,xViewKm2(t.box)<=XKM2?14:11))}catch(e){}xt.k=k;return a}
+function xTok(){var k=xLong();if(!k){xt.k='';xt.m={};return null}if(xt.k!==k){xt.k=k;xt.m={};xt.n=0}/* another key: its own tokens */
+ var all=xPlain(),ask=[],now=Date.now();for(var i=0;i<all.length;i++){var c=xt.m[xTk(all[i])];if(!c||c.until<now+600000&&!c.no)ask.push(all[i])}if(!ask.length)return xt.p;
+ if(xt.n>400){xt.m={};xt.n=0}/* bounded: a long session of many views */var o=pubOrigin(),keys=ask.map(xTk),bb=xViewBox();for(i=0;i<keys.length;i++)if(!xt.m[keys[i]]){xt.m[keys[i]]={lt:'',until:0,no:1};xt.n++}/* asked: not asked again while the answer is on its way */
+ var p=_fetch('/api/v1/token',{method:'POST',credentials:'omit',cache:'no-store',headers:{'X-Export-Key':k,'Content-Type':'application/json'},body:JSON.stringify({urls:ask.map(function(u){return u.indexOf(o)===0?u.slice(o.length):u}),bbox:bb})})
+  .then(function(r){return r.ok?r.json():null}).then(function(j){if(xt.k!==k)return;var l=j&&j.links||[];for(var i=0;i<keys.length;i++){var e=l[i];if(e&&e.lt)xt.m[keys[i]]={lt:e.lt,until:Date.parse(e.until)||Date.now()+3e6};else xt.m[keys[i]]={lt:'',until:Date.now()+(j?3e6:20000),no:1}/* no token for this one (an unknown key, a server without tokens): the link stays as it is; asked again later */}})
+  .catch(function(){for(var i=0;i<keys.length;i++)delete xt.m[keys[i]]}).then(function(){if(xt.p===p)xt.p=null;xHrefs()});xt.p=p;return p}
+function xTokWait(then){var p=xLong()?xTok():null;if(!p){then();return}var done=false,go=function(){if(done)return;done=true;then()};p.then(go,go);setTimeout(go,2500)}
+/* the open menu's links, rebuilt (a token arrived, the key was typed) */
+function xHrefs(){if(tXM.hidden)return;var as=tXM.querySelectorAll('a[data-f]');for(var i=0;i<as.length;i++){var f=as[i].getAttribute('data-f');as[i].href=xHref(as[i])}var lt=tXM.querySelector('.url .lt');if(lt)lt.hidden=(xUnit()?xURL('csv'):xMVT()).indexOf('lt=lt-')<0}
+function xHref(a){var f=a.getAttribute('data-f');return f==='pmtiles'?xArch(xArchT(),a.getAttribute('data-z')?11:14):f==='qgs'?xProj():xURL(f,f==='csv'?'&download=1':'')}
 /* the unit the table covers: the picked KG / Gemeinde / cell / point (share=, the hash verbatim) or, without one, the
    CURRENT VIEW as bbox= (+ the filter): cell-exact while it fits the index (≤ XBINS bins of 0.025°, api_ne_stats_unit.go
    neStatsMaxBins), farther out the server answers from the national 1-in-49 sample (approx:true) — the row says so (≈) */
@@ -111,7 +140,7 @@ function xArchT(){var h=unitHash(),u=h?h.split(';').filter(function(x){return!/^
 function xArchMB(t){return Math.max(0.1,xViewKm2(t.box)*0.17)}
 /* maxz 14 = every cell (z 9–14, ≤ XKM2 km²); maxz 11 = the overview from the national table, any area up to all of Austria (docs/qgis-layer.md) */
 function xArch(t,maxz){var f=xF();return xK(pubOrigin()+'/api/v1/ne/pmtiles?'+(t.u?'share='+encodeURIComponent('#'+t.u+(f?';f='+f:'')):'bbox='+t.box.map(function(v){return v.toFixed(4)}).join(',')+(f?'&f='+f:''))+'&maxz='+(maxz||14)+'&format=zip&view='+encodeURIComponent('#'+xView())+'&src=glyph')}
-/* a copied export URL carries the key (bookmarks, QGIS, Sheets): the hint says so — the share link (chain icon) never does */function xKn(){return xK('')?' \u00b7 includes your key':''}
+/* a copied export URL carries a link token when this browser holds a key — never the key; the share link (chain icon) carries neither */function xKn(s){return (s||'').indexOf('lt=lt-')>0?' \u00b7 counts on your key, without showing it':''}
 /* the key is shown masked (screenshots, a glance over the shoulder): whole only while its field has the focus */function xMask(k){return k.length>12?k.slice(0,5)+'\u2026'+k.slice(-4):k?k.slice(0,2)+'\u2026':''}
 function xCopy(s,msg){var done=function(ok){showHint(ok?msg:s)};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(s).then(function(){done(true)},function(){done(fallback(s))});else done(fallback(s))}
 function xMenu(){var u=xUnit(),t=xArchT(),mb=xArchMB(t),s='';
@@ -119,19 +148,23 @@ function xMenu(){var u=xUnit(),t=xArchT(),mb=xArchMB(t),s='';
  else s+='<div class="fm"><span class="lb">export</span><span class="off">pick a KG, Gemeinde, cell or point</span></div>';
  s+='<div class="fm q"><span class="lb">QGIS</span><a href="'+esc(xProj())+'" download data-f="qgs" title="QGIS project file (.qgs) of this view \u2014 live cells with legend, tree crowns, subsidy claims, roads, relief and orthophoto as in the picture; double-click to open">.qgs</a><button type="button" data-a="mvt" title="copy the vector-tile URL \u2014 paste it as a vector tile layer'+(xF()?'; only cells matching the filter':'')+'">tiles</button>'+(xViewKm2(t.box)<=XKM2?'<a href="'+esc(xArch(t))+'" target="_blank" rel="noopener" data-f="pmtiles" title="offline archive of '+t.n+', every cell, zoom 9\u201314 \u2014 about '+(mb<1?'1':Math.round(mb))+' MB. A zip: the .pmtiles, its style (.qml) and a project (.qgs) that opens it as in the picture">PMTiles</a>':'<a href="'+esc(xArch(t,11))+'" target="_blank" rel="noopener" data-f="pmtiles" data-z="11" title="'+t.n+' spans about '+Math.round(xViewKm2(t.box))+' km\u00b2 \u2014 too large for an archive of every cell (\u2264 '+XKM2+' km\u00b2, about '+Math.round(mb)+' MB); this one holds the overview, zoom 9\u201311, of the whole view. Zoom in for every cell.">PMTiles <span class="off">z\u2264\u202f11</span></a>')+'</div>';
  s+=ofRow();
- s+='<span class="url" title="copy this URL" data-a="url"><span class="u">'+(u?'<b>\u2026/ne/stats/unit</b>'+u.show+'<wbr>&amp;format=csv':'<b>\u2026/ne/mvt/</b>{z}/{x}/{y}.pbf'+(xF()?'?f=<b>'+esc(decodeURIComponent(xF()))+'</b>':''))+'</span><span class="k">&amp;key=<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your key (optional)" value="'+esc(xMask(xKey()))+'" aria-label="export key, optional, stays in this browser"></span><svg class="cp" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>';
+ s+='<span class="url" title="copy this URL" data-a="url"><span class="u">'+(u?'<b>\u2026/ne/stats/unit</b>'+u.show+'<wbr>&amp;format=csv':'<b>\u2026/ne/mvt/</b>{z}/{x}/{y}.pbf'+(xF()?'?f=<b>'+esc(decodeURIComponent(xF()))+'</b>':''))+'<span class="lt" title="a link token: this link counts on your key without showing it \u2014 for this table / this area only"'+((u?xURL('csv'):xMVT()).indexOf('lt=lt-')>0?'':' hidden')+'><wbr>&amp;lt=\u2026</span></span><span class="k" title="your key stays in this browser and is sent as a header only \u2014 links, sheets and projects carry a link token instead">key\u2002<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your key (optional)" value="'+esc(xMask(xKey()))+'" aria-label="export key, optional, stays in this browser"></span><svg class="cp" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>';
  s+='<div class="ky">'+xKy()+'</div>';
- tXM.innerHTML=s}
+ tXM.innerHTML=s;xTok()}
 /* ;export in the hash = the menu is open (share links restore it, applyHash passes quiet=true) */
 function xOpen(o,quiet){if(o===undefined)o=tXM.hidden;if(o){xMenu();var r=tKX.getBoundingClientRect(),vh=window.visualViewport?window.visualViewport.height:window.innerHeight,kk=tKX.parentNode;kk.classList.toggle('up',vh-r.bottom<300&&r.top>vh-r.bottom);tXM.hidden=false;tKX.setAttribute('aria-expanded','true');kk.classList.add('open');tXM.style.left='';tXM.style.right='';var mr=tXM.getBoundingClientRect(),kr=kk.getBoundingClientRect(),vw=document.documentElement.clientWidth||window.innerWidth,mw=mr.width,want=mr.left,lo=6,hi=vw-mw-6;if(hi<lo)hi=lo;if(want<lo||want>hi){want=Math.max(lo,Math.min(hi,want));tXM.style.right='auto';tXM.style.left=(want-kr.left)+'px'}var ax=kr.left+kr.width/2-want;tXM.style.setProperty('--ax',Math.max(12,Math.min(mw-12,ax))+'px')}else{tXM.hidden=true;tKX.setAttribute('aria-expanded','false');tKX.parentNode.classList.remove('open')}if(!quiet)setHash()}
 tKX.addEventListener('click',function(e){e.stopPropagation();closeTools();xOpen()});
+/* the tokens are asked for when the ▾ is pointed at / focused / touched: the menu opens with its links ready */
+['pointerenter','focus','touchstart'].forEach(function(t){tKX.addEventListener(t,function(){if(tXM.hidden&&xLong())xTok()},{passive:true})});
 tXM.addEventListener('click',function(e){if(e.target.tagName==='INPUT')return;var b=e.target.closest('[data-a],[data-f]');if(!b)return;var a=b.getAttribute('data-a');
- if(a==='free'){b.disabled=true;xFree();return}if(a==='nokey'){try{localStorage.removeItem(XK)}catch(x){}limSet(false);xMenu();showHint('key removed from this browser');return}
+ if(a==='free'){b.disabled=true;xFree();return}if(a==='nokey'){try{localStorage.removeItem(XK)}catch(x){}limSet(false);xt.m={};xt.k='';xMenu();showHint('key removed from this browser');return}
  if(a==='ofl'||a==='ofp'){xOpen(false);if(a==='ofp')ofPick();else ofToggle();return}
- if(a==='sheet'){xCopy('=IMPORTDATA("'+xURL('csv')+'")','Sheets formula copied'+xKn())}else if(a==='url'){xCopy(xUnit()?xURL('csv'):xMVT(),'URL copied'+xKn())}else if(a==='mvt'){xCopy(xMVT(),'tile URL copied'+(xKn()||' \u2014 add it as a vector tile layer in QGIS'))}else{dbgLog('export '+b.getAttribute('data-f'))}/* every exported view lands in the recent list, labelled like the file (ne_export_name.go) */var xl={json:'JSON',csv:'CSV',flat:'flat',qgs:'.qgs',pmtiles:'PMTiles',sheet:'Sheets',url:'URL',mvt:'tiles'}[a||b.getAttribute('data-f')];if(xl&&typeof vpKeep==='function')vpKeep(xl);xOpen(false)});
+ /* a click that beats the token (asked when the menu opened): copies wait for it; a link is held and followed with it — its tab is opened at once so no popup blocker minds */
+ var pend=!!(xt.p&&xLong());
+ if(a==='sheet'){xTokWait(function(){var s=xURL('csv');xCopy('=IMPORTDATA("'+s+'")','Sheets formula copied'+xKn(s))})}else if(a==='url'){xTokWait(function(){var s=xUnit()?xURL('csv'):xMVT();xCopy(s,'URL copied'+xKn(s))})}else if(a==='mvt'){xTokWait(function(){var s=xMVT();xCopy(s,'tile URL copied \u2014 add it as a vector tile layer in QGIS'+xKn(s))})}else{dbgLog('export '+b.getAttribute('data-f'));if(pend&&b.tagName==='A'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.button===0){e.preventDefault();var blank=b.target==='_blank',tab=null;if(blank){try{tab=window.open('about:blank','_blank')}catch(x){}if(tab){try{tab.opener=null}catch(x){}}}xTokWait(function(){var h=xHref(b);if(tab)tab.location.replace(h);else if(blank)window.open(h,'_blank','noopener');else{var l=document.createElement('a');l.href=h;l.download='';l.hidden=true;document.body.appendChild(l);l.click();l.remove()}})}}/* every exported view lands in the recent list, labelled like the file (ne_export_name.go) */var xl={json:'JSON',csv:'CSV',flat:'flat',qgs:'.qgs',pmtiles:'PMTiles',sheet:'Sheets',url:'URL',mvt:'tiles'}[a||b.getAttribute('data-f')];if(xl&&typeof vpKeep==='function')vpKeep(xl);xOpen(false)});
 tXM.addEventListener('focusin',function(e){if(e.target.tagName==='INPUT'){e.target.value=xKey();try{e.target.select()}catch(x){}}});tXM.addEventListener('focusout',function(e){if(e.target.tagName==='INPUT')e.target.value=xMask(xKey())});
 tXM.addEventListener('input',function(e){if(e.target.tagName!=='INPUT')return;try{var v=e.target.value.trim();if(v)localStorage.setItem(XK,v);else{localStorage.removeItem(XK);limSet(false)}}catch(x){}var ky=tXM.querySelector('.ky');if(ky)ky.innerHTML=xKy();
- var as=tXM.querySelectorAll('a[data-f]');for(var i=0;i<as.length;i++){var f=as[i].getAttribute('data-f');as[i].href=f==='pmtiles'?xArch(xArchT(),as[i].getAttribute('data-z')?11:14):f==='qgs'?xProj():xURL(f,f==='csv'?'&download=1':'')}});
+ xHrefs();/* at once: no link keeps the token of the key before */clearTimeout(xt.t);xt.t=setTimeout(xTok,450)/* typing or pasting: one question when it rests */});
 tXM.addEventListener('keydown',function(e){if(e.key==='Escape'){xOpen(false);tKX.focus();e.stopPropagation()}});
 document.addEventListener('pointerdown',function(e){if(!tXM.hidden&&!tXM.contains(e.target)&&!tKX.contains(e.target))xOpen(false)});
 `
