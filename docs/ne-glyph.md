@@ -553,6 +553,17 @@ lazy caches unlocked while a tile burst of one KG read them (`fatal error: concu
 write`, process restart mid-session). Now `rowsMu`/`deltasMu`, and `neChangeAppend` is copy-on-write
 (drops the loaded KG, next reader reloads) — `TestNEChangeProtocol` runs 8 readers under `-race`.
 
+**Picture ring ≥ 1 device px** (2026-12-03, `rg=2`): the exact clip below only adds up across a seam while the image's own
+rectangle edge lies OUTSIDE the seam pixel — a browser multiplies the clip's coverage with the rectangle's, so with a ring
+narrower than a device pixel the two neighbours sum to less than one and the page shows through (headless Chromium, DPR 1,
+`#sel=…;full;at=4564,1891,11`: LOD 2's 3 tile px = 0.3 px, 17 % missing, a pale grid; `plus-lighter` cannot cure it,
+`shape-rendering` and an SVG `<clipPath>` change nothing). The ring is now per LOD, `BLEED_PIC=[12,12,32]` =
+`neGlyphPicRing2`: one device px at the smallest scale each LOD is shown at, down to a ~280-device-px map. Asked with `rg=2`
+(`hiRG`: base, obs, tree sheet; own cache key; a page from before keeps its 3 px without it), LOD 2's cell list is padded
+to match (`neGlyphGeomPadOf`, the ring must hold real cells: the downscale filter reads it). **Never shrink a ring below
+one device px**; a new LOD or a lower `HI_MIN` needs the sum redone. Check: magenta backdrop on `.glyph-main` + `svg.glyph`,
+screenshot, no column/row brighter in R+B than its neighbours — at 400 px @1 z 8, 412 px @2.625 z 317, desktop z 11 and 111.
+
 **Picture tile seams**: base and `v=obs` tiles carry a 3-px ring but are translucent (alpha = dominance), so the ring two
 neighbours share composited twice — a band of other tone along every seam, 14 px at 2400×. Each picture is clipped to exactly its
 tile (`clip-path: inset(ring − var(--pe,0px))`; `--pe` is only the `?deep` panel's knob). Safari 26, checked with the panel: any

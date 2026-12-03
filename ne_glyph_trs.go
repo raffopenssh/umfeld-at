@@ -504,7 +504,7 @@ func neTrsPaintNat(img *image.Paletted, g *neGlyphTileGeom, bi, bj int, mode str
 // neTrsKey — the tile's cache key from the manifest's block gens ("" when a block has none: not kept).
 func neTrsKey(L neGlyphLOD, lod, i, j int, mode string, ds int) (string, bool) {
 	w, s, e, n := neGlyphTileBox(L, i, j)
-	key := fmt.Sprintf("tree/x4%s/%d/%d/%d/ds%d", mode, lod, i, j, ds)
+	key := fmt.Sprintf("tree/x4%s/%d/%d/%d/ds%d/r%g", mode, lod, i, j, ds, L.picRing())
 	ok := true
 	for _, k := range neTrsBlocksOf(L, w, s, e, n) {
 		g := "-"
@@ -553,7 +553,7 @@ func neTrsServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j 
 			return
 		}
 	}
-	g, tw, ts, te, tn, ok := neGlyphTileGeomBleed(L, i, j, neGlyphTilePicBleed)
+	g, tw, ts, te, tn, ok := neGlyphTileGeomBleed(L, i, j, L.picRing())
 	if !ok {
 		apiError(w, "tile geometry", 500)
 		return
@@ -631,7 +631,7 @@ func neTrsServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j 
 // neTrsBlocksOf — the blocks a tile reads: its own and the ones its ring reaches into across an EDGE. The ring's
 // corners lie under the diagonal neighbour's own picture, so those blocks are not fetched for a few pixels.
 func neTrsBlocksOf(L neGlyphLOD, w, s, e, n float64) (out [][2]int) {
-	ring := (neGlyphTilePicBleed/L.px + 0.15) * 0.00115
+	ring := (L.picRing()/L.px + 0.15) * 0.00115
 	fl := func(v float64, up bool) int {
 		if up {
 			return int(math.Floor(v/0.1 - 1e-9))

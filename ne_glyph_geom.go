@@ -29,6 +29,16 @@ import (
 
 const neGlyphGeomPad = 0.0005 // cells whose centre sits just across the edge still paint their half of the seam
 
+// neGlyphGeomPadOf — the pad of a LOD's cell list: the picture ring must hold real cells (the browser's downscale filter
+// reads it into the seam pixel), and LOD 2's wide ring (neGlyphPicRing2: 32 px = 3.2 frame units ≈ 0.0037° of longitude)
+// reaches far past the 0.0005° of the near LODs.
+func neGlyphGeomPadOf(lod neGlyphLOD) float64 {
+	if lod.px <= 10 {
+		return 0.004
+	}
+	return neGlyphGeomPad
+}
+
 type neGlyphTileCells struct {
 	ids  []uint64         // sorted, the tile box + neGlyphGeomPad
 	c    []float32        // 2 per cell: centre in frame units relative to the tile's unbleeded top-left (x0, y0)
@@ -157,7 +167,8 @@ func neGlyphTileCellsBuild(lod neGlyphLOD, i, j int) *neGlyphTileCells {
 		}
 		t.off[k] = off
 	}
-	ids, cs := neBoxCellsCentres(w-neGlyphGeomPad, s-neGlyphGeomPad, e+neGlyphGeomPad, n+neGlyphGeomPad)
+	pad := neGlyphGeomPadOf(lod)
+	ids, cs := neBoxCellsCentres(w-pad, s-pad, e+pad, n+pad)
 	t.ids = ids
 	t.c = make([]float32, 2*len(ids))
 	for k := range ids {

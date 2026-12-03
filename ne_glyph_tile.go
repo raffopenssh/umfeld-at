@@ -61,11 +61,29 @@ import (
 // 1 unit ≈ 87 m). LOD 0 for the overview of a few km, LOD 1 once single
 // cells should read (a res-12 hexagon ≈ 16 m across → 19 px).
 type neGlyphLOD struct {
-	deg float64
-	px  float64
+	deg  float64
+	px   float64
+	ring float64 // picture ring in tile px (handleNEGlyphTile, rg=2: neGlyphPicRing2); 0 = the 3 px of the first generation
 }
 
-var neGlyphLODs = []neGlyphLOD{{0.025, 40}, {0.01, 100}, {0.1, 10}}
+// picRing — the ring of this LOD's picture tiles (base, v=obs, the tree cell sheet).
+func (l neGlyphLOD) picRing() float64 {
+	if l.ring > 0 {
+		return l.ring
+	}
+	return neGlyphTilePicBleed
+}
+
+// neGlyphPicRing2 — rg=2, the ring per LOD (client BLEED_PIC, hiRG): at least ONE DEVICE PIXEL at the smallest scale the LOD
+// is shown at, in a window from ~280 device px wide. The client clips each picture to exactly its tile; a browser
+// multiplies the clip's coverage of a seam pixel with the coverage of the image's own rectangle, so while the ring is
+// narrower than a pixel the rectangle's edge falls inside the seam pixel and the two neighbours no longer add up to one —
+// the page shows through, a pale hairline on every seam (headless Chromium at DPR 1, LOD 2 at z 11: 3 tile px = 0.3 px,
+// 17 % missing; measured in a test page: gone from a ring of one pixel on). LOD 2 is shown from 0.37 device px per unit
+// (10 tile px per unit), LOD 0 / 1 from ~4.7 / 12.8.
+var neGlyphPicRing2 = [3]float64{12, 12, 32}
+
+var neGlyphLODs = []neGlyphLOD{{deg: 0.025, px: 40}, {deg: 0.01, px: 100}, {deg: 0.1, px: 10}}
 
 // neGlyphGroups — ns_groups GROUP_ORDER, the index of lu[9] / obs_lu[9].
 var neGlyphGroups = [9]string{"geb", "bau", "acker", "gruen", "wald", "wasser", "verkehr", "alpen", "sonst"}
@@ -297,9 +315,9 @@ const neGlyphTileBleed = 1
 const neGlyphTilePicBleed = 3
 
 // neGlyphTileBleedFor — the ring of a view's tile; mirrored by the client's hiTile (BLEED / BLEED_PIC).
-func neGlyphTileBleedFor(view string) float64 {
+func neGlyphTileBleedFor(lod neGlyphLOD, view string) float64 {
 	if view == "" || view == "obs" {
-		return neGlyphTilePicBleed
+		return lod.picRing()
 	}
 	return neGlyphTileBleed
 }
@@ -478,7 +496,7 @@ func neGlyphTileRenderFH(lod neGlyphLOD, i, j int, view string, raw bool, win ne
 	if view == "chg" && flt != nil {
 		m.flt = neFltMatcherFor(flt, time.Now().UnixNano())
 	}
-	g, w, s, e, n, ok := neGlyphTileGeomBleed(lod, i, j, neGlyphTileBleedFor(view))
+	g, w, s, e, n, ok := neGlyphTileGeomBleed(lod, i, j, neGlyphTileBleedFor(lod, view))
 	if !ok {
 		return nil, m
 	}
@@ -504,7 +522,8 @@ func neGlyphTileRenderFH(lod neGlyphLOD, i, j int, view string, raw bool, win ne
 			ids = g.cells.ids
 			neGlyphGeomPrewarmAround(lod, i, j)
 		} else {
-			ids = neBBoxCells(w-neGlyphGeomPad, s-neGlyphGeomPad, e+neGlyphGeomPad, n+neGlyphGeomPad)
+			pad := neGlyphGeomPadOf(lod)
+			ids = neBBoxCells(w-pad, s-pad, e+pad, n+pad)
 		}
 	}
 	var img image.Image
@@ -1119,6 +1138,10 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	L := neGlyphLODs[lod]
+	rg2 := q.Get("rg") == "2" && (view == "" || view == "obs" || view == "tree")
+	if rg2 {
+		L.ring = neGlyphPicRing2[lod] // the wide picture ring; a page from before asks without and keeps its 3 px
+	}
 	if tw, ts, te, tn := neGlyphTileBox(L, i, j); te < 9.4 || tw > 17.3 || tn < 46.3 || ts > 49.1 {
 		apiError(w, "tile outside Austria", 404)
 		return
@@ -1130,6 +1153,9 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 	neFidxWarmNoteTile(lod, i, j) // the filter index warms behind the near tiles (ne_glyph_fidx.go) — after the box check: a noted bin outside Austria jammed the warmer (one failing pick every 20 s, 2026-11-09)
 	key := fmt.Sprintf("%s/%d/%d/%d", view, lod, i, j)
 	noStore := false
+	if rg2 {
+		key += "/rg2"
+	}
 	if raw {
 		key += "/raw"
 	}

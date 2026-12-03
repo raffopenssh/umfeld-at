@@ -24,7 +24,7 @@ import (
 const (
 	neGlyphGeomDiskDir = "data/ne_geom"
 	neGlyphGeomDiskCap = int64(1 << 30) // 1 GB ≈ 450 LOD-2 tiles
-	neGlyphGeomDiskVer = "NGG1"
+	neGlyphGeomDiskVer = "NGG2" // 2: LOD 2 padded for the wide picture ring (neGlyphGeomPadOf)
 )
 
 var (

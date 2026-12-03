@@ -56,7 +56,8 @@ func TestNEGlyphGeomExact(t *testing.T) {
 			}
 			// the fast cell list is the exact polygonToCells set
 			w, s, e, n := neGlyphTileBox(lod, i, j)
-			ref := neBBoxCellsPoly(w-neGlyphGeomPad, s-neGlyphGeomPad, e+neGlyphGeomPad, n+neGlyphGeomPad)
+			pad := neGlyphGeomPadOf(lod)
+			ref := neBBoxCellsPoly(w-pad, s-pad, e+pad, n+pad)
 			if len(ref) != len(tc.ids) {
 				t.Errorf("lod%d %d/%d: fast %d cells, polygonToCells %d", li, i, j, len(tc.ids), len(ref))
 			} else {
