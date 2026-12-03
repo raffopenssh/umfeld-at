@@ -16,12 +16,18 @@ TileJSON: `/api/v1/ne/mvt.json` (lists every field). Zoom 9–15. Same data at t
 same zoom in both forms; an archive is just the tiles of one box, packed. Tiles
 are seam-free: a hexagon on a tile edge is in both tiles, QGIS clips it.
 
-If you have a key or token, send it as `?key=` / `X-Export-Key` / `Authorization:
-Bearer` (QGIS: *Referer/HTTP headers* in the connection, or append `?key=…` to the
-URL). Anonymous use works too — that is the demo budget. If a layer stops loading
+If you have a key, send it as a **header**: `X-Export-Key: <key>` or `Authorization:
+Bearer <key>` (QGIS: an *HTTP header* authentication configuration on the
+connection). A key does not belong in a URL or a file: links, tile URLs and project
+files carry a **link token** instead (`lt=…`) — it counts for your key without
+showing it, only for the table, the area or the download it was made for, and it
+expires. The map's export menu writes link tokens into everything it hands out;
+`POST {PUBLIC_URL}/api/v1/token` (see the API text) makes them for your own
+URLs. `?key=…` on a URL still works for scripts and old projects. Anonymous use
+works too — that is the demo budget. If a layer stops loading
 (QGIS log: `429`), take a **free key**: `curl -X POST {PUBLIC_URL}/api/v1/key`, or on
 the map *link ▾ → get a free key* and download the project again — a `.qgs` made
-with a key carries it on every layer. No sign-up; nothing about you or the key is
+with a key carries a link token for its area on every layer. No sign-up; nothing about you or the key is
 stored.
 
 ## Where the data comes from, by zoom
@@ -118,8 +124,15 @@ them: it opens on the same extent, with the same things switched on.
 
 What is in the file (some tens of KB of XML, nothing downloaded in advance).
 **Every layer of ours is fetched from this service** — cells, pictures, trees,
-relief — with your `?key=` on each URL if you passed one, so one identity covers
-the whole map; without a key the same URLs work anonymously. Only the two foreign
+relief — with a link token on each URL if you had a key, so one identity covers
+the whole map; without a key the same URLs work anonymously. The token is valid
+around the view the project was made for (the view and about as much again on
+every side, at least some 20 km) for three months; beyond that the layers go on
+loading, anonymously — export the project again for another area. **Passing the
+map on:** send the link of the view (the chain icon; it is also in *Project →
+Properties → Metadata*), not the file — whoever opens the link exports a project
+of their own. A file you forward keeps counting for you, within its area, until
+it expires. Only the two foreign
 basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
 
 - **Trees · crowns by height** — every tree as a ring of its crown, as on the
@@ -231,7 +244,9 @@ the *Layer styling* panel edits the rules (add your own on any field below).
    Min zoom 9, max zoom 15. (A TileJSON URL is **not** accepted as the connection
    URL — paste the `{z}/{x}/{y}` template.)
 3. Optional key: *Authentication* → add a configuration of type *HTTP header* with
-   `X-Export-Key: <key>`, or put `?key=<key>` after `.pbf` in the URL.
+   `X-Export-Key: <key>` (works everywhere, stays out of the project file's URLs).
+   The tile URL the map copies (*link ▾ → tiles*) already ends in `?lt=…`, a link
+   token for the area you were looking at — nothing else to configure.
 4. Add; the layer opens on the whole world with one grey symbol — zoom to Austria
    (z ≥ 9) and load the style: *Layer styling → ⋯ → Load style* from
    `{PUBLIC_URL}/api/v1/ne/mvt.qml?for=tiles` saved as a file (add `&share=` with a
@@ -246,7 +261,7 @@ tells you how much of an area is ready (`status: ready|warming|cold`, `eta_s`);
 `&prepare=1` queues the missing parts before you open the layer.
 
 **The trees by hand:** *Layer → Add Layer → Add WFS / OGC API Features Layer →
-New*, URL `{PUBLIC_URL}/api/v1/ne/mvt/ogc` (with `?key=…` if you have one,
+New*, URL `{PUBLIC_URL}/api/v1/ne/mvt/ogc` (with the *HTTP header* authentication of step 3 if you have a key,
 `?ht=20..` for a height range, `&f=…` for the trees of the cells that pass a
 filter), *Connect*, add `trees`, and tick *Only request
 features overlapping the view extent*. Zoom in first: a box over 40 km² is

@@ -155,15 +155,22 @@ Hinweis in der Karte oder <code>POST /api/v1/key</code>) einen kostenlosen Schl�
 Prüfsumme und weist sich damit selbst aus; es gibt keine Liste ausgestellter Schlüssel, kein Konto, keine Zuordnung zu einer Person, einem Gerät
 oder einer IP-Adresse und keine Aufzeichnung dessen, was mit ihm abgerufen wurde. Solange er benutzt wird, führt der Server für ihn – wie für
 anonyme Aufrufe (2.2) – ein Zählwerk nur im Arbeitsspeicher. Der Schlüssel liegt ausschließlich in Ihrem Browser (<code>localStorage</code>,
-<code>ne.key</code>; „remove“ im Export-Menü löscht ihn) und in den Links und Projektdateien, die Sie damit erzeugen. Die Karte sendet ihn mit
+<code>ne.key</code>; „remove“ im Export-Menü löscht ihn). <strong>Links, Tabellenformeln, Kachel-Adressen und Projektdateien enthalten den
+Schlüssel nicht</strong>, sondern eine daraus abgeleitete, befristete <strong>Link-Kennung</strong> (<code>lt=…</code>), die nur für die eine Tabelle,
+das eine Gebiet oder den einen Download gilt, aus der sich der Schlüssel nicht zurückrechnen lässt und zu der ebenfalls nichts gespeichert wird
+(sie wird über <code>POST /api/v1/token</code> erzeugt; der Schlüssel reist dabei nur als Kopfzeile). Wer eine solche Adresse oder Datei
+weitergibt, lässt deren Abrufe auf das eigene Kontingent zählen – zum Teilen dient der Link der Ansicht (Kettensymbol), der weder Schlüssel
+noch Kennung enthält. Der Server zählt je Link-Kennung und Tag, von wie vielen verschiedenen Netzadressen sie benutzt wurde (nur im
+Arbeitsspeicher, als nicht umkehrbare Kurzwerte, höchstens 64, täglich verworfen). Die Karte sendet den Schlüssel mit
 ihren eigenen Abrufen erst, nachdem in diesem Tab das Demo-Kontingent erreicht wurde (Merker im <code>sessionStorage</code>, <code>ne.keyed</code>).
-Schlüssel erscheinen nie im Protokoll. Er verliert nach etwa einem Jahr seine Gültigkeit.</p>
+Schlüssel und Link-Kennungen erscheinen nie im Protokoll. Er verliert nach etwa einem Jahr seine Gültigkeit.</p>
 <p><strong>Schlüsselinhaber (Konto):</strong> Die Nutzung ist ohne Schlüssel und anonym möglich. Wer von uns einen Schlüssel erhalten
 hat (im Export-Menü der Karte eingetragen oder über einen Aktivierungslink übernommen – der Schlüssel steht dabei im
 Adressteil nach <code>#</code>, der an keinen Server gesendet wird – und nur im <code>localStorage</code> Ihres Browsers
 gespeichert, <code>ne.key</code>; Leeren des Feldes entfernt ihn; oder als E-Mail-Schlüssel), nutzt den
-Dienst unter dem Konto dieses Schlüssels: Wir speichern je Konto und Tag Zählwerte (Anzahl und Art der Exporte, übertragene
-Datenmenge, Anzahl weitergereichter Baummeldungen) bis zu 800 Tage – keine IP-Adresse, keine Inhalte, keine abgefragten Orte. Ist im
+Dienst unter dem Konto dieses Schlüssels: Wir speichern je Konto und Tag Zählwerte (Anzahl und Art der Exporte, wie viele davon
+über Link-Kennungen kamen, die größte Zahl verschiedener Netzadressen, von denen eine einzelne Link-Kennung an diesem Tag benutzt wurde
+– nur diese Zahl –, übertragene Datenmenge, Anzahl weitergereichter Baummeldungen) bis zu 800 Tage – keine IP-Adresse, keine Inhalte, keine abgefragten Orte. Ist im
 Browser ein Schlüssel eingetragen, sendet die Karte ihn mit Baummeldungen an diesen Server; an {OBS_NAME} geht dann zusätzlich
 zur Kennung <code>reporter</code> nur ein gleichbleibendes <strong>Pseudonym des Kontos</strong> (HMAC-SHA-256, weder Schlüssel
 noch Name noch Adresse), von dem dort ein gesalzener Hash gespeichert wird; frühere Meldungen derselben Kennung werden dabei

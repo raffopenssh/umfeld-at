@@ -60,8 +60,19 @@ def test_lifecycle(tmp_path):
     listing = run(env, "keys", "org")
     assert "member 3" in listing and "org-2" in listing and "demo" not in listing
 
+    # void-links: the account's link tokens die, the keys stay; the number only goes up, close keeps it
+    keys_before = val(env, "EXPORT_KEYS")
+    run(env, "void-links", ok=False)
+    run(env, "void-links", "nobody", ok=False)
+    assert "anonymous" in run(env, "void-links", "org")
+    assert val(env, "ACCT_LINK_EPOCH") == "org:1" and val(env, "EXPORT_KEYS") == keys_before
+    run(env, "void-links", "org")
+    run(env, "void-links", "--all")
+    assert val(env, "ACCT_LINK_EPOCH") == "*:1,org:2"
+
     run(env, "close", "org", ok=False)  # needs --yes
     run(env, "close", "org", "--yes")
     assert ":org:" not in val(env, "EXPORT_KEYS") and "org-" not in val(env, "TREE_MAIL_KEYS") and val(env, "ACCT_REVOKED") == ""
     assert "abcd2345:solo" in val(env, "TREE_MAIL_KEYS") and ":demo:" in val(env, "EXPORT_KEYS")
     assert val(env, "ACCT_SECRET") == secret, "the secret must never change"
+    assert val(env, "ACCT_LINK_EPOCH") == "*:1,org:2", "an epoch is never taken back"

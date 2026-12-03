@@ -353,7 +353,7 @@ GET /api/v1/ne/mvt/ogc                      the TREES as points BY EXTENT — OG
                                             with a next link. Properties name, h (m), crown_d (m), species, vitality; id = the position.
                                             In QGIS: Layer → Add WFS / OGC API Features layer, or the project's "Trees as points
                                             (current view)" — it follows the canvas, so "save features as…" writes what is in view.
-GET /api/v1/ne/mvt.qgs?bbox=|kg=|adm=|share=[&f=][&key=]
+GET /api/v1/ne/mvt.qgs?bbox=|kg=|adm=|share=[&f=]
                                             a QGIS PROJECT (.qgs, a few KB): opens on the box (share= with ;at= = the page's view),
                                             the live tile layer with a legend of the page's toggles (declared/observed · change ·
                                             diff · trees · subsidy · roads, ticked as the hash says), relief ({OBS_NAME}), basemap.at
@@ -363,7 +363,7 @@ GET /api/v1/ne/pmtiles?bbox=|austria|kg=|h3=|adm=|share=[&minz=9&maxz=14][&f=]
                                             the same tiles for one area as a PMTiles v3 archive (offline QGIS); bbox=austria&maxz=11
                                             = the national overview (~30 MB). 202 + progress (HTML page for browsers, JSON for
                                             scripts) while building — the URL turns into the download; 413 above 1500 km² / 20 000 tiles at z ≥ 12,
-                                            kept 48 h. /api/v1/ne/pmtiles/jobs lists recent archives. Optional ?key= as for stats/unit.
+                                            kept 48 h. /api/v1/ne/pmtiles/jobs lists recent archives. A key goes in the header X-Export-Key; links carry a link token (lt=).
 GET /api/v1/ne/glyph/kg?kg=                 the KG's outline at res 12 (union of its majority cells, holes kept) as an SVG
                                             path d in viewBox units + bbox + cells; 404 until the KG is held; 1 h cache.
 Landing page GET / — the third way into land-use change, next to /ne/stats (figures) and layers=chg (cells).

@@ -18,6 +18,7 @@ restart that refuses no connection) or the next deploy.
   acct rotate <id>                           a second export key for the account (shown ONCE)
   acct rm-key <id> <hash prefix>             remove one export key entry
   acct revoke <id> <n> | unrevoke <id> <n>   switch one member key off / on
+  acct void-links <id> | --all               every link token of the account stops counting on it (the keys stay)
   acct noacct <name> [--undo]                an issued key that is no account (shared demo key)
   acct close <id>                            remove every key of the account from the env file
   acct unlink <id>                           the peer forgets the account's link (after close + deploy)
@@ -396,6 +397,37 @@ def cmd_revoke(env, api, a, on=True):
     after_edit(env, a, "member %d of %s %s" % (a.n, a.id, "revoked" if on else "valid again"))
 
 
+def link_epochs(env):
+    """ACCT_LINK_EPOCH=<id>:<n>,… (`*` = every token) → {id: n}; malformed entries under None."""
+    out = {}
+    for e in env.items("ACCT_LINK_EPOCH"):
+        i, _, n = e.rpartition(":")
+        if i and n.isdigit():
+            out[i] = int(n)
+        else:
+            out.setdefault(None, []).append(e)
+    return out
+
+
+def cmd_void_links(env, api, a):
+    """Link tokens are stateless: they die when the epoch they were made in is over.
+    The number only ever goes up — an entry is never removed, not even by `close`."""
+    if bool(a.id) == bool(a.all):
+        die("acct void-links <id>   or   acct void-links --all", 2)
+    aid = "*" if a.all else need_id(a.id)
+    if not a.all and aid not in {k.name for k in export_keys(env)}:
+        die("no export key for %s (acct list)" % aid)
+    ep = link_epochs(env)
+    if None in ep:
+        die("ACCT_LINK_EPOCH has entries that are not <id>:<n>: %s — fix them by hand first" % ", ".join(ep[None]))
+    ep[aid] = ep.get(aid, 0) + 1
+    env.set_items("ACCT_LINK_EPOCH", ["%s:%d" % (k, v) for k, v in sorted(ep.items())])
+    who = "every account and free key" if a.all else aid
+    print("links, sheets, tile URLs and projects made for %s so far become anonymous (demo budget); the keys keep working," % who)
+    print("the page makes new links by itself, a project is exported again.")
+    after_edit(env, a, "link tokens of %s voided (epoch %d)" % (who, ep[aid]))
+
+
 def cmd_noacct(env, api, a):
     ks = load_export(env)
     hit = [k for k in ks if k.name == a.name]
@@ -481,6 +513,10 @@ def cmd_doctor(env, api, a):
     check(not odd, "account ids are plain lower case" + (" — " + ", ".join(odd) if odd else ""))
     orphan = sorted({m.acct for m in mail_keys(env) if m.acct and m.acct not in ids})
     check(not orphan, "every mail key's acct= names an export key" + (" — missing: " + ", ".join(orphan) if orphan else ""), "typo? such mail keys still count, as an account without exports")
+    ep = link_epochs(env)
+    stray = sorted(k for k in ep if k not in (None, "*") and not ID_RE.match(k))
+    check(None not in ep and not stray, "ACCT_LINK_EPOCH entries are <id>:<n>" + (" — bad: " + ", ".join((ep.get(None) or []) + stray) if None in ep or stray else " (%d)" % len(ep)),
+          "acct void-links writes them; a number is only ever raised, an entry never removed")
     d = os.path.dirname(env.path) or "."
     copies = []
     for f in sorted(os.listdir(d)):
@@ -503,6 +539,9 @@ def cmd_doctor(env, api, a):
         inf = json.loads(urllib.request.urlopen(urllib.request.Request(api.base + api.prefix + "/api/v1/debug/inflight", headers={"Authorization": "Bearer " + api.token}), timeout=20).read())
         ac = (inf.get("caches") or inf).get("accounts") or {}
         check(ac.get("ledger_on_disk", False), "the ledger is on disk (%s day rows)" % ac.get("ledger_days"))
+        lt = (inf.get("caches") or inf).get("link_tokens") or {}
+        check(lt.get("on", False), "link tokens are on (links and projects carry them instead of keys)", "needs ACCT_SECRET and a deploy")
+        check(lt.get("epochs") == len([k for k in ep if k is not None]), "the running service has the env file's link epochs (%s live, %d in the file)" % (lt.get("epochs"), len([k for k in ep if k is not None])), "scripts/deploy.sh")
         check(not ac.get("reports_not_linked"), "the peer links our reports (%s linked, %s not)" % (ac.get("reports_linked"), ac.get("reports_not_linked")), "last warning: %s — ask the peer; reports are stored either way" % ac.get("last_warning"))
     except SystemExit:
         bad += 1
@@ -548,6 +587,7 @@ def main():
     cmd("rm-key", cmd_rm_key, ID, (["prefix"], {}), FORCE, edit=True, js=False)
     cmd("revoke", lambda e, p, a: cmd_revoke(e, p, a, True), ID, (["n"], {"type": int}), edit=True, js=False)
     cmd("unrevoke", lambda e, p, a: cmd_revoke(e, p, a, False), ID, (["n"], {"type": int}), edit=True, js=False)
+    cmd("void-links", cmd_void_links, OPT_ID, (["--all"], {"action": "store_true", "help": "every account and every free key"}), edit=True, js=False)
     cmd("noacct", cmd_noacct, (["name"], {}), (["--undo"], {"action": "store_true"}), edit=True, js=False)
     cmd("close", cmd_close, ID, YES, edit=True, js=False)
     cmd("unlink", cmd_unlink, ID, YES, FORCE)

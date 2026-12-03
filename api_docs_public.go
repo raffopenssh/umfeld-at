@@ -397,8 +397,19 @@ Demo limit and the free key: without a key you use the demo budget — generous,
 callers ever need. A 429 that a key would lift says so (JSON "free_key", header X-Key-Hint: free;
 a link opened in a browser gets a page with one button). To go on:
   curl -X POST {BASE}/api/v1/key      → {"key":"free-…","valid_until":"YYYY-MM-DD"}
-then add key=<key> to any URL (tables, =IMPORTDATA, tiles, archives, project files — a .qgs
-made with a key carries it on every layer) or send the header X-Export-Key: <key>. On the map:
+then send the header X-Export-Key: <key> (or Authorization: Bearer <key>) with your requests.
+A key belongs in a header, not in a URL or a file. Links and projects carry a LINK TOKEN, not
+your key: for a URL you hand on (a bookmark, =IMPORTDATA in a sheet, a tile URL, a download)
+  curl -X POST {BASE}/api/v1/token -H 'X-Export-Key: <key>' -d '{"urls":["/api/v1/ne/stats/unit?kg=63349&format=csv"]}'
+      → {"links":[{"lt":"lt-…","kind":"q","until":"…"}],"param":"lt"}     (≤ 12 URLs; "bbox":[w,s,e,n] = the area for tile URLs)
+and append lt=<token> to that URL. A token counts for your key without showing it, only for
+what it was made for — that one table (same unit, filter, format), the tiles and layers of that
+area, that one download — and it expires (tables about a year, areas three months, downloads an
+hour). Outside of that, or once expired, the URL answers like any anonymous request (header
+X-Link-Token says why) — it never breaks. Project files, TileJSON and the links inside answers
+are written with link tokens by the server, whichever way your key came in. key=<key> on a URL
+still works (scripts, old sheets and projects); a browser tab opened with it is sent on to the
+same URL with a token, so the key does not stay in the address bar. On the map:
 link ▾ → "get a free key", or paste a key you have into the key field there. No sign-up, no
 e-mail. Nothing about you or the key is stored: the key proves itself by its own checksum, the
 server keeps no list of keys and no record of what a key asked for; its counters live in memory

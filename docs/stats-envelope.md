@@ -116,6 +116,13 @@ Google Sheets: `=IMPORTDATA("{PUBLIC_URL}/api/v1/ne/stats/unit?kg=63330&format=c
 (the map's ▾ next to the link button copies this formula for the current view). Excel: Power Query →
 From Web, same URL. Several KGs in one sheet: `kg=63330,63331,…` → one row each.
 
+With a key: send it as the header `X-Export-Key`. A link or a sheet formula carries a **link
+token**, not your key — the map's menu appends one (`&lt=…`) by itself; for your own URL,
+`POST {PUBLIC_URL}/api/v1/token` with the header and `{"urls":["/api/v1/ne/stats/unit?kg=63330&format=csv"]}`
+returns it. The token counts for your key for exactly that table (unit, filter, format) and
+expires after about a year; a sheet with a lapsed or altered link keeps loading, as an anonymous
+request (`X-Link-Token` names the reason).
+
 Caching: `ETag`, `Cache-Control: max-age=600` (`no-store` while a bin is still building or a peer was
 down), CORS `*`, gzip. First call on a cold area builds the index bins (seconds; a Gemeinde up to a
 minute); afterwards milliseconds. Answers carry standard `RateLimit-*` headers.

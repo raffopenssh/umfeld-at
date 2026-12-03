@@ -8,7 +8,7 @@ issued:
 
 | Key | Env list | Account id |
 |---|---|---|
-| export key (links, `X-Export-Key`, the key field of the export menu) | `EXPORT_KEYS=key:name:rps:burst:daily` | `name` |
+| export key (`X-Export-Key`, the key field of the export menu; links carry link tokens made from it) | `EXPORT_KEYS=key:name:rps:burst:daily` | `name` |
 | mail key (`subscribe <key>`) | `TREE_MAIL_KEYS=key:name[:…][:acct=<id>]` | `acct=` if given, else `mail:<name>` |
 
 One holder with both → the mail keys carry `acct=<export key name>`; everything
@@ -45,6 +45,87 @@ are not.
   `refusals_with_hint`), `public_gate.limited`, `export_gate.limited`.
 - Keep anonymous generous: the note is for the few who hit a budget, never a
   wall in front of the map. Do not lower the demo budgets to push keys.
+
+## Link tokens — what links and files carry instead of a key (`export_link.go`)
+
+**One rule: a key travels only in a request header from its holder.** Whatever
+lives in a URL or a file — an export link, the URL box, a Sheets formula, a
+tile URL, a `.qgs`, the zip's project, TileJSON, the links inside OGC answers —
+carries a **link token** `lt=lt-<payload>-<mac>` (HMAC with `ACCT_SECRET`,
+base32: survives `neQGSEnc` untouched). Stateless: nothing is stored per token.
+The public docs say only "links and projects carry a link token, not your key".
+
+| Kind | Routes | Bound to | Lives | A forwarded one can cost its owner |
+|---|---|---|---|---|
+| `q` | `/ne/stats/unit` | hash of the canonical request (path, unit, `f`, `format`, every other parameter; not `src`, `download`, `pretty`) | 400 d | reloads of that ONE table, at the key's rate, until it expires — nothing else can be asked with it |
+| `p` | `/ne/mvt.json`, `/ne/mvt/…` (tiles, `relief`, `trees`, `pic`, `ogc`, `trees.geojson`, `cells.geojson`, `status`) | a box: the view + half of it on every side, ≥ 0.2°, whole centidegrees; a request counts when its tile / `bbox=` touches the box | 90 d | tiles and layers of that area (some 40 × 40 km around a KG view) for three months, inside the key's daily budget — the largest exposure of the three; `void-links` ends it |
+| `d` | `/ne/mvt.qgs`, `/ne/pmtiles` | hash of the canonical request (for pmtiles without `format`: zip, bare archive and poll are one) | 60 min | that one project / archive again within the hour |
+
+- **Subject** in the payload: account + a 4-byte binding to THAT `EXPORT_KEYS`
+  entry · account + member number · a free key's day + nonce · one of our own
+  named tokens. The token resolves to whatever that key is *today*
+  (`linkSubjectResolve`): same gate identity (`key:<id>` / `free:<nonce>`), same
+  buckets in all three gates, same ledger row. A token can never exceed or
+  bypass its key's budget — there is no second bucket (`TestLinkTokenBudget`).
+- **A token mints nothing.** `POST /api/v1/token` takes a KEY in `X-Export-Key`
+  / `Bearer` only (a token there, or a key in the query → 403); body
+  `{"urls":[≤ 12],"bbox":[w,s,e,n]}` → `{"links":[{"lt","kind","until"}…]}`.
+  Tokens are not accepted for tree reports, the offline announcement or
+  anything outside the routes above (`linkRouteKind` — THE list).
+- **Never an error:** expired, out of scope, void or forged → the request is
+  ANONYMOUS (demo budget) with `X-Link-Token: expired|scope|void|invalid;
+  answered without it`. A sheet or a project never breaks; it stops counting.
+- **Where tokens come from.** The page (`xTok`, on menu open). The server,
+  whenever it writes a credential into an answer (`linkArtefact`): always a `p`
+  token, also for a caller who came with raw `key=` or a `d` token. A browser
+  NAVIGATION (`Sec-Fetch-Mode: navigate`) with `?key=` → `303` to the same URL
+  with a token, not counted. Everything else with raw `key=` (curl,
+  `=IMPORTDATA`, QGIS, old sheets and projects) works exactly as before.
+- **Revocation without state:** `rm-key` / `rotate`+`rm-key` (the binding goes),
+  `revoke <id> <n>` (member), `FREE_KEYS_REVOKED` / `_NOT_BEFORE` / `FREE_KEYS=0`
+  kill the tokens with the key. To void the LINKS and keep the key:
+
+      scripts/acct void-links <id> [--deploy]      # ACCT_LINK_EPOCH=<id>:<n>, n only ever goes up
+      scripts/acct void-links --all                # `*`: every account and every free key
+
+  The page mints new ones by itself; a project is exported again.
+- **Caching:** an answer to a valid credential is never `public`
+  (`linkMiddleware` turns it `private`); artefacts with a token are `private,
+  no-store`. Anonymous answers are untouched.
+- **Logs:** `lt=` is redacted like `key=` (`acctURL` → request log, in-flight
+  list); stored feedback and field traces pass `credRedact`.
+- **Sharing** is the share link (chain icon): no key, no token. The `.qgs`
+  names it in its metadata ("Get your own copy of this map: …"); who opens it
+  exports under their own identity.
+
+### What counts (`TestBillingRoutes` — a new gated function without a row fails)
+
+Every billable request is exactly one of account(+member) / free nonce /
+anonymous address (`exportCredOf`). Per route: `billingRoutes` in
+`export_link_test.go`. Decisions:
+
+- **304 and empty (204) tiles count** as a request with 0 bytes — the gate
+  admitted them and the work was done (cells and companion layers alike).
+  Answers refused by a gate (429) count as `limited`, not as exports.
+- **The 303** of a browser navigation is not counted; what it leads to is.
+- **Archives:** the BUILD is the request, counted once when the job is created.
+  Progress polls (`poll=1`) count nothing. The download adds its bytes — and is
+  a request of its own only for somebody who did not start the build (or after
+  a restart, when nobody of this process did).
+- **TileJSON, `.qml`, OGC landing/collections** are metadata: not counted. The
+  tiles and items they lead to are, each once.
+- **Offline pack and tree reports** take the key as a header only; no token.
+- The ledger tells apart how a request came: `via` = `{q,p,d}` counts inside
+  `exports` (the rest presented the key), `link_fanout` = the most client
+  addresses ONE token was used from that day (capped at 64). Statement lines
+  *via shared links* / *widest link*; CSV columns `via_links,link_fanout`
+  (appended). Live: `link_tokens` on `$P/api/v1/debug/inflight` (`fan_out_top`;
+  ≤ 4096 tokens × ≤ 64 salted address hashes, RAM, per UTC day). Fan-out is a
+  signal, not a throttle — the key's own budget is the bound.
+- **Crash safety:** counts are added in memory; the file is a snapshot written
+  ≤ 20 s after the first count of a spell and at shutdown, as temp file → fsync
+  → rename → directory fsync. A kill without the shutdown flush loses at most
+  those seconds (under-billing, never double); a restart never counts twice.
 
 ## The tool: `scripts/acct`
 
@@ -127,7 +208,7 @@ history at the peer — no backfill. `account_warning` in the answer is logged
 
 ## Billing run
 
-    scripts/acct csv --month last > ledger.csv        # period,account,exports,table,tiles,archive,project,features,layers,offline,other,bytes,reports,limited
+    scripts/acct csv --month last > ledger.csv        # period,account,exports,table,tiles,archive,project,features,layers,offline,other,bytes,reports,limited,via_links,link_fanout
     scripts/acct statement <id> --month last          # per holder: totals, products, the peer's tree counts, per-day table
 
 Behind it (private tier): `GET $P/api/v1/accounts[/{id}]` with `since=&until=`
@@ -136,7 +217,7 @@ Behind it (private tier): `GET $P/api/v1/accounts[/{id}]` with `since=&until=`
 - `ledger` — ours, per month from `data/accounts/usage.json` (UTC days, ≤ 800
   days): `exports` (+ `kinds`: table · tiles · archive · project · features ·
   layers · offline = an area taken along in the map, announced once per chosen area as width × height, its `bytes` are the page's ESTIMATE — the pictures are ordinary public requests), `bytes`, `reports` (relayed POSTs; a batch counts once), `limited`
-  (429s, not in `exports`). Written ≤ once a minute and at shutdown. Anonymous
+  (429s, not in `exports`), `via` + `link_fanout` (§Link tokens). Written ≤ 20 s after a count and at shutdown (fsync + rename). Anonymous
   callers are never written.
 - `peer` — `{linked, reporters, reports, tree_versions, species, measures,
   added, retracted, trees, flags, first_ts, last_ts}`, counts only, fetched on
