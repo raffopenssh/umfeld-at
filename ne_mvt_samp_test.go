@@ -397,7 +397,7 @@ func TestNESampFnat(t *testing.T) {
 	for _, z := range []int{9, 11} {
 		x0, y0, _, _ := mvtTilesInBox(z, 13.1, 47.3, 13.1, 47.3)
 		tw, ts, te, tn := mvtTileBox(z, x0, y0)
-		gz := neMVTRenderSample(s, z, x0, y0, tw, ts, te, tn, neMVTZoomRes(z), e)
+		gz := neMVTRenderSample(s, z, x0, y0, tw, ts, te, tn, neMVTZoomRes(z), e, nil)
 		l := mvtDecodeGz(t, gz)
 		if len(l.Features) == 0 {
 			t.Fatalf("z%d: no features from the sample", z)
@@ -408,7 +408,7 @@ func TestNESampFnat(t *testing.T) {
 				t.Fatalf("z%d %v: n %d n_all %d approx %v d %v", z, f.Properties["h3"], n, nAll, f.Properties["approx"], f.Properties["d"])
 			}
 		}
-		if gz := neMVTRenderSample(s, z, x0, y0, tw, ts, te, tn, neMVTZoomRes(z), neFiltParse("d=geb")); len(mvtDecodeGz(t, gz).Features) != 0 {
+		if gz := neMVTRenderSample(s, z, x0, y0, tw, ts, te, tn, neMVTZoomRes(z), neFiltParse("d=geb"), nil); len(mvtDecodeGz(t, gz).Features) != 0 {
 			t.Fatalf("z%d: d=geb must drop every hexagon", z)
 		}
 	}

@@ -125,7 +125,9 @@ function xURL(fmt,extra){var b=xBase();if(!b)return '';return xK(b+'&format='+fm
 /* the active filter (the hash's ;f=) rides on every QGIS URL: tiles and archives then hold only the matching cells, like the veil.
    < > | are percent-encoded (mail clients and messengers stop linkifying at them; the server unescapes) */
 function xF(){var t=curHash().replace(/^#/,'').split(';');for(var i=0;i<t.length;i++)if(/^f=/.test(t[i])&&t[i].length>2&&!/^f=off:/i.test(t[i]))return linkSafe(t[i].slice(2).replace(/\+/g,'%2B'));return ''}
-function xMVT(){var f=xF();return xK(pubOrigin()+'/api/v1/ne/mvt/{z}/{x}/{y}.pbf'+(f?'?f='+f:''))}
+/* a selection is the map's mask: the tile URL carries it (u=, ne_mvt_mask.go) — QGIS gets the cells the legend counts */
+function xU(){var h=unitHash(),u=h?h.split(';').filter(function(x){return!/^f=/.test(x)}).join(';'):'';return(/^(kg|adm|sel)=/).test(u)?linkSafe(encodeURIComponent(u)):''}
+function xMVT(){var f=xF(),u=xU(),q=[];if(f)q.push('f='+f);if(u)q.push('u='+u);return xK(pubOrigin()+'/api/v1/ne/mvt/{z}/{x}/{y}.pbf'+(q.length?'?'+q.join('&'):''))}
 /* the QGIS project: the WHOLE hash (view, profile, overlays, filter, unit) — the server turns it into a .qgs that opens on this view with the same layers ticked (ne_mvt_qgs.go) */
 /* the view as a hash without the page-only tokens: the state a project is styled from */
 function xView(){return curHash().replace(/^#/,'').split(';').filter(function(t){return t&&t!=='export'&&t!=='open'&&t!=='min'&&t!=='below'&&t!=='screen'}).join(';')}

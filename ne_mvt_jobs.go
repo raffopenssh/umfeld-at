@@ -345,7 +345,7 @@ func nePMTBuild(j *nePMTJob) error {
 // semaphore is waited out rather than skipped.
 func neMVTTileRetry(z, x, y int, clip *[4]float64, expr *neFiltExpr) ([]byte, string, neMVTProgress, bool, error) {
 	for a := 0; ; a++ {
-		gz, key, p, complete, err := neMVTTile(z, x, y, -1, clip, expr)
+		gz, key, p, complete, err := neMVTTile(z, x, y, -1, clip, expr, nil)
 		if err != errBusy || a >= 30 {
 			return gz, key, p, complete, err
 		}

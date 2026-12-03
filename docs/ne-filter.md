@@ -179,7 +179,13 @@ visible everywhere because they are not what is being filtered — unless a tree
 Fading: the `.ov-flt` group transitions opacity .25 s on toggle; a *re-evaluation* swaps bitmaps
 without transition (a thumb drag must feel instantaneous, no cross-fade smear).
 
+Weights (2026-12-03): `.ov-flt` .76 alone, .62 with tree heights in colour (their ground veil `.thg` is
+already under it); a selection's veil over a filter .4 (.34 with both) — docs/ne-glyph.md *Veils stack*.
+
 ### 1c. Card and legend
+
+- **Filter × selection** (2026-12-03): the legend's profile and trees blocks count the selection inside the
+  filter, cell-exact (`area?u=&f=&full=1`), and every export agrees — docs/ne-glyph.md *In view × selection*.
 
 - The in-view legend gets a **filter block** (`.lg12` after the profile bar, before overlays):
   the expression in words (`height ≥ 8 m · slope 15–30° · (Natura 2000 or protected)`), the match

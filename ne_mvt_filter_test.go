@@ -68,8 +68,8 @@ func TestNEMVTFilter(t *testing.T) {
 		res := neMVTZoomRes(z)
 		x0, y0, _, _ := mvtTilesInBox(z, ll.Lng, ll.Lat, ll.Lng, ll.Lat)
 		bins := [][2]int{{0, 0}}
-		full, _ := neMVTRenderFromBlobs(z, x0, y0, bins, [][]byte{blob}, []string{"t"}, nil, nil)
-		filt, _ := neMVTRenderFromBlobs(z, x0, y0, bins, [][]byte{blob}, []string{"t"}, nil, expr)
+		full, _ := neMVTRenderFromBlobs(z, x0, y0, bins, [][]byte{blob}, []string{"t"}, nil, nil, nil)
+		filt, _ := neMVTRenderFromBlobs(z, x0, y0, bins, [][]byte{blob}, []string{"t"}, nil, expr, nil)
 		lf, lt := mvtDecodeGz(t, full), mvtDecodeGz(t, filt)
 		if len(lf.Features) == 0 {
 			t.Fatalf("z%d: no features in the unfiltered tile", z)
@@ -118,8 +118,8 @@ func TestNEMVTFilter(t *testing.T) {
 	var gotFull, gotFilt int
 	for x := x0; x <= x1; x++ {
 		for y := y0; y <= y1; y++ {
-			full, _ := neMVTRenderFromBlobs(z, x, y, [][2]int{{0, 0}}, [][]byte{blob}, []string{"t"}, nil, nil)
-			filt, _ := neMVTRenderFromBlobs(z, x, y, [][2]int{{0, 0}}, [][]byte{blob}, []string{"t"}, nil, expr)
+			full, _ := neMVTRenderFromBlobs(z, x, y, [][2]int{{0, 0}}, [][]byte{blob}, []string{"t"}, nil, nil, nil)
+			filt, _ := neMVTRenderFromBlobs(z, x, y, [][2]int{{0, 0}}, [][]byte{blob}, []string{"t"}, nil, expr, nil)
 			lf, lt := mvtDecodeGz(t, full), mvtDecodeGz(t, filt)
 			gotFull += len(lf.Features)
 			for _, f := range lt.Features {
@@ -143,6 +143,48 @@ func TestNEMVTFilter(t *testing.T) {
 	}
 	if gotFull == 0 || gotFilt == 0 || gotFilt >= gotFull || gotFilt > wantMatch {
 		t.Errorf("z14: full %d filtered %d matching %d", gotFull, gotFilt, wantMatch)
+	}
+	// a selection mask (u=): half the cells by longitude. layer(sel) ∪ veil(sel) = every cell, disjoint;
+	// with the filter the layer is selection ∧ filter and the veil its complement
+	mid := (b.Hdr.BBox[0] + b.Hdr.BBox[2]) / 2
+	um := &neMVTMask{key: "t", bbox: [4]float64{b.Hdr.BBox[0], b.Hdr.BBox[1], mid, b.Hdr.BBox[3]},
+		member: func(id uint64, lon, lat float64) float64 {
+			if lon <= mid {
+				return 1
+			}
+			return 0
+		}}
+	count := func(e *neFiltExpr) (n, bad int) {
+		for x := x0; x <= x1; x++ {
+			for y := y0; y <= y1; y++ {
+				gz, _ := neMVTRenderFromBlobs(z, x, y, [][2]int{{0, 0}}, [][]byte{blob}, []string{"t"}, nil, e, um)
+				for _, f := range mvtDecodeGz(t, gz).Features {
+					id, _ := neParseCellHex(fmt.Sprint(f.Properties["h3"]))
+					lon, _ := neCellCentre(id)
+					k := -1
+					for q := range ids {
+						if ids[q] == id {
+							k = q
+						}
+					}
+					in := lon <= mid && (e == nil || e.empty() || k >= 0 && mask[k] == 1)
+					if in == (e != nil && e.Veil) {
+						bad++
+					}
+					n++
+				}
+			}
+		}
+		return
+	}
+	veilOnly, veilExpr := &neFiltExpr{Veil: true}, neFiltParse("d=wald,sl>=10")
+	veilExpr.Veil = true
+	nSel, b1 := count(nil)
+	nOut, b2 := count(veilOnly)
+	nSelF, b3 := count(expr)
+	nOutF, b4 := count(veilExpr)
+	if b1+b2+b3+b4 != 0 || nSel == 0 || nOut == 0 || nSel+nOut != gotFull || nSelF == 0 || nSelF >= gotFilt || nSelF+nOutF != gotFull {
+		t.Errorf("mask: selection %d + veil %d (full %d), selection∧filter %d (filter %d) + veil %d; misplaced %d %d %d %d", nSel, nOut, gotFull, nSelF, gotFilt, nOutF, b1, b2, b3, b4)
 	}
 	// TileJSON carries the filter in the tile URL and the extra fields
 	rr := httptest.NewRecorder()

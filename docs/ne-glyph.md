@@ -262,8 +262,22 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   KGs) → the page's own res-7 figures stand. The change row stays on the chunk-log counts (`chgHTML`).
   **In view × selection** (`ivGet`, `ivKey`): the in-view legend's profile block counts only the cells inside
   the selection — the unit clipped to the view (`&clip=w,s,e,n`, `neStatsClip`; no clip when all of it is in
-  view), debounced, last answer kept while the next loads; header `N cells selected`. The overlay blocks
-  (change, diff, subsidy, trees) are tile sums and are headed `whole view · …` while a selection stands. The
+  view), debounced, last answer kept while the next loads; header `N cells selected`. **With a filter on**
+  the same request carries `&f=<canon>&full=1` (`ivFlt`, key `tok|clip|f`): the block shows the cells of the
+  selection INSIDE the filter (`N of M cells selected`), exact — the server's background pass
+  (`neStatsExactAsk`, also for filtered units now; `pending` → the page asks again every 1.5 s, ≤ 12 s, and
+  shows the sample's figures meanwhile). The **trees block** comes from the same answer (`ivTrees`: count,
+  mean, tallest, height bands — `in view · trees`); `treeBar` cuts the bar in 5 m bands when the trees sit in
+  a narrow window (`treeFine`: `ht>=40` is not one full bar). On a failed request the block falls back to the
+  whole-selection answer and says so. One request per state, a few hundred bytes — nothing more for a slow
+  phone to parse; a take-along pack holds the whole-selection answer (`ofPlan`). The exports say the same:
+  the table (`stats/unit?share=…;f=`) is that exact pass, the cell tiles and the project carry `u=<selection>`
+  (`ne_mvt_mask.go`, `xU`). The other overlay blocks
+  (change, diff, subsidy) are tile sums and are headed `whole view · …` while a selection stands.
+  **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): the
+  filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full
+  weights multiplied the map to white near full zoom; the far sheet (`FV_A` .62) is the reference. The QGIS
+  project follows (`neQGSVeilA`). The
   filter is not applied to it (its own block sits on top).
   **Cut lines open in place**: a card line ending in … (`.rw>.vl`, `.sub`, `.hd>b`) wraps on tap / click and
   folds back on the next (`wrEl`, classes `w-dec|w-ob|w-chg|w-sb|w-sub|w-hd` on the card, reset per subject).

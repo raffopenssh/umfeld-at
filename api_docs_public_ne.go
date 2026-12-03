@@ -339,6 +339,9 @@ GET /api/v1/ne/mvt/{z}/{x}/{y}.pbf          the cells as VECTOR TILES for QGIS /
                                             z 12–13 hexagons with ≥ 1 match, aggregates over the matching cells + n_all, match_pct,
                                             area_ha = the matching share; z 9–11 the same from the national 1-in-49 sample (approx=true,
                                             sample=49; every term, k>= excepted). &f=…&veil=1 = the complement, the veiled cells (z 12+). /api/v1/ne/mvt.json?f= = a TileJSON with the filter baked in.
+                                            ?u=<selection> (kg=…, adm=…, kg=…;adm=…, sel=… — a share link's unit part): only
+                                            the cells inside it, the cells stats/unit counts; with f= the selection inside
+                                            the filter; &veil=1 = everything else.
 GET /api/v1/ne/mvt/cells.geojson?bbox=w,s,e,n[&f=][&veil=1][&res=10|11]
                                             the cells of ONE VIEW as GeoJSON polygons, every attribute of the tiles + area_m2, lon,
                                             lat, match — a plain vector layer for identify, the attribute table and processing tools.

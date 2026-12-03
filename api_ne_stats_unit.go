@@ -1154,15 +1154,21 @@ func neStatsOwn(u *neStatsUnit, expr *neFiltExpr) (*neStatsEnvelope, int, *neSta
 	filt := expr != nil && !expr.empty()
 	// a large unit computed cell-exact in the background (below): kept longer,
 	// served stale while it is recomputed
-	if b, ok := neStatsLRU.get("x/" + key); ok && len(b) > 8 && !filt {
+	if b, ok := neStatsLRU.get("x/" + key); ok && len(b) > 8 {
 		ts := time.Unix(int64(binary.LittleEndian.Uint64(b)), 0)
 		var e neStatsEnvelope
-		if json.Unmarshal(b[8:], &e) == nil {
+		var cells *neStatsCells
+		if filt {
+			if cb, ok := neStatsLRU.get("ids/x/" + key); ok && len(cb) > 5 {
+				cells = &neStatsCells{body: cb[5:], scale: int(cb[0]), n: int(binary.LittleEndian.Uint32(cb[1:]))}
+			}
+		}
+		if (!filt || cells != nil) && json.Unmarshal(b[8:], &e) == nil {
 			e.AgeS = int(time.Since(ts).Seconds())
 			if time.Since(ts) > neStatsExactTTL {
-				neStatsExactAsk(key, u)
+				neStatsExactAsk(key, u, expr)
 			}
-			return &e, 0, nil
+			return &e, 0, cells
 		}
 	}
 	if b, ok := neStatsLRU.get(key); ok && len(b) > 8 {
@@ -1182,8 +1188,10 @@ func neStatsOwn(u *neStatsUnit, expr *neFiltExpr) (*neStatsEnvelope, int, *neSta
 	acc, code := neStatsCompute(u, expr)
 	approx, pending := false, false
 	if code == 413 {
-		if !filt && !u.noExact {
-			pending = neStatsExactAsk(key, u)
+		// cell-exact in the background — filtered units too (a rare match is
+		// invisible to the sample): the page's legend and the export read one memo
+		if !u.noExact {
+			pending = neStatsExactAsk(key, u, expr)
 		}
 		// too large for the bins: the national 1-in-49 sample answers, ×49 (docs/ne-filter.md §8)
 		if sp := neSampGet(); sp != nil {
@@ -1218,10 +1226,37 @@ func neStatsOwn(u *neStatsUnit, expr *neFiltExpr) (*neStatsEnvelope, int, *neSta
 	return e, 0, cells
 }
 
+// neStatsOwnWait — neStatsOwn, but a cell-exact pass that is pending gets up
+// to d to land (the page's legend, an export click): the sample's figures
+// only when the pass takes longer than that.
+func neStatsOwnWait(u *neStatsUnit, expr *neFiltExpr, d time.Duration) (*neStatsEnvelope, int, *neStatsCells) {
+	e, code, cells := neStatsOwn(u, expr)
+	if code != 0 || e == nil || e.Coverage["exact"] != "pending" {
+		return e, code, cells
+	}
+	canon := ""
+	if expr != nil {
+		canon = expr.Canonical()
+	}
+	neStatsExactMu.Lock()
+	done := neStatsExactWait["own/"+u.kind+"/"+u.key+"/"+canon]
+	neStatsExactMu.Unlock()
+	if done != nil {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-done:
+			return neStatsOwn(u, expr)
+		case <-t.C:
+		}
+	}
+	return e, code, cells
+}
+
 // the background pass for large units: one worker, a bounded queue
 var (
 	neStatsExactMu   sync.Mutex
-	neStatsExactWait = map[string]bool{}
+	neStatsExactWait = map[string]chan struct{}{}
 	neStatsExactCh   chan func()
 	neStatsExactN    [2]int64 // done, refused (queue full)
 )
@@ -1229,20 +1264,24 @@ var (
 // neStatsExactAsk — queue the cell-exact pass of a unit beyond neStatsMaxBins.
 // true = it is queued or running (the answer will come); false = not possible
 // (too large even for the pass, queue full).
-func neStatsExactAsk(key string, u *neStatsUnit) bool {
+func neStatsExactAsk(key string, u *neStatsUnit, expr *neFiltExpr) bool {
 	neStatsExactMu.Lock()
 	defer neStatsExactMu.Unlock()
-	if neStatsExactWait[key] {
+	if neStatsExactWait[key] != nil {
 		return true
 	}
 	if neStatsExactCh == nil {
 		neStatsExactCh = make(chan func(), neStatsExactQueue)
-		go func() {
-			for f := range neStatsExactCh {
-				f()
-			}
-		}()
+		for w := 0; w < 2; w++ { // two: a filtered pass (cheap) never waits behind a whole Bezirk
+			go func() {
+				for f := range neStatsExactCh {
+					f()
+				}
+			}()
+		}
 	}
+	filt := expr != nil && !expr.empty()
+	done := make(chan struct{})
 	// a queued job must not pin the unit's declared views: it rebuilds the unit from its token
 	tok := neStatsUnitToken(u)
 	if tok != "" && tok != "h3="+u.key {
@@ -1262,18 +1301,24 @@ func neStatsExactAsk(key string, u *neStatsUnit) bool {
 			neStatsExactMu.Lock()
 			delete(neStatsExactWait, key)
 			neStatsExactMu.Unlock()
+			close(done)
 		}()
-		acc, code := neStatsComputeMax(u, nil, neStatsExactBins)
+		acc, code := neStatsComputeMax(u, expr, neStatsExactBins)
 		if code != 0 || acc.partial > 0 {
 			if code == 413 { // never fits: remember, so it is not asked again and again
 				neStatsLRU.put("xno/"+key, []byte{1})
 			}
 			return
 		}
-		e := neStatsEnvelopeOf(u, nil, acc, false)
+		e := neStatsEnvelopeOf(u, expr, acc, false)
 		b, _ := json.Marshal(e)
 		buf := make([]byte, 8, 8+len(b))
 		binary.LittleEndian.PutUint64(buf, uint64(time.Now().Unix()))
+		if filt {
+			body := neStatsCellsBody(acc.ids)
+			hdr := binary.LittleEndian.AppendUint32([]byte{1}, uint32(len(acc.ids)))
+			neStatsLRU.put("ids/x/"+key, append(hdr, body...))
+		}
 		neStatsLRU.put("x/"+key, append(buf, b...))
 		neStatsExactMu.Lock()
 		neStatsExactN[0]++
@@ -1284,7 +1329,7 @@ func neStatsExactAsk(key string, u *neStatsUnit) bool {
 	}
 	select {
 	case neStatsExactCh <- job:
-		neStatsExactWait[key] = true
+		neStatsExactWait[key] = done
 		return true
 	default:
 		neStatsExactN[1]++
@@ -1942,7 +1987,13 @@ func handleNEStatsUnit(w http.ResponseWriter, r *http.Request, gateID string) {
 	envs := make([]*neStatsEnvelope, 0, len(units))
 	partial := false
 	for ui, u := range units {
-		e, code, cells := neStatsOwn(u, expr)
+		// an export is a deliberate click: the cell-exact pass of a large unit gets
+		// some seconds (one unit; the page's legend has usually put it in the memo)
+		wait := time.Duration(0)
+		if len(units) == 1 {
+			wait = 12 * time.Second
+		}
+		e, code, cells := neStatsOwnWait(u, expr, wait)
 		if code == 0 && filt && cells != nil {
 			askPeers(ui, u, cells)
 		}
@@ -2102,7 +2153,10 @@ func handleNEGlyphArea(w http.ResponseWriter, r *http.Request) {
 			expr = x
 		}
 	}
-	if expr != nil {
+	// full=1 — every figure of the matching cells (the legend's bars: land use
+	// and trees of the selection inside the filter), not the light count
+	full := r.URL.Query().Get("full") == "1"
+	if expr != nil && !full {
 		if out, code := neStatsReadout(units[0], expr); code == 0 {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			if p, _ := out["pending"].(bool); p {
@@ -2118,7 +2172,11 @@ func handleNEGlyphArea(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	e, code, _ := neStatsOwn(units[0], expr)
+	wait := time.Duration(0)
+	if full {
+		wait = 2500 * time.Millisecond
+	}
+	e, code, _ := neStatsOwnWait(units[0], expr, wait)
 	if code != 0 || e == nil {
 		w.Header().Set("Retry-After", "30")
 		apiError(w, "not available", 503)

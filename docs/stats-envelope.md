@@ -48,8 +48,8 @@ do not meet answer 404 `nothing left`.
 
 **Exact and approximate.** A unit up to 48 bins (0.025°) is answered cell-exact at once; a combined unit is
 measured by its members' boxes, not their hull (two small KGs far apart stay exact). A larger unit is
-answered at once from the national 1-in-49 sample (`coverage.approx: true`) and, without `f=`, computed
-cell-exact in the background: `coverage.exact: "pending"` says so, the answer is not cacheable, and the same
+answered at once from the national 1-in-49 sample (`coverage.approx: true`) and — with or without `f=` — computed
+cell-exact in the background (a single unit's table waits up to 12 s for it, so most answers are exact at once): `coverage.exact: "pending"` says so, the answer is not cacheable, and the same
 URL returns the exact figures (no `approx`) a minute or so later.
 
 ## 2. Envelope

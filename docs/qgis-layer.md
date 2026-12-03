@@ -106,6 +106,18 @@ you) — and the layer holds only what the map leaves un-veiled:
 `&veil=1` next to `f=` turns a tile into the **complement** — the cells the
 filter leaves out (zoom 12+; empty below).
 
+**A selection as the mask.** `u=<selection>` — the unit part of a share link:
+`kg=67401`, `adm=61253`, `kg=67401;adm=PG555597879B` (their union), `sel=…` — keeps
+only the cells **inside** it, by the very membership `/api/v1/ne/stats/unit` counts
+(a cell belongs by its centre). Alone or next to `f=`: the layer is then the selection
+inside the filter, the cells the map leaves un-veiled and the legend's bars count.
+Zoom 12–15 are cell-exact; zoom 9–11 are folded from the 1-in-49 sample
+(`approx=true`) because only cells know their membership. `&veil=1` with `u=` is
+everything else — outside the selection or failing the filter — also without `f=`.
+A project (`mvt.qgs?share=…`) of a link with a selection carries `u=` in its cell
+layer, its far-zoom matches and its veil; the tree layers and a PMTiles archive are
+cut by the box only.
+
 `/api/v1/ne/mvt.json?f=…` is a TileJSON with the filter in its tile URL (for
 MapLibre and scripts; QGIS wants the `{z}/{x}/{y}` template, the project carries
 it); `/api/v1/ne/pmtiles?…&f=…` (or a `share=` whose hash

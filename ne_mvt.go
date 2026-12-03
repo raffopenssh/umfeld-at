@@ -730,7 +730,7 @@ func neMVTGzip(raw []byte) []byte {
 
 // neMVTRenderNat — a res 7–9 tile from the national table (ne_mvt_nat.go):
 // same layer, same aggregate attributes, peer columns absent.
-func neMVTRenderNat(nat *neNat, z, x, y int, clip *[4]float64, expr *neFiltExpr) []byte {
+func neMVTRenderNat(nat *neNat, z, x, y int, clip *[4]float64, expr *neFiltExpr, mask *neMVTMask) []byte {
 	t0 := time.Now()
 	w, s, e, n := mvtTileBox(z, x, y)
 	if clip != nil {
@@ -740,8 +740,12 @@ func neMVTRenderNat(nat *neNat, z, x, y int, clip *[4]float64, expr *neFiltExpr)
 		}
 	}
 	res := neMVTZoomRes(z)
-	if expr != nil && !expr.empty() {
-		return neMVTRenderSample(neSampGet(), z, x, y, w, s, e, n, res, expr)
+	if expr != nil && !expr.empty() || mask != nil {
+		// a selection mask needs cell membership: the sample's cells carry it, the national table's hexagons do not
+		if expr == nil {
+			expr = &neFiltExpr{}
+		}
+		return neMVTRenderSample(neSampGet(), z, x, y, w, s, e, n, res, expr, mask)
 	}
 	l := nat.level(res)
 	if l == nil {
@@ -781,7 +785,7 @@ func neMVTRenderNat(nat *neNat, z, x, y int, clip *[4]float64, expr *neFiltExpr)
 // (docs/ne-filter.md §8) — every term evaluates (k>= excepted), counts ×49,
 // `approx=true`, `sample=49`; hexagons without a matching sample are dropped,
 // like the res-12 cells at z ≥ 14. Same attributes as the exact aggregates.
-func neMVTRenderSample(sp *neSamp, z, x, y int, w, s, e, n float64, res int, expr *neFiltExpr) []byte {
+func neMVTRenderSample(sp *neSamp, z, x, y int, w, s, e, n float64, res int, expr *neFiltExpr, mask *neMVTMask) []byte {
 	if sp == nil {
 		return nil
 	}
@@ -810,7 +814,7 @@ func neMVTRenderSample(sp *neSamp, z, x, y int, w, s, e, n float64, res int, exp
 			aggs[p] = a
 		}
 		a.nAll += neSampK
-		if !match(k) {
+		if !match(k) || !mask.in(sp.id(k)) {
 			continue
 		}
 		neMVTAggAdd(a, bin, k)
@@ -890,10 +894,10 @@ func neMVTTileBins(z, x, y int, clip *[4]float64) [][2]int {
 }
 
 // neMVTRenderFromBlobs — the gzip'd tile from ready bins.
-func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []string, clip *[4]float64, expr *neFiltExpr) ([]byte, int) {
+func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []string, clip *[4]float64, expr *neFiltExpr, um *neMVTMask) ([]byte, int) {
 	t0 := time.Now()
 	filt := expr != nil && !expr.empty()
-	veil := filt && expr.Veil // the complement: what the filter leaves out
+	veil := expr != nil && expr.Veil && (filt || um != nil) // the complement: what the filter (the selection) leaves out
 	w, s, e, n := mvtTileBox(z, x, y)
 	if clip != nil { // archive: only what lies in the requested box
 		w, s, e, n = math.Max(w, clip[0]), math.Max(s, clip[1]), math.Min(e, clip[2]), math.Min(n, clip[3])
@@ -931,11 +935,15 @@ func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []s
 				mask = b.eval(expr)
 			}
 			for k := 0; k < b.N; k++ {
-				if mask != nil && (mask[k] == 0) != veil {
+				if um == nil && mask != nil && (mask[k] == 0) != veil {
 					continue
 				}
 				lon, lat := neMVTBinLonLat(b, k)
 				if !inTile(lon, lat) || ids[k] == 0 {
+					continue
+				}
+				// a selection: the layer holds its cells (inside the filter); the veil is everything else
+				if um != nil && ((mask == nil || mask[k] != 0) && um.in(ids[k])) == veil {
 					continue
 				}
 				f := layer.feature(ids[k])
@@ -984,9 +992,9 @@ func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []s
 					a = neMVTAggNew(expr)
 					aggs[p] = a
 				}
-				if filt {
+				if filt || um != nil {
 					a.nAll++
-					if (mask[k] == 0) != veil {
+					if ((mask == nil || mask[k] != 0) && um.in(ids[k])) == veil {
 						continue
 					}
 				}
@@ -1021,9 +1029,14 @@ func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []s
 // neMVTTile — the gzip'd tile, or progress when bins are missing.
 // inline: build up to that many missing bins here (≤ neMVTWait for a live
 // request; -1 = all of them, the archive worker's choice); the rest is queued.
-func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr) (gz []byte, key string, p neMVTProgress, complete bool, err error) {
+func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask *neMVTMask) (gz []byte, key string, p neMVTProgress, complete bool, err error) {
+	if mask != nil && (expr == nil || !expr.Veil) {
+		if w, s, e, n := mvtTileBox(z, x, y); e < mask.bbox[0]-0.01 || w > mask.bbox[2]+0.01 || n < mask.bbox[1]-0.01 || s > mask.bbox[3]+0.01 {
+			return nil, "empty", neMVTProgress{}, true, nil
+		}
+	}
 	canon := ""
-	if expr != nil && !expr.empty() {
+	if expr != nil && (!expr.empty() || expr.Veil && mask != nil) {
 		canon = expr.Canonical()
 		if expr.Veil {
 			if neMVTZoomRes(z) <= neNatRes { // the veil exists where the cells' own index does (z 12+)
@@ -1038,17 +1051,20 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr) (gz 
 			if clip != nil {
 				key += fmt.Sprintf("/clip%.5f,%.5f,%.5f,%.5f", clip[0], clip[1], clip[2], clip[3])
 			}
-			if canon != "" {
+			if canon != "" || mask != nil {
 				st := ""
 				if sp := neSampGet(); sp != nil {
 					st = sp.Hdr.State
 				}
 				key += "/f=" + canon + "/" + st
 			}
+			if mask != nil {
+				key += "/u=" + mask.key
+			}
 			if b, ok := neMVTLRU.get(key); ok {
 				return b, key, neMVTProgress{}, true, nil
 			}
-			gz = neMVTRenderNat(nat, z, x, y, clip, expr)
+			gz = neMVTRenderNat(nat, z, x, y, clip, expr, mask)
 			if gz == nil {
 				gz = []byte{}
 			}
@@ -1084,6 +1100,9 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr) (gz 
 	if canon != "" {
 		extra = append(extra, "f="+canon)
 	}
+	if mask != nil {
+		extra = append(extra, "u="+mask.key)
+	}
 	key = neMVTTileKey(z, x, y, extra)
 	if b, ok := neMVTLRU.get(key); ok {
 		return b, key, prog, true, nil
@@ -1100,7 +1119,7 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr) (gz 
 	if err := neGlyphLoadFrame(); err != nil {
 		return nil, key, prog, true, err
 	}
-	gz, _ = neMVTRenderFromBlobs(z, x, y, bins, blobs, states, clip, expr)
+	gz, _ = neMVTRenderFromBlobs(z, x, y, bins, blobs, states, clip, expr, mask)
 	if gz == nil {
 		gz = []byte{}
 	}
@@ -1162,7 +1181,15 @@ func handleNEMVT(w http.ResponseWriter, r *http.Request, rest string) {
 		expr = neFiltParse(f)
 		expr.Veil = r.URL.Query().Get("veil") == "1"
 	}
-	gz, key, prog, complete, err := neMVTTile(z, x, y, neMVTWaitBins, nil, expr)
+	mask, mmsg := neMVTMaskOf(r.URL.Query().Get("u"))
+	if mmsg != "" {
+		apiError(w, mmsg, 400)
+		return
+	}
+	if mask != nil && expr == nil && r.URL.Query().Get("veil") == "1" { // the veil of a bare selection: every cell outside it
+		expr = &neFiltExpr{Veil: true}
+	}
+	gz, key, prog, complete, err := neMVTTile(z, x, y, neMVTWaitBins, nil, expr, mask)
 	if err == errBusy {
 		w.Header().Set("Retry-After", "3")
 		w.Header().Set("Cache-Control", "no-store")
@@ -1309,6 +1336,14 @@ func handleNEMVTJSON(w http.ResponseWriter, r *http.Request) {
 			fields["n_all"], fields["match_pct"], fields["approx"], fields["sample"] = "Number", "Number", "Boolean", "Number"
 			filter = map[string]interface{}{"f": canon, "words": e.Words(), "ignored": e.Ignored, "note": neMVTFilterNote}
 		}
+	}
+	if m, _ := neMVTMaskOf(r.URL.Query().Get("u")); m != nil { // u=<selection>: only its cells
+		sep := "?"
+		if strings.Contains(tileURL, "?") {
+			sep = "&"
+		}
+		tileURL += sep + "u=" + url.QueryEscape(m.key)
+		name += " · " + m.name
 	}
 	for _, f := range neFiltFields {
 		t := "Number"

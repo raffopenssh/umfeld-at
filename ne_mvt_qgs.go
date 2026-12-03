@@ -522,10 +522,21 @@ func neQGSHexShaded(x neQGSRule, res int) string {
 	return x.sym
 }
 
-// neQGSVeilTileStyle — the veil tiles: one entry, the page's paper at 82 %.
-func neQGSVeilTileStyle() string {
+// neQGSVeilA — the filter veil's weight, the page's (ne_glyph_filt.go .ov-flt): 76 % alone, 62 % over the
+// tree heights' ground veil — two veils at full weight leave the map white.
+func neQGSVeilA(th bool) (alpha int, op string) {
+	if th {
+		return 158, "0.62"
+	}
+	return 194, "0.76"
+}
+
+// neQGSVeilTileStyle — the veil tiles: one entry, the page's paper at the veil's weight.
+func neQGSVeilTileStyle(th bool) string {
+	va, _ := neQGSVeilA(th)
+	c := fmt.Sprintf("250,250,247,%d", va)
 	return fmt.Sprintf(`<renderer type="basic"><styles><style enabled="1" name="veiled by the filter" layer="%s" geometry="2" expression="" min-zoom="12" max-zoom="%d"><symbols>%s</symbols></style></styles></renderer>`,
-		neMVTLayerName, neQGSStyleMaxZ, neQGSFill("0", "250,250,247,209", "250,250,247,209", "0.1"))
+		neMVTLayerName, neQGSStyleMaxZ, neQGSFill("0", c, c, "0.1"))
 }
 
 // neQGSFarVeilStyle — the filter's veil farther out than the veil tiles reach (z < 12): there a hexagon is an
@@ -533,7 +544,7 @@ func neQGSVeilTileStyle() string {
 // what passes is drawn over it at its true share (neQGSFarStyles). The page does the same from its sample.
 func neQGSFarVeilStyle() string {
 	return fmt.Sprintf(`<renderer type="basic"><styles><style enabled="1" name="veiled by the filter (far zooms)" layer="%s" geometry="2" expression="" min-zoom="%d" max-zoom="%d"><symbols>%s</symbols></style></styles></renderer>`,
-		neMVTLayerName, neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", "250,250,247,255", "250,250,247,255", "0.15")) // opaque; the LAYER carries the 82 % — translucent fills with outlines draw a honeycomb where they overlap
+		neMVTLayerName, neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", "250,250,247,255", "250,250,247,255", "0.15")) // opaque; the LAYER carries the weight (neQGSVeilA) — translucent fills with outlines draw a honeycomb where they overlap
 }
 
 var neQGSSymColRe = regexp.MustCompile(`name="(color|outline_color)" value="(\d+),(\d+),(\d+),(\d+)"`)
@@ -638,9 +649,11 @@ func neQGSTreeAliases(al func(f, n string)) {
 	}
 }
 
-// neQGSVeilStyle — the page's veil: its paper colour at 82 % over what the filter leaves out.
-func neQGSVeilStyle() string {
-	return `<renderer-v2 type="singleSymbol" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><symbols>` + neQGSFill("0", "250,250,247,209", "250,250,247,209", "0.1") + `</symbols></renderer-v2>`
+// neQGSVeilStyle — the page's veil: its paper colour at the veil's weight over what the filter leaves out.
+func neQGSVeilStyle(th bool) string {
+	va, _ := neQGSVeilA(th)
+	c := fmt.Sprintf("250,250,247,%d", va)
+	return `<renderer-v2 type="singleSymbol" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><symbols>` + neQGSFill("0", c, c, "0.1") + `</symbols></renderer-v2>`
 }
 
 // neQGSHexExtras — what makes the hexagon layer pleasant to read: a field
@@ -739,6 +752,7 @@ type neQGSSpec struct {
 	name    string     // file-name part
 	canon   string     // filter
 	share   string     // the page's hash
+	unit    string     // the selection of that hash as a unit token (kg=…;adm=… · sel=…): the cell layer holds its cells only ("" = none)
 	lt      string     // the caller's link token for this project's area ("" = anonymous) — never a key (export_link.go)
 	archive string     // "" = live cell tiles; else the file name of a PMTiles archive next to the project
 	maxZ    int        // the archive's deepest zoom
@@ -772,6 +786,10 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 	if sp.canon != "" {
 		fq = "f=" + url.QueryEscape(sp.canon)
 		lname += " · " + neFiltParse(sp.canon).Words()
+	}
+	uq := "" // the selection's mask on the cell tiles (ne_mvt_mask.go)
+	if sp.unit != "" && sp.archive == "" {
+		uq = "u=" + url.QueryEscape(sp.unit)
 	}
 	// a view box smaller than one res-12 cell (h3=) still needs an extent
 	if box[2]-box[0] < 0.002 {
@@ -894,17 +912,17 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		words := ""
 		if sp.canon != "" {
 			words = neFiltParse(sp.canon).Words()
-			t, l := neQGSTileLayer(neQGSTileOpt{id: "veilt", name: "Filter veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
-				rights: rights, renderer: neQGSVeilTileStyle(), opacity: "1", minScale: 140000, checked: true,
+			t, l := neQGSTileLayer(neQGSTileOpt{id: "veilt", name: "Filter veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
+				rights: rights, renderer: neQGSVeilTileStyle(view.treesH), opacity: "1", minScale: 140000, checked: true,
 				abstract: "The cells that do NOT pass the filter (" + words + "), whitened as on the map. Live tiles (zoom 12+), they follow the map. Click a veiled cell with the identify tool to see its values and why it fails." + docs})
 			// farther out (z < 12): the veil over everything (unfiltered hexagons), the matches over it as dots
 			// at their true share — on the page's order: pictures · ground · trees · veil · matches
-			ft, fl := neQGSTileLayer(neQGSTileOpt{id: "farmatch", name: "Cells in the filter · far zooms (dot = share that passes)", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
+			ft, fl := neQGSTileLayer(neQGSTileOpt{id: "farmatch", name: "Cells in the filter · far zooms (dot = share that passes)", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
 				rights: rights, renderer: neQGSFarStyles(view), opacity: "1", checked: true, maxScale: 140000,
 				abstract: "Farther out than 1:140 000 a hexagon is an aggregate: a dot at its centre, its area the share of the hexagon that passes the filter (" + words + "; match_pct, n of n_all cells). Click one for the figures." + docs})
 			over = append(over, bm{tree: ft, layer: fl, id: "farmatch"})
 			vt, vl := neQGSTileLayer(neQGSTileOpt{id: "veilfar", name: "Filter veil · far zooms", url: q(base + "/api/v1/ne/mvt/{z}/{x}/{y}.pbf"), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
-				rights: rights, renderer: neQGSFarVeilStyle(), opacity: "0.82", checked: true,
+				rights: rights, renderer: neQGSFarVeilStyle(), opacity: func() string { _, o := neQGSVeilA(view.treesH); return o }(), checked: true,
 				abstract: "The veil farther out than the veil tiles reach: everything whitened, the matches drawn over it."})
 			vl = strings.Replace(vl, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 			if view.treePic && view.trees {
@@ -960,7 +978,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			vec = append(vec, bm{tree: t, layer: l, id: "hex", grp: true})
 			if sp.canon != "" {
 				t, l := neQGSHexLayer("veil", "Cells outside the filter"+what, q(base+"/api/v1/ne/mvt/cells.geojson", "bbox="+bb, fq, "veil=1"),
-					"The cells of this view that do NOT pass the filter ("+words+"). Together with the matching cells they tile the view: use this layer as the overlay of a Difference, or the matching cells as the overlay of an Intersection."+docs, rights, neQGSVeilStyle(), neQGSHexExtras(hres), "1")
+					"The cells of this view that do NOT pass the filter ("+words+"). Together with the matching cells they tile the view: use this layer as the overlay of a Difference, or the matching cells as the overlay of an Intersection."+docs, rights, neQGSVeilStyle(view.treesH), neQGSHexExtras(hres), "1")
 				vec = append(vec, bm{tree: t, layer: l, id: "veil", grp: true})
 			}
 		}
@@ -990,8 +1008,11 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 	if sp.canon != "" {
 		cname = "Cells in the filter · click for details"
 	}
+	if uq != "" {
+		cname = map[bool]string{true: "Cells of the selection in the filter · click for details", false: "Cells of the selection · click for details"}[sp.canon != ""]
+	}
 	if sp.archive == "" {
-		src := html.EscapeString(fmt.Sprintf("type=xyz&url=%s&zmin=%d&zmax=%d", neQGSEnc(q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq)), neMVTMinZ, neMVTMaxZ))
+		src := html.EscapeString(fmt.Sprintf("type=xyz&url=%s&zmin=%d&zmax=%d", neQGSEnc(q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq)), neMVTMinZ, neMVTMaxZ))
 		ctree = fmt.Sprintf(`<layer-tree-layer id="%s" name="%s" source="%s" providerKey="xyzvectortiles" checked="Qt::Checked" expanded="0" legend_exp="" patch_size="-1,-1"><customproperties><Option/></customproperties></layer-tree-layer>`, cid, html.EscapeString(cname), src)
 		clayer = fmt.Sprintf(`<maplayer type="vector-tile" hasScaleBasedVisibilityFlag="0" autoRefreshMode="Disabled" styleCategories="AllStyleCategories"><id>%s</id><datasource>%s</datasource><layername>%s</layername><srs>%s</srs>`, cid, src, html.EscapeString(cname), neQGSCRS3857) + meta +
 			`<provider>xyzvectortiles</provider><map-layer-style-manager current="default"><map-layer-style name="default"/></map-layer-style-manager><flags><Identifiable>1</Identifiable><Removable>1</Removable><Searchable>1</Searchable><Private>0</Private></flags><customproperties><Option/></customproperties>` +
@@ -1127,6 +1148,12 @@ func neQGSSpecOf(r *http.Request) (sp neQGSSpec, msg string, code int) {
 		}
 	}
 	sp = neQGSSpec{base: publicBaseURL(r), box: box, name: name, canon: canon, share: share}
+	// a selection in the hash is the map's mask: the cell layer, its veil and the legend count its cells only
+	if us, umsg, _ := neStatsUnits(q); umsg == "" && len(us) == 1 && us[0].kind != "h3" {
+		if _, mm := neMVTMaskOf(neStatsUnitToken(us[0])); mm == "" {
+			sp.unit = neStatsUnitToken(us[0])
+		}
+	}
 	// what the file carries instead of the caller's credential: a token for this view and its surroundings
 	// (the unit AND the view it opens on: an archive covers the unit, its project starts at the view)
 	sp.lt = linkArtefact(r, [4]float64{math.Min(ubox[0], box[0]), math.Min(ubox[1], box[1]), math.Max(ubox[2], box[2]), math.Max(ubox[3], box[3])})
