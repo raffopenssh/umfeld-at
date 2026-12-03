@@ -74,6 +74,9 @@ func RegisterAPIv1(mux *http.ServeMux) {
 	v1("/api/v1/accounts", handleV1Accounts)
 	v1("/api/v1/accounts/", handleV1Accounts)
 
+	// Free key: lifts the demo limits, nothing stored (free_key.go)
+	v1("/api/v1/key", handleFreeKey)
+
 	// Feedback
 	v1("/api/v1/feedback", handleV1Feedback)
 	v1("/api/v1/feedback/{id}", handleV1Feedback)

@@ -100,6 +100,11 @@ talkers of the day, `anon_mb_today`); per-endpoint bytes: `$P/api/v1/debug/egres
 buckets (`neReadGate` 20/s, glyph tiles 40/s burst 400), `exportGate` and the MVT gate still apply
 inside it.
 
+A request with a valid key is counted in a **second bucket of the same address**: × `PUBLIC_GATE_KEY_X`
+(3) with a free key (`free_key.go`, `docs/accounts.md` §Free keys — per address, so minting keys
+multiplies nothing), × 8 per issued key or token name (not shed by the global valve). An anonymous
+caller out of bytes or compute gets the pointer to a free key with its 429 (`limitRefuse`).
+
 ## Config (systemd `EnvironmentFile=/etc/umfeld-at.env`, mode 0600)
 
 ```

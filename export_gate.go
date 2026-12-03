@@ -9,7 +9,7 @@
 // EXPORT_KEYS (`sha256:<hex>:name:rps:burst:daily[:noacct],…`, env, 0600; a
 // plain `key:name:…` entry still loads) defines issued keys
 // with their own budget — only their hash is kept (exportKeyHash); anything else is anonymous = the client IP with
-// the anonymous budget. Budgets: token bucket (rps, burst) + a UTC-day
+// the anonymous budget; a free key (free_key.go, self-proving, nothing stored) is "free:<nonce>" with tier `free`. Budgets: token bucket (rps, burst) + a UTC-day
 // counter, enforced unless EXPORT_GATE_ENFORCE=0 (loopback is only counted). Answers carry the IETF RateLimit headers; 429 + Retry-After.
 //
 // Monitoring: per identity {requests, limited, bytes, last, first} (bounded
@@ -161,6 +161,9 @@ func exportIdentity(r *http.Request) (string, *exportTier) {
 		if t := acctMemberTier(key); t != nil { // accounts.go: a person's key, derived from the account
 			return "key:" + t.name, t
 		}
+		if n, t := freeKeyCheck(key, time.Now()); t != nil { // free_key.go: self-proving, nothing stored
+			return "free:" + n, t
+		}
 		if i := tokenIndex(key); i >= 0 {
 			t := exportNamedTok
 			t.name = tokenName(i)
@@ -237,9 +240,14 @@ func exportGate(w http.ResponseWriter, r *http.Request) (string, bool) {
 		w.Header().Set("RateLimit-Limit", strconv.Itoa(int(tier.burst)))
 		w.Header().Set("RateLimit-Remaining", "0")
 		w.Header().Set("RateLimit-Reset", strconv.Itoa(max(wait, 1)))
-		w.Header().Set("Retry-After", strconv.Itoa(max(wait, 1)))
-		w.Header().Set("Cache-Control", "no-store")
-		apiError(w, "rate limit — slow down or pass your key (key= / X-Export-Key)", http.StatusTooManyRequests)
+		anon := strings.HasPrefix(id, "ip:")
+		msg := "rate limit — slow down, retry after Retry-After"
+		if remainDay <= 0 && anon {
+			msg = "demo limit reached for today"
+		} else if remainDay <= 0 {
+			msg = "the daily budget of this key is used up — retry after Retry-After"
+		}
+		limitRefuse(w, r, http.StatusTooManyRequests, msg, max(wait, 1), anon && freeKeyLoad().on) // free_key.go
 		return id, false
 	}
 	e.tokens--

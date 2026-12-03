@@ -18,7 +18,11 @@ are seam-free: a hexagon on a tile edge is in both tiles, QGIS clips it.
 
 If you have a key or token, send it as `?key=` / `X-Export-Key` / `Authorization:
 Bearer` (QGIS: *Referer/HTTP headers* in the connection, or append `?key=…` to the
-URL). Anonymous use works too.
+URL). Anonymous use works too — that is the demo budget. If a layer stops loading
+(QGIS log: `429`), take a **free key**: `curl -X POST {PUBLIC_URL}/api/v1/key`, or on
+the map *link ▾ → get a free key* and download the project again — a `.qgs` made
+with a key carries it on every layer. No sign-up; nothing about you or the key is
+stored.
 
 ## Where the data comes from, by zoom
 
@@ -367,5 +371,6 @@ when its receipt is out; of your address only a keyed hash stays, until `stop`.
 - Attribution: the BEV notice from `/api/v1/license`, {OBS_NAME},
   {SUB_NAME}, OpenStreetMap contributors, EEA Natura 2000. Include it on
   maps you publish.
-- Heavy use: ask for a key via `/api/v1/feedback`; keys get a daily budget suited to
+- Over the demo limit: a free key (`POST /api/v1/key`, see the top of this page).
+  Heavier use still: ask for a key via `/api/v1/feedback`; such keys get a daily budget suited to
   the work (`429` + `Retry-After` when spent, `403` outside the agreed area).

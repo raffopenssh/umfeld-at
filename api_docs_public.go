@@ -39,6 +39,7 @@ const publicLLMTemplate = `# umfeld-at — context layers around a place in Aust
 base: {BASE}      docs: /api/v1/docs/llm.txt (this file)      licence: /api/v1/license (per source)
 stage {STAGE}: {STAGE_NOTE} — pin to what you read, send breakage to /api/v1/feedback.
 JSON, CORS *, gzip, ETag + Cache-Control. No key, no login. Please keep ≤ 5 req/s sustained per client.
+Over the demo limit (429)? POST /api/v1/key → a free key, no sign-up, nothing stored — see "Fair use" below.
 
 ## What this is
 
@@ -391,6 +392,18 @@ Fair use: every client address has a budget of requests, transferred bytes and s
 so that a person exploring the map (large shared views included) never meets it. A client that
 does gets 429 with Retry-After — wait that long, send Accept-Encoding: gzip, revalidate with
 ETag/If-None-Match (a 304 costs nothing) and cache what you fetched (/api/v1/cache/policy).
+
+Demo limit and the free key: without a key you use the demo budget — generous, and all most
+callers ever need. A 429 that a key would lift says so (JSON "free_key", header X-Key-Hint: free;
+a link opened in a browser gets a page with one button). To go on:
+  curl -X POST {BASE}/api/v1/key      → {"key":"free-…","valid_until":"YYYY-MM-DD"}
+then add key=<key> to any URL (tables, =IMPORTDATA, tiles, archives, project files — a .qgs
+made with a key carries it on every layer) or send the header X-Export-Key: <key>. On the map:
+link ▾ → "get a free key", or paste a key you have into the key field there. No sign-up, no
+e-mail. Nothing about you or the key is stored: the key proves itself by its own checksum, the
+server keeps no list of keys and no record of what a key asked for; its counters live in memory
+like an anonymous caller's. One key serves all your links; ask for few. It stops working after
+about a year — take a new one. Need more than the free key gives: /impressum.
 
 ## Recipe: a map client with its own cadastre ({MAP_NAME} pattern)
 

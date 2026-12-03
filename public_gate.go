@@ -32,8 +32,14 @@
 // than 1/8 of their byte burst are served — heavy users are shed first,
 // ordinary readers never notice.
 //
-// Refusal = 429 + Retry-After + {"error":…}; the glyph's fetchers already
-// back off on that. Env (all optional): PUBLIC_GATE_ENFORCE=0 (count only),
+// A request with a valid key is counted in a second bucket of the same
+// address (publicGateIdentity: ×PUBLIC_GATE_KEY_X with a free key, ×8 per
+// issued key) — "demo limit reached → a free key goes on" is true for the
+// page too, and still bounded per address.
+//
+// Refusal = 429 + Retry-After + {"error":…} (limitRefuse, free_key.go: an
+// anonymous caller out of bytes/compute is pointed at a free key); the glyph's
+// fetchers already back off on that. Env (all optional): PUBLIC_GATE_ENFORCE=0 (count only),
 // PUBLIC_GATE_MB, PUBLIC_GATE_MB_PER_H, PUBLIC_GATE_CPU_S,
 // PUBLIC_GATE_CPU_PER_S, PUBLIC_GATE_RPS, PUBLIC_GATE_BURST,
 // PUBLIC_GATE_GLOBAL_GB. State: RAM only, ≤ publicGateMax identities, idle
@@ -48,6 +54,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -62,6 +69,7 @@ type publicGateCfg struct {
 	cpuPerSec     float64
 	maxInflight   int
 	globalDayByte int64
+	keyX          float64 // budget factor of the keyed bucket of an address (free key)
 }
 
 type publicIdent struct {
@@ -72,6 +80,9 @@ type publicIdent struct {
 	dayBytes        int64
 	dayReqs         int64
 	limited         int64
+	mult            float64   // 1 anonymous · keyX with a free key · 8 with an issued key (publicGateIdentity)
+	mint            float64   // free keys this address may still ask for (publicGateMint)
+	mintAt          time.Time //
 }
 
 const publicGateMax = 20000
@@ -106,6 +117,7 @@ func publicGateLoad() {
 			cpuBurst:      publicGateEnvF("PUBLIC_GATE_CPU_S", 600),
 			cpuPerSec:     publicGateEnvF("PUBLIC_GATE_CPU_PER_S", 1),
 			maxInflight:   150,
+			keyX:          publicGateEnvF("PUBLIC_GATE_KEY_X", 3),
 			globalDayByte: int64(publicGateEnvF("PUBLIC_GATE_GLOBAL_GB", 60) * (1 << 30)),
 		}
 	})
@@ -118,8 +130,61 @@ func publicGateExempt(p string) bool {
 
 // publicGateAdmit — (identity or nil when exempt, refusal reason, wait s).
 func publicGateAdmit(ip string, now time.Time) (*publicIdent, string, int) {
+	return publicGateAdmitX(ip, 1, now)
+}
+
+// publicGateIdentity — (bucket id, budget factor) of a request from address
+// ip. A valid key opens a SECOND bucket for that address next to the
+// anonymous one: ×keyX with a free key (free_key.go — per address, not per
+// key: minting keys multiplies nothing), ×8 per issued key or token name.
+func publicGateIdentity(r *http.Request, ip string) (string, float64) {
+	if exportKeyOf(r) == "" {
+		return ip, 1
+	}
 	publicGateLoad()
-	c := &publicGate
+	id, _ := exportIdentity(r)
+	switch {
+	case strings.HasPrefix(id, "free:"):
+		return "free|" + ip, publicGate.keyX
+	case strings.HasPrefix(id, "key:"), strings.HasPrefix(id, "token:"):
+		return id + "|" + ip, 8
+	}
+	return ip, 1
+}
+
+// publicGateMint — may this address have another free key? 0 = yes, else the
+// seconds to wait. The count sits in the address's own gate entry and goes
+// with it (no state of its own); loopback is not counted.
+func publicGateMint(ip string, now time.Time) int {
+	if ip == "" {
+		return 0
+	}
+	publicGateMu.Lock()
+	defer publicGateMu.Unlock()
+	e := publicGateIdents[ip]
+	if e == nil { // the request passed the gate a moment ago; swept in between
+		return 0
+	}
+	if e.mintAt.IsZero() {
+		e.mint = freeMintBurst
+	} else {
+		e.mint = math.Min(freeMintBurst, e.mint+now.Sub(e.mintAt).Seconds()/freeMintEvery.Seconds())
+	}
+	e.mintAt = now
+	if e.mint < 1 {
+		return int(math.Ceil((1-e.mint)*freeMintEvery.Seconds())) + 1
+	}
+	e.mint--
+	return 0
+}
+
+func publicGateAdmitX(ip string, mult float64, now time.Time) (*publicIdent, string, int) {
+	publicGateLoad()
+	cc := publicGate
+	cc.burst, cc.bytesBurst, cc.cpuBurst = cc.burst*mult, cc.bytesBurst*mult, cc.cpuBurst*mult
+	cc.rps, cc.bytesPerSec, cc.cpuPerSec = cc.rps*mult, cc.bytesPerSec*mult, cc.cpuPerSec*mult
+	cc.maxInflight = int(float64(cc.maxInflight) * math.Min(mult, 2))
+	c := &cc
 	day := now.UTC().Format("2006-01-02")
 	publicGateMu.Lock()
 	defer publicGateMu.Unlock()
@@ -136,7 +201,7 @@ func publicGateAdmit(ip string, now time.Time) (*publicIdent, string, int) {
 		if len(publicGateIdents) >= publicGateMax {
 			publicGateSweep(now)
 		}
-		e = &publicIdent{req: c.burst, bytes: c.bytesBurst, cpu: c.cpuBurst, last: now, day: day}
+		e = &publicIdent{req: c.burst, bytes: c.bytesBurst, cpu: c.cpuBurst, last: now, day: day, mult: mult}
 		publicGateIdents[ip] = e
 	}
 	dt := now.Sub(e.last).Seconds()
@@ -158,7 +223,7 @@ func publicGateAdmit(ip string, now time.Time) (*publicIdent, string, int) {
 		reason, wait = "bytes", int(math.Ceil((1-e.bytes)/c.bytesPerSec))
 	case e.cpu <= 0:
 		reason, wait = "compute", int(math.Ceil((1-e.cpu)/c.cpuPerSec))
-	case publicGateDayByte > c.globalDayByte && e.bytes < c.bytesBurst*7/8:
+	case mult < 8 && publicGateDayByte > c.globalDayByte && e.bytes < c.bytesBurst*7/8: // issued keys are not shed
 		reason, wait = "global", int(math.Ceil((c.bytesBurst*7/8-e.bytes)/c.bytesPerSec))
 	}
 	if reason != "" {
@@ -197,7 +262,8 @@ func publicGateSweep(now time.Time) {
 	c := &publicGate
 	for k, v := range publicGateIdents {
 		idle := now.Sub(v.last).Seconds()
-		if v.inflight == 0 && idle > 600 && v.bytes+idle*c.bytesPerSec >= c.bytesBurst && v.cpu+idle*c.cpuPerSec >= c.cpuBurst {
+		m := math.Max(v.mult, 1)
+		if v.inflight == 0 && idle > 600 && v.bytes+idle*c.bytesPerSec*m >= c.bytesBurst*m && v.cpu+idle*c.cpuPerSec*m >= c.cpuBurst*m {
 			delete(publicGateIdents, k)
 		}
 	}
@@ -244,13 +310,11 @@ func publicGateMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		t0 := time.Now()
-		e, reason, wait := publicGateAdmit(ip, t0)
+		id, mult := publicGateIdentity(r, ip)
+		e, reason, wait := publicGateAdmitX(id, mult, t0)
 		if reason != "" {
-			h.Set("Retry-After", strconv.Itoa(wait))
-			h.Set("Cache-Control", "no-store")
-			h.Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":"` + publicGateMsg[reason] + `","status":429,"retry_after_s":` + strconv.Itoa(wait) + "}\n"))
+			// a budget an anonymous caller used up is the demo limit: a free key goes on (free_key.go)
+			limitRefuse(w, r, http.StatusTooManyRequests, publicGateMsg[reason], wait, mult == 1 && (reason == "bytes" || reason == "compute") && freeKeyLoad().on)
 			return
 		}
 		defer func() {
@@ -284,8 +348,9 @@ func PublicGateStats() map[string]interface{} {
 		if v.day != publicGateDay {
 			continue
 		}
+		m := math.Max(v.mult, 1)
 		rows = append(rows, top{k, math.Round(float64(v.dayBytes)/1e4) / 100, v.dayReqs, v.limited,
-			math.Round(100 * v.bytes / c.bytesBurst), math.Round(100 * v.cpu / c.cpuBurst)})
+			math.Round(100 * v.bytes / (c.bytesBurst * m)), math.Round(100 * v.cpu / (c.cpuBurst * m))})
 	}
 	lim := map[string]int64{}
 	for k, v := range publicGateLimited {
@@ -301,7 +366,7 @@ func PublicGateStats() map[string]interface{} {
 		"enforce": c.enforce, "identities": n, "max": publicGateMax,
 		"per_client": map[string]interface{}{
 			"rps": c.rps, "burst": c.burst, "mb_burst": c.bytesBurst / (1 << 20), "mb_per_h": math.Round(c.bytesPerSec * 3600 / (1 << 20)),
-			"compute_s_burst": c.cpuBurst, "compute_s_per_s": c.cpuPerSec, "max_inflight": c.maxInflight,
+			"compute_s_burst": c.cpuBurst, "compute_s_per_s": c.cpuPerSec, "max_inflight": c.maxInflight, "key_x": c.keyX,
 		},
 		"global_gb_day": float64(c.globalDayByte) / (1 << 30), "anon_mb_today": math.Round(float64(dayB) / (1 << 20)),
 		"limited": lim, "would_limit_unenforced": would, "top": rows,

@@ -149,6 +149,15 @@ selben Gesprächsfaden) versendet ist, in der Regel nach Sekunden, spätestens n
 Anmeldung sowie Tageszähler (Anzahl Meldungen und Antworten). Mit dem Betreff <code>stop</code> wird auch dieser Eintrag gelöscht.
 Nachrichten unbekannter Absender werden ungelesen verworfen und nicht beantwortet. Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO
 (Einwilligung durch Anmeldung, jederzeit widerrufbar).</p>
+<p><strong>Kostenloser Schlüssel:</strong> Wer das Demo-Kontingent ausschöpft, kann sich mit einem Klick (Export-Menü der Karte,
+Hinweis in der Karte oder <code>POST /api/v1/key</code>) einen kostenlosen Schlüssel ausstellen lassen – ohne Anmeldung, ohne E-Mail-Adresse.
+<strong>Zu diesem Schlüssel wird auf dem Server nichts gespeichert:</strong> Er besteht aus dem Ausstellungstag, einer Zufallszahl und einer
+Prüfsumme und weist sich damit selbst aus; es gibt keine Liste ausgestellter Schlüssel, kein Konto, keine Zuordnung zu einer Person, einem Gerät
+oder einer IP-Adresse und keine Aufzeichnung dessen, was mit ihm abgerufen wurde. Solange er benutzt wird, führt der Server für ihn – wie für
+anonyme Aufrufe (2.2) – ein Zählwerk nur im Arbeitsspeicher. Der Schlüssel liegt ausschließlich in Ihrem Browser (<code>localStorage</code>,
+<code>ne.key</code>; „remove“ im Export-Menü löscht ihn) und in den Links und Projektdateien, die Sie damit erzeugen. Die Karte sendet ihn mit
+ihren eigenen Abrufen erst, nachdem in diesem Tab das Demo-Kontingent erreicht wurde (Merker im <code>sessionStorage</code>, <code>ne.keyed</code>).
+Schlüssel erscheinen nie im Protokoll. Er verliert nach etwa einem Jahr seine Gültigkeit.</p>
 <p><strong>Schlüsselinhaber (Konto):</strong> Die Nutzung ist ohne Schlüssel und anonym möglich. Wer von uns einen Schlüssel erhalten
 hat (im Export-Menü der Karte eingetragen oder über einen Aktivierungslink übernommen – der Schlüssel steht dabei im
 Adressteil nach <code>#</code>, der an keinen Server gesendet wird – und nur im <code>localStorage</code> Ihres Browsers

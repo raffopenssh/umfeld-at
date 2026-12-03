@@ -3,7 +3,7 @@
 // docs; clients only ever see standard RateLimit headers, 403 and 429.
 //
 // Identity = exportIdentity (export_gate.go): a token name, an EXPORT_KEYS
-// name, or the client IP ("anon"). Per identity NAME the gate holds
+// name, a free key (entry `free`, one bucket per key) or the client IP ("anon"). Per identity NAME the gate holds
 //
 //   - a bbox allow-list (lon/lat boxes, `*` = all of Austria)
 //   - a daily tile budget and a daily area budget (km² of tile/archive
@@ -128,6 +128,9 @@ func neMVTGateName(id string) string {
 	if strings.HasPrefix(id, "ip:") {
 		return "anon"
 	}
+	if strings.HasPrefix(id, "free:") { // free_key.go: every free key shares the entry `free`, each with its own bucket
+		return "free"
+	}
 	if i := strings.IndexByte(id, ':'); i >= 0 {
 		return id[i+1:]
 	}
@@ -208,12 +211,15 @@ func neMVTGate(w http.ResponseWriter, r *http.Request, tiles int, bw, bs, be, bn
 		if !neMVTGateEnforce {
 			return id, true
 		}
-		w.Header().Set("Cache-Control", "no-store")
 		if wait > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(wait))
 			w.Header().Set("RateLimit-Reset", strconv.Itoa(wait))
 		}
-		apiError(w, msg, code)
+		// an anonymous caller is pointed at a free key when one would get further (an entry `free` exists)
+		hint := name == "anon" && neMVTAccessByNm["free"] != nil && freeKeyLoad().on
+		if hint {
+			msg = "demo limit reached for this layer"
+		}
+		limitRefuse(w, r, code, msg, wait, hint)
 		return id, false
 	}
 	if a == nil && neMVTGateEnforce {

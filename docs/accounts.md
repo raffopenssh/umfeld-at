@@ -16,6 +16,36 @@ lands on one account. The **id is the name and is permanent**: renaming a key is
 a new account. Rotate a key by adding a second `EXPORT_KEYS` entry with the
 same name, then removing the old one — same account, same pseudonym.
 
+## Free keys — not accounts (`free_key.go`)
+
+The step between anonymous ("demo") and an issued key. `POST /api/v1/key` (the
+page: link ▾ → *get a free key*, the limit note, or the button on the 429 page of
+an export link) returns `free-<day>-<nonce>-<mac>`, a key that proves itself
+(HMAC with `ACCT_SECRET`). **Nothing is stored**: no list, no ledger row, no
+account, no pseudonym; `scripts/acct` never shows one. This part IS public
+(llm.txt §Fair use, Datenschutz §3) — budgets and everything about issued keys
+are not.
+
+| Gate | Anonymous (demo) | Free key |
+|---|---|---|
+| export (`export_gate.go`) | per address 2/s · burst 10 · 2 000/day | per key `FREE_KEY_TIER` = 5 · 30 · 10 000 |
+| tiles (`ne_mvt_gate.go`, when enforced) | `NE_MVT_ACCESS` entry `anon` | entry `free`, one bucket per key |
+| public (`public_gate.go`) | the address's bucket | a second bucket for the address, × `PUBLIC_GATE_KEY_X` (3); issued keys × 8 |
+
+- A refusal an anonymous caller could get past with a key says so
+  (`limitRefuse`: `free_key{}` in the JSON, `X-Key-Hint: free`, an HTML page for
+  browser navigations). The page reads the header in its one `fetch` (`limHit`)
+  and shows the note; only after that does the tab send the stored key.
+- Minting: 6 per address, then one per 10 min (`publicGateMint`, counted inside
+  the address's public-gate entry — no state of its own). Valid 400 days.
+- Switches: `FREE_KEYS=0` · `FREE_KEYS_NOT_BEFORE=YYYY-MM-DD` (void all older) ·
+  `FREE_KEYS_REVOKED=<nonce>,…` (the nonce is the `free:<nonce>` id on the debug
+  page's `export_gate.top`). No `ACCT_SECRET` → off.
+- Watch: `free_keys` on `$P/api/v1/debug/inflight` (`minted`, `mint_refused`,
+  `refusals_with_hint`), `public_gate.limited`, `export_gate.limited`.
+- Keep anonymous generous: the note is for the few who hit a budget, never a
+  wall in front of the map. Do not lower the demo budgets to push keys.
+
 ## The tool: `scripts/acct`
 
 Everything below is one CLI (python, stdlib only; `scripts/acct` alone prints the
