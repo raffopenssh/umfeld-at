@@ -303,7 +303,10 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): the
   filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full
   weights multiplied the map to white near full zoom; the far sheet (`FV_A` .62) is the reference. The QGIS
-  project follows (`neQGSVeilA`). The
+  project follows (`neQGSVeilA`, `neQGSSelVeilOp`): opaque veil symbols, the weight is the layer's opacity (a
+  translucent fill + outline drew a honeycomb); the far veil ends at 1:140 000 where the veil tiles start (its
+  overzoomed tiles were a second veil); under selection × filter a *Selection veil* layer lies over the filter's.
+  Check by rendering the project headless and comparing means with a page screenshot of the same view. The
   filter is not applied to it (its own block sits on top).
   **Cut lines open in place**: a card line ending in … (`.rw>.vl`, `.sub`, `.hd>b`) wraps on tap / click and
   folds back on the next (`wrEl`, classes `w-dec|w-ob|w-chg|w-sb|w-sub|w-hd` on the card, reset per subject).
@@ -953,7 +956,9 @@ page took its own link for a foreign one, rewrote it on every `setHash` and re-a
 off (`;ortho=0`) and left the take-along pack without photo (`pack offline photo on: gaps photo 144`; the pack line now lists
 answers per class and the step asserts `photo > 50`). (2) `settled()` waits for tiles parked for a retry (`hiRwN`) — a 429
 from the tree peer mid-soak read as `apex tiles = base {ap:4, base:6}`. (3) The filter step waits while the selection's own
-count is still `…`.
+count is still `…`. (4) `state().reliefLeft` counts a relief square until it is IN the picture (`relLeft`): the tone is baked
+and the image joins the next tile batch up to 400 ms after its answer — q + inflight alone read 0 after 15 ms and the pack
+step saw `relief:144` on a busy tab (2026-12-03; measured 230–330 ms between the two on an idle one).
 
 ### No frames — when a soak fails by the dozen (`scripts/glyph_soak_probe.js`)
 

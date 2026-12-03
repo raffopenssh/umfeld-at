@@ -353,6 +353,19 @@ func TestNEMVTMaskCompanions(t *testing.T) {
 		if !strings.Contains(xml, "in the selection") {
 			t.Errorf("project (archive=%q): tree layers not named after the selection", sp.archive)
 		}
+		// the veils (rendered check 2026-12-03): no translucent veil symbol (honeycomb), the far veil is
+		// scale-limited (its overzoomed tiles doubled the veil), selection × filter has both veils
+		if strings.Contains(xml, `value="250,250,247,158"`) || strings.Contains(xml, `value="250,250,247,194"`) {
+			t.Errorf("project (f=%q): a veil symbol carries the weight — it belongs on the layer", sp.canon)
+		}
+		if sp.archive == "" && sp.canon != "" {
+			if strings.Count(xml, `<layername>Selection veil</layername>`) != 1 || strings.Count(xml, `<layername>Filter veil</layername>`) != 1 {
+				t.Errorf("project (f=%q): selection × filter wants one Selection veil over one Filter veil", sp.canon)
+			}
+			if m := regexp.MustCompile(`<maplayer [^>]*>(?:<id>[^<]*</id><datasource>[^<]*</datasource>)<layername>Filter veil · far zooms</layername>`).FindString(xml); !strings.Contains(m, `maxScale="140000"`) {
+				t.Errorf("far veil is not limited to scales beyond 1:140 000: %s", m)
+			}
+		}
 	}
 	if xml, _ := neQGSProject(neQGSSpec{base: "https://umfeld.example", box: [4]float64{16.17, 48.24, 16.19, 48.26}, name: "t", share: "trees"}); strings.Contains(xml, "u%3D") || strings.Contains(xml, "u=") && strings.Contains(xml, "selection") {
 		t.Error("a project without a selection names one")

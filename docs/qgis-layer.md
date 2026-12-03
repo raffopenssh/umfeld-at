@@ -138,7 +138,9 @@ A project (`mvt.qgs?share=…`, also `kg=` / `adm=`) of a link with a selection 
 `u=` in its cell layer, its far-zoom matches, its veil, **its tree layers** (*… · in
 the selection*) and its analysis layers (*Cells of the selection*). Without a filter
 it gets a **Selection veil** (the tiles with `u=…&veil=1`, zoom 12+) over the
-pictures and the tree sheet, as the map veils what lies outside. The project beside
+pictures and the tree sheet, as the map veils what lies outside; with a filter the
+same layer lies over the *Filter veil* at a lighter weight, so what is outside the
+selection reads a step whiter than what merely fails the filter inside it. The project beside
 an archive (`&format=zip`) reads the cut cells from the file and asks the live tree
 layers with the same `u=`.
 
@@ -221,7 +223,9 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   to zoom 24.
 - **Filter veil** — only with a filter: the tiles with `?f=…&veil=1`, the
   **complement** of the filter (zoom 12+), whitened like the page's veil over
-  the pictures below. Identify a veiled cell to see why it fails.
+  the pictures below. Identify a veiled cell to see why it fails. The veil's
+  weight is the layer's opacity (the symbol is opaque, so touching hexagons
+  show no seams); change it there.
 - **Filter veil · far zooms** and **Cells in the filter · far zooms** — farther
   out than 1:140 000 (zoom < 12) a hexagon is an aggregate of 49 to 100 000
   cells: everything is whitened, and each hexagon that holds matching cells is

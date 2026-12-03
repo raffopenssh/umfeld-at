@@ -540,12 +540,23 @@ func neQGSVeilA(th bool) (alpha int, op string) {
 	return 194, "0.76"
 }
 
-// neQGSVeilTileStyle — the veil tiles: one entry, the page's paper at the veil's weight.
-func neQGSVeilTileStyle(th bool) string {
-	va, _ := neQGSVeilA(th)
-	c := fmt.Sprintf("250,250,247,%d", va)
+// neQGSSelVeilOp — the selection veil's weight where a filter veil already lies under it (the page's
+// .veil.on over .ov-flt: .4, .34 with the tree heights' ground veil).
+func neQGSSelVeilOp(th bool) string {
+	if th {
+		return "0.34"
+	}
+	return "0.4"
+}
+
+// neQGSVeilTileStyle — the veil tiles: one entry, the page's paper, OPAQUE with an outline of the same
+// colour. The weight is the LAYER's opacity (neQGSVeilA): QGIS flattens the layer first, so touching
+// hexagons leave neither a gap (hairline of the sheet below) nor a doubled edge. A translucent fill with
+// a translucent outline drew both — the honeycomb of 2026-12-03.
+func neQGSVeilTileStyle() string {
+	c := "250,250,247,255"
 	return fmt.Sprintf(`<renderer type="basic"><styles><style enabled="1" name="veiled by the filter" layer="%s" geometry="2" expression="" min-zoom="12" max-zoom="%d"><symbols>%s</symbols></style></styles></renderer>`,
-		neMVTLayerName, neQGSStyleMaxZ, neQGSFill("0", c, c, "0.1"))
+		neMVTLayerName, neQGSStyleMaxZ, neQGSFill("0", c, c, "0.15"))
 }
 
 // neQGSFarVeilStyle — the filter's veil farther out than the veil tiles reach (z < 12): there a hexagon is an
@@ -659,10 +670,9 @@ func neQGSTreeAliases(al func(f, n string)) {
 }
 
 // neQGSVeilStyle — the page's veil: its paper colour at the veil's weight over what the filter leaves out.
-func neQGSVeilStyle(th bool) string {
-	va, _ := neQGSVeilA(th)
-	c := fmt.Sprintf("250,250,247,%d", va)
-	return `<renderer-v2 type="singleSymbol" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><symbols>` + neQGSFill("0", c, c, "0.1") + `</symbols></renderer-v2>`
+func neQGSVeilStyle() string {
+	c := "250,250,247,255" // opaque; the layer carries the weight (neQGSVeilTileStyle)
+	return `<renderer-v2 type="singleSymbol" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><symbols>` + neQGSFill("0", c, c, "0.15") + `</symbols></renderer-v2>`
 }
 
 // neQGSHexExtras — what makes the hexagon layer pleasant to read: a field
@@ -925,10 +935,11 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		rights := BEVNotice() + " · " + pr.ObsName + " · " + pr.SubName
 		docs := " Field meanings: " + base + "/api/v1/docs/qgis-layer.md"
 		words := ""
+		_, veilOp := neQGSVeilA(view.treesH)
 		if sp.canon != "" {
 			words = neFiltParse(sp.canon).Words()
 			t, l := neQGSTileLayer(neQGSTileOpt{id: "veilt", name: "Filter veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
-				rights: rights, renderer: neQGSVeilTileStyle(view.treesH), opacity: "1", minScale: 140000, checked: true,
+				rights: rights, renderer: neQGSVeilTileStyle(), opacity: veilOp, minScale: 140000, checked: true,
 				abstract: "The cells that do NOT pass the filter (" + words + "), whitened as on the map. Live tiles (zoom 12+), they follow the map. Click a veiled cell with the identify tool to see its values and why it fails." + docs})
 			// farther out (z < 12): the veil over everything (unfiltered hexagons), the matches over it as dots
 			// at their true share — on the page's order: pictures · ground · trees · veil · matches
@@ -947,9 +958,22 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			over = append(over, bm{tree: st, layer: sl, id: "midmatch"})
 			over = append(over, bm{tree: ft, layer: fl, id: "farmatch"})
 			vt, vl := neQGSTileLayer(neQGSTileOpt{id: "veilfar", name: "Filter veil · far zooms", url: q(base + "/api/v1/ne/mvt/{z}/{x}/{y}.pbf"), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
-				rights: rights, renderer: neQGSFarVeilStyle(), opacity: func() string { _, o := neQGSVeilA(view.treesH); return o }(), checked: true,
+				rights: rights, renderer: neQGSFarVeilStyle(), opacity: veilOp, checked: true, maxScale: 140000, // its source ends at z 11 and QGIS overzooms it: without the scale limit it lay under the veil tiles as a second veil (1:140 000 – 1:90 000 went white)
 				abstract: "The veil farther out than the veil tiles reach: everything whitened, the matches drawn over it."})
 			vl = strings.Replace(vl, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
+			if uq != "" {
+				// selection × filter: the page lays the selection's veil over the filter's — what lies outside
+				// the selection reads a step whiter than what merely fails the filter inside it
+				ut, ul := neQGSTileLayer(neQGSTileOpt{id: "veilsel", name: "Selection veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
+					rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(), "veiled by the filter", "outside the selection", 1), opacity: neQGSSelVeilOp(view.treesH), minScale: 140000, checked: true,
+					abstract: "The cells outside the selection, whitened a step further than the filter veil, as on the map. Untick to see the surroundings as the filter alone leaves them."})
+				ul = strings.Replace(ul, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
+				if view.treePic && view.trees {
+					over = append(over, bm{tree: ut, layer: ul, id: "veilsel"})
+				} else {
+					bms = append(bms, bm{tree: ut, layer: ul, id: "veilsel"})
+				}
+			}
 			if view.treePic && view.trees {
 				over = append(over, bm{tree: vt, layer: vl, id: "veilfar"})
 			} else {
@@ -967,7 +991,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			// a selection without a filter: the page veils what lies outside — the complement tiles (u=…&veil=1)
 			// over the pictures and the tree sheet, so a cell outside the selection shows no tree either
 			t, l := neQGSTileLayer(neQGSTileOpt{id: "veilt", name: "Selection veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
-				rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(view.treesH), "veiled by the filter", "outside the selection", 1), opacity: "1", minScale: 140000, checked: true,
+				rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(), "veiled by the filter", "outside the selection", 1), opacity: veilOp, minScale: 140000, checked: true,
 				abstract: "The cells outside the selection, whitened as on the map. Live tiles (zoom 12+), they follow the map. Untick to see the surroundings." + docs})
 			bms = append(bms, bm{tree: t, layer: l, id: "veilt"})
 		}
@@ -1014,7 +1038,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			vec = append(vec, bm{tree: t, layer: l, id: "hex", grp: true})
 			if sp.canon != "" {
 				t, l := neQGSHexLayer("veil", "Cells outside the filter"+what, q(base+"/api/v1/ne/mvt/cells.geojson", "bbox="+bb, fq, uq, "veil=1"),
-					"The cells of this view that do NOT pass the filter ("+words+"). Together with the matching cells they tile the view: use this layer as the overlay of a Difference, or the matching cells as the overlay of an Intersection."+docs, rights, neQGSVeilStyle(view.treesH), neQGSHexExtras(hres), "1")
+					"The cells of this view that do NOT pass the filter ("+words+"). Together with the matching cells they tile the view: use this layer as the overlay of a Difference, or the matching cells as the overlay of an Intersection."+docs, rights, neQGSVeilStyle(), neQGSHexExtras(hres), veilOp)
 				vec = append(vec, bm{tree: t, layer: l, id: "veil", grp: true})
 			}
 		}
