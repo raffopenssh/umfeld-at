@@ -247,6 +247,15 @@ func neQGSTileStyles(v neQGSView, pic bool) string {
 	return b.String()
 }
 
+// neQGSSpeck — a fill drawn as a fixed-size dot at the polygon's centre (dark ink, light rim).
+func neQGSSpeck() string {
+	return `<symbol type="fill" name="0" alpha="1" clip_to_extent="1" force_rhr="0"><layer class="CentroidFill" enabled="1" locked="0" pass="0"><Option type="Map">` +
+		`<Option type="QString" name="point_on_all_parts" value="1"/><Option type="QString" name="point_on_surface" value="0"/><Option type="QString" name="clip_points" value="0"/></Option>` +
+		`<symbol type="marker" name="@0@0" alpha="1" clip_to_extent="1" force_rhr="0"><layer class="SimpleMarker" enabled="1" locked="0" pass="0"><Option type="Map">` +
+		`<Option type="QString" name="color" value="68,1,84,255"/><Option type="QString" name="name" value="circle"/><Option type="QString" name="outline_color" value="250,250,247,255"/><Option type="QString" name="outline_style" value="solid"/><Option type="QString" name="outline_width" value="0.15"/><Option type="QString" name="outline_width_unit" value="MM"/>` +
+		`<Option type="QString" name="size" value="0.9"/><Option type="QString" name="size_unit" value="MM"/></Option></layer></symbol></layer></symbol>`
+}
+
 // neQGSOGRStyles — the same legend as a rule-based renderer, for the archive
 // opened as a plain vector layer (GDAL's PMTiles driver, which reads the
 // deepest zoom: the cells themselves). Rules that only exist on aggregates
@@ -926,6 +935,16 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			ft, fl := neQGSTileLayer(neQGSTileOpt{id: "farmatch", name: "Cells in the filter · far zooms (dot = share that passes)", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
 				rights: rights, renderer: neQGSFarStyles(view), opacity: "1", checked: true, maxScale: 140000,
 				abstract: "Farther out than 1:140 000 a hexagon is an aggregate: a dot at its centre, its area the share of the hexagon that passes the filter (" + words + "; match_pct, n of n_all cells). Click one for the figures." + docs})
+			// 1:140 000 – 1:34 000 (z 12–13): a cell is a pixel or less, and the veil's hairline closes the hole it
+			// leaves — a sparse result (the 0.4 % of a Gemeinde with trees ≥ 43 m) vanished between the far dots
+			// and the crowns / cells one can see. Every cell that passes gets a speck of fixed size, over the veil.
+			st, sl := neQGSTileLayer(neQGSTileOpt{id: "midmatch", name: "Cells in the filter · mid zooms (speck per cell)", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq), zmin: neLayerPicMinZ, zmax: 13,
+				rights: rights, renderer: fmt.Sprintf(`<renderer type="basic"><styles><style enabled="1" name="in the filter" layer="%s" geometry="2" expression="" min-zoom="%d" max-zoom="13"><symbols>%s</symbols></style></styles></renderer>`, neMVTLayerName, neLayerPicMinZ, neQGSSpeck()),
+				opacity: "1", checked: true, minScale: 140000,
+				abstract: "Between 1:140 000 and 1:34 000 a cell is smaller than a pixel: each cell that passes the filter (" + words + ") is marked by a speck so that a sparse result stays findable. Closer in the cells and crowns themselves show."})
+			sl = strings.Replace(sl, `maxScale="1"`, `maxScale="34000"`, 1)
+			sl = strings.Replace(sl, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
+			over = append(over, bm{tree: st, layer: sl, id: "midmatch"})
 			over = append(over, bm{tree: ft, layer: fl, id: "farmatch"})
 			vt, vl := neQGSTileLayer(neQGSTileOpt{id: "veilfar", name: "Filter veil · far zooms", url: q(base + "/api/v1/ne/mvt/{z}/{x}/{y}.pbf"), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
 				rights: rights, renderer: neQGSFarVeilStyle(), opacity: func() string { _, o := neQGSVeilA(view.treesH); return o }(), checked: true,

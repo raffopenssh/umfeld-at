@@ -433,3 +433,9 @@ when its receipt is out; of your address only a keyed hash stays, until `stop`.
 - Over the demo limit: a free key (`POST /api/v1/key`, see the top of this page).
   Heavier use still: ask for a key via `/api/v1/feedback`; such keys get a daily budget suited to
   the work (`429` + `Retry-After` when spent, `403` outside the agreed area).
+
+### A sparse filter result at mid scales
+
+Between 1:140 000 and 1:34 000 a cell is smaller than a pixel. A filtered project therefore carries the layer
+*Cells in the filter · mid zooms (speck per cell)*: one fixed-size speck per cell that passes, drawn over the veil.
+Closer in, the cells and crowns themselves show; farther out, the far-zoom dots.
