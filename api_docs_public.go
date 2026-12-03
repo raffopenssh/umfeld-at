@@ -242,7 +242,7 @@ GET /api/v1/natura2000/search?q=Wachau | ?type=A|B|C | ?list=all&limit=400
     A = Birds Directive (SPA), B = Habitats Directive, C = both. habitats[] are tags
     inferred from the site name (moor, floodplain, river, lake, forest, alpine, …).
 GET /api/v1/search/protected_area?contains_lon=&contains_lat= | ?q=Nationalpark | ?near_lon=&near_lat=
-    43 WDPA areas (national parks etc.); format=geojson for polygons. WDPA terms: non-commercial.
+    43 WDPA areas (national parks etc.); format=geojson gives each area as an H3 res-10 cell mask (approximate by ~60 m, not the WDPA boundary). WDPA terms: non-commercial, no redistribution.
 
 ## OpenStreetMap proximity (ODbL)
 

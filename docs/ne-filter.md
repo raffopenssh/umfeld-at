@@ -327,7 +327,7 @@ grammar and three worked examples.
 | change state of a cell (confirmed / candidate, day) | `ne_change.go` deltas per KG | every KG with ≥ 2 sightings |
 | subsidy `cls cov bio rel chg dcov` | the subsidy peer H3 bins already in `neSubLRU` | national, per release |
 | Natura 2000 site polygons + codes/types | `data/natura2000_at.geojson.gz`, `ne_glyph_admin.json.gz` | national |
-| national parks (WDPA) | `data/nationalparks_wdpa.geojson` | national; **non-commercial licence — §6** |
+| national parks (WDPA) | `data/protected_areas_h3mask.geojson` | national; **non-commercial licence — §6** |
 
 So height/slope/aspect/elevation **do not need a peer call at all** for ~87 % of KGs — they come out
 of the obs rows we already read for `v=obs` tiles. The peers are asked only for the fields the

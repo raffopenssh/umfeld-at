@@ -18,7 +18,7 @@ sudo systemctl restart umfeld-at
 - `point?lon=&lat=` — point-in-polygon: the sites containing the point
 
 The same point test fills the `natura2000` block of `/api/v1/context` and the
-`/search/protected_area` route serves the WDPA layer (`data/nationalparks_wdpa.geojson`).
+`/search/protected_area` route serves the WDPA layer (`data/protected_areas_h3mask.geojson`: H3 res-10 cell masks, never WDPA boundaries — `scripts/protected_areas_mask_build.py`).
 
 **Elsewhere:** site outlines are one of the glyph find box's outline
 collections (`docs/glyph-find-contract.md`); the filter index (`fidx`) carries
