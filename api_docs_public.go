@@ -31,7 +31,7 @@ func publicBaseURL(r *http.Request) string {
 }
 
 func publicLLMText(r *http.Request) string {
-	rp := strings.NewReplacer("{BASE}", publicBaseURL(r), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage, "{FILTER_REF}", neFilterRefText(), "{METHOD}", publicMethodText())
+	rp := strings.NewReplacer("{BASE}", publicBaseURL(r), "{STAGE_NOTE}", serviceStageNote, "{STAGE}", serviceStage, "{FILTER_REF}", neFilterRefText(), "{METHOD}", publicMethodText(), "{FACTS}", publicLLMFacts())
 	return rp.Replace(publicLLMTemplate)
 }
 

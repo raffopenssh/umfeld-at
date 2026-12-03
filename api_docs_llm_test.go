@@ -16,7 +16,7 @@ func TestLLMGuide(t *testing.T) {
 	for _, want := range []string{
 		"/api/v1/ne/stats/unit?", "/api/v1/ne/filter?", "/api/v1/ne/mvt/trees.geojson?", "/api/v1/ne/mvt/cells.geojson?",
 		"POST /api/v1/ne/glyph/upload", "/api/v1/ne/glyph/admin?q=", "POST /api/v1/key", "POST /api/v1/token", "X-Export-Key",
-		"sel=PG555597879B.61253", "/api/v1/docs/reference.txt", "/api/v1/context?", "ht (= ", "## 9 How the data was made",
+		"sel=PG555597879B.61253", "/api/v1/docs/reference.txt", "/api/v1/context?", "ht (= ", "## 0 In short", "What is held right now", "How fast", "## 9 How the data was made",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("llm.txt lost %q", want)

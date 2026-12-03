@@ -8,13 +8,77 @@
 // generated, so they cannot drift from the page. TestLLMGuide keeps it short and whole.
 package main
 
+import (
+	"fmt"
+	"strings"
+)
+
+// publicLLMFacts — the live inventory under "In short": what is held right now. Never waits:
+// coverage is a memo, the tree totals a snapshot of the observed-layer peer's stand index;
+// a figure that is not at hand is left out.
+func publicLLMFacts() string {
+	var b strings.Builder
+	b.WriteString("  What is held right now\n")
+	c := neCoverageStats(false)
+	cells, _ := c["cells"].(int)
+	built, _ := c["built"].(int)
+	if cells > 0 {
+		fmt.Fprintf(&b, "    %s cells of ~300 m² (H3 res 12) covering %s of 7 850 Katastralgemeinden — all of Austria, 83 900 km²\n", neFmtInt(cells), neFmtInt(built))
+	} else {
+		b.WriteString("    ~278 million cells of ~300 m² (H3 res 12) covering all 7 850 Katastralgemeinden — all of Austria, 83 900 km²\n")
+	}
+	if sn := neStandsGet(); sn != nil && sn.Total.Trees > 0 {
+		t := sn.Total
+		fmt.Fprintf(&b, "    %s trees, each a LiDAR tree top ≥ 3 m with height, crown and position: mean %.1f m, %s of 30 m and more, %s of 40 m and more, tallest %.0f m\n",
+			neFmtInt(int(t.Trees)), t.MeanM, neFmtInt(int(t.Ge30)), neFmtInt(int(t.Ge40)), t.TallestM)
+	} else {
+		b.WriteString("    ~550 million trees, each a LiDAR tree top ≥ 3 m with height, crown and position\n")
+	}
+	fmt.Fprintf(&b, "    %d filter fields per cell (use, heights, trees, terrain, vegetation, subsidy, protection, pattern, distances), all combinable\n", len(neFiltCatalogue()))
+	if neGlyphAdminLoad() == nil {
+		f := neGlyphAdmin.f
+		fmt.Fprintf(&b, "    areas by name: 7 850 KGs · %s Gemeinden · %d Bezirke · %d Natura 2000 sites · %s protected areas and park zones · any polygon you upload\n",
+			neFmtInt(len(f["gem"])), len(f["bz"]), len(f["n2k"]), neFmtInt(len(f["pa"])))
+	}
+	b.WriteString("    change: every KG re-read from the cadastre about monthly; a difference seen twice is confirmed change, per cell and per day\n")
+	b.WriteString("    around a point: 2.5 M addresses · 233 k official place names · land prices per Gemeinde · OSM roads, rail, water · Landesrecht per KG")
+	return b.String()
+}
+
 const publicLLMTemplate = `# umfeld-at — land use, trees, terrain, subsidies and change for ANY area of Austria, cell by cell — stage: {STAGE}
 base {BASE} · this guide /api/v1/docs/llm.txt · long form of every call /api/v1/docs/reference.txt · licences /api/v1/license
 JSON · CORS * · gzip · ETag. No key, no login. Hit a limit (429)? POST /api/v1/key → free key (§6). Stage {STAGE}: {STAGE_NOTE}.
 
+## 0 In short — what an agent can do here
+
+  Ask about ANY piece of Austria — a Gemeinde, a national-park zone, a Natura 2000 site, a hexagon, your own uploaded polygon, or any
+  union / intersection / difference of those — narrow it with a filter over ~60 measured values per cell, and get back figures,
+  the matching cells, or every single tree as a point. Open data in, CC BY out, no key. One GET per answer.
+{FACTS}
+  Typical questions, one call each (§4):
+    "how much forest steeper than 30° is in this Gemeinde, and how much of it is under subsidy claim?"     stats/unit?adm=…&f=forest,sl>=30
+    "every tree over 40 m in the park zone inside Admont, as points"                                        trees.geojson?…&u=sel%3D…&ht=40..
+    "which cells are declared forest but the LiDAR sees no trees?"                                          filter?…&f=ver=forest_loss
+    "tall structures outside settlements, more than 250 m from a road"                                      f=hb>=12,d=acker+gruen+wald,rd>=250
+    "organic grassland inside Natura 2000 for my uploaded farm outline"                                     stats/unit?adm=ur_…&f=n2k,bio,sub=gruenland
+    "what changed in the cadastre of this Bezirk since October?"                                            ne/stats?district=…
+    "what is at 47.56 N 14.63 E?"                                                                           context?lon=&lat= · ne/where?pt=
+  How fast (server time, measured; repeats are cached and answer in milliseconds; send Accept-Encoding: gzip)
+    name → code, address, position, point context, one cell with every value     1–20 ms
+    count of matching cells: a Gemeinde, a 2.5° box, all Austria (1-in-49 sample)  0.1–0.6 s
+    figures for a KG or an area of a few km², with or without filter              1–4 s the first time
+    figures for a large Gemeinde (300 km²) or a Bezirk WITH a filter               25–30 s the first time (cell-exact, peers asked for the same cells);
+                                                                                  without filter: from the sample at once, exact a minute later
+    matching cells of a 0.1° box (~80 km², ~250 k cells scanned)                   1.5–3 s
+    all cells of 12 km² as polygons with every field                              ~3 s, 30 MB before gzip — keep boxes small, or use f=
+    all trees of 20 km² as points (~40 k trees)                                    4–8 s the first time, 10 MB before gzip
+    upload a polygon → usable as an area                                          < 1 s
+  Bounds to plan with: exact cell lists ≤ 0.1° box · trees ≤ 40 km² per call · a unit ≤ 300 KGs (a Bezirk yes, a Land no: go by Bezirk) ·
+  anonymous budget is generous; a free key (§6) lifts it.
+
 ## 1 What it holds
 
-Austria as H3 res-12 cells (~300 m² each, 278 M). Per cell ~60 values:
+Austria as H3 res-12 cells (~300 m² each). Per cell ~60 values:
   declared use (official cadastre, BEV) · observed use (LiDAR + satellite) · the verdict between the two · change between monthly digests
   every tree top ≥ 3 m (height, crown, species) · object and structure heights · slope, aspect, elevation · canopy, NDVI, forest loss
   INVEKOS subsidy claim (class, crop, organic, lineage) · Natura 2000 · distance to road / water, remoteness
@@ -24,8 +88,9 @@ Beside the cells: what is around a POINT — municipality, land price, protectio
 ## 2 AREA — one of
 
   kg=67401[,67404]     Katastralgemeinde, 5 digits
-  adm=<code>           Land 6 · Bezirk 612 · Gemeinde 61253 · Natura 2000 site AT2210000 · protected area PA…/PG… · your upload ur_…
+  adm=<code>           Bezirk 612 · Gemeinde 61253 · Natura 2000 site AT2210000 · protected area PA…/PG… · your upload ur_…
   sel=<expr>           set operations on those codes:  ,  ∪   .  ∩   -  −   (∪ binds first, then left to right; a KG is k67401)
+                       (a Land, adm=6, is an area on the map only — for data go Bezirk by Bezirk)
                        sel=PG555597879B.61253 park zone inside a Gemeinde · sel=61253-k67401 · sel=ur_….AT2210000 your area inside a site
   h3=<cell, res 5–12> · bbox=w,s,e,n (≤ 0.1°) · pt=lon,lat (its res-7 cell)
   share=<map hash>     a map link's hash verbatim, URL-encoded: its area AND its filter
