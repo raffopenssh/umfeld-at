@@ -119,7 +119,7 @@ NE (`docs/ne-cells.md`, `docs/ne-change.md`, `docs/ne-public-api.md`)
 7c. Demo limit → free key (`free_key.go`): anonymous stays generous and is never walled; a refusal a key
    would lift goes through `limitRefuse` (pointer to `POST /api/v1/key`); a free key is self-proving —
    NOTHING about it is stored or logged, the page sends it only after a limit was met. Keep Datenschutz in step.
-7d. A key travels only in a request HEADER; no URL, file, `Location` or log we produce holds one — they carry a link token
+7d. A key travels only in a request HEADER; no URL, file, `Location` or log we produce holds one (sole exception: the activation link, key in the FRAGMENT — `scripts/acct links`, the export menu's *link to this view*) — they carry a link token
    (`export_link.go`: `exportCredOf` is the ONE resolver, `linkArtefact` for anything written into an answer, `linkRouteKind` the route list);
    a new export route needs a row in `billingRoutes` (`TestBillingRoutes`, `TestNoKeyInArtefacts`). docs/accounts.md §Link tokens.
 8. Change: `digest_ap` lives in `ne_cells/change.py` only (`pack.py` untouched); the chunk log

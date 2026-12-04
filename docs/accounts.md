@@ -94,6 +94,11 @@ The public docs say only "links and projects carry a link token, not your key".
   no-store`. Anonymous answers are untouched.
 - **Logs:** `lt=` is redacted like `key=` (`acctURL` → request log, in-flight
   list); stored feedback and field traces pass `credRedact`.
+- **The one link that holds a key** is the menu's box at rest: *link to this
+  view · with your key* = the share link + `;key=<key>` in the FRAGMENT — an
+  activation link (below) that lands on the view. No server sees it; whoever
+  opens it holds the key, and the box and its hint say so. Resting the mouse on
+  a format turns the box into that export address (link token, never the key).
 - **Sharing** is the share link (chain icon): no key, no token. The `.qgs`
   names it in its metadata ("Get your own copy of this map: …"); who opens it
   exports under their own identity.
