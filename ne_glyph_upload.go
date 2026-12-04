@@ -70,6 +70,7 @@ const (
 
 var (
 	neUpCodeRe   = regexp.MustCompile(`^u[krs]_[a-z2-7]{26}$`)
+	neUpCodeAny  = regexp.MustCompile(`u[krs]_[a-z2-7]{26}`) // inside a selection token; replaced by "upload" in anything listed publicly
 	neUpHandleRe = regexp.MustCompile(`^u_[a-z2-7]{16}$`)
 	neUpAnyRe    = regexp.MustCompile(`u[krs]_[a-z2-7]{26}`)
 	neUpHashRe   = regexp.MustCompile(`(?:^|[;,=#.*+ -])u[krs]?_[a-z2-7]{16}`)
@@ -474,6 +475,10 @@ func handleNEGlyphUpload(w http.ResponseWriter, r *http.Request, rest string) {
 	}
 	share := rest == "glyph/upload/share"
 	switch {
+	case rest == "glyph/upload/name" && r.Method == http.MethodPost:
+		neUpRename(w, code, r.URL.Query().Get("name"))
+	case rest == "glyph/upload/name":
+		apiError(w, "POST ?c=<owner code>&name=<label> renames the upload", 405)
 	case share && (r.Method == http.MethodPost || r.Method == http.MethodDelete):
 		neUpShare(w, code, r.Method == http.MethodPost)
 	case share:
@@ -640,6 +645,52 @@ func neUpPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, neUpAnswer(code, rec))
+}
+
+// neUpRename — POST /api/v1/ne/glyph/upload/name?c=<owner>&name=<label>: the owner's label, on the
+// owner record and on its read and share copies (the outline is untouched, the codes stay).
+func neUpRename(w http.ResponseWriter, code, name string) {
+	rec, st, msg := neUpLookup(code)
+	if rec == nil {
+		apiError(w, msg, st)
+		return
+	}
+	if rec.Shared {
+		apiError(w, "only the owner renames an upload", 403)
+		return
+	}
+	if strings.TrimSpace(name) == "" {
+		apiError(w, "name=<label> required (up to 64 characters)", 400)
+		return
+	}
+	name = guCleanName(name)
+	neUp.mu.Lock()
+	defer neUp.mu.Unlock()
+	codes := []string{neUpRead(code), code} // the owner record last: a failure leaves it as it was
+	if rec.Share != "" {
+		codes = append([]string{rec.Share}, codes...)
+	}
+	for _, c := range codes {
+		cp := *rec
+		cp.Name = name
+		if c != code {
+			cp.Share, cp.Shared = "", true
+			if _, err := os.Stat(neUpPath(c)); err != nil {
+				continue
+			}
+		}
+		if err := neUpWrite(c, &cp); err != nil {
+			apiError(w, "could not be stored", 500)
+			return
+		}
+		if e := neUp.lru[c]; e != nil {
+			e.Name = name
+		}
+	}
+	neUp.n["renamed"]++
+	neMVTMaskDrop(codes) // a mask carries the unit's name into exports
+	rec.Name = name
+	writeJSON(w, 200, neUpAnswer(code, rec))
 }
 
 // neUpShare — make (or repeat) / revoke the share code of an owner code.

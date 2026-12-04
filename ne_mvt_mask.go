@@ -43,6 +43,20 @@ var (
 	neMVTMasks  = map[string]*neMVTMask{}
 )
 
+// neMVTMaskDrop — forget the masks that name one of these upload codes (renamed).
+func neMVTMaskDrop(codes []string) {
+	neMVTMaskMu.Lock()
+	defer neMVTMaskMu.Unlock()
+	for k := range neMVTMasks {
+		for _, c := range codes {
+			if strings.Contains(k, c) {
+				delete(neMVTMasks, k)
+				break
+			}
+		}
+	}
+}
+
 // in — the cell belongs to the selection (nil mask: every cell does).
 func (m *neMVTMask) in(id uint64) bool {
 	if m == nil {
@@ -68,6 +82,16 @@ func neMVTMaskOf(u string) (*neMVTMask, string) {
 	neMVTMaskMu.Lock()
 	if m := neMVTMasks[u]; m != nil && time.Since(m.at) < neMVTMaskTTL {
 		neMVTMaskMu.Unlock()
+		// a selection that names an upload lives only as long as its code: a revoked share link
+		// or a deleted upload ends here at once, not when the cached mask expires
+		for _, c := range neUpCodeAny.FindAllString(u, -1) {
+			if neUpGet(c) == nil {
+				neMVTMaskMu.Lock()
+				delete(neMVTMasks, u)
+				neMVTMaskMu.Unlock()
+				return nil, "u=: this upload is gone"
+			}
+		}
 		return m, ""
 	}
 	neMVTMaskMu.Unlock()

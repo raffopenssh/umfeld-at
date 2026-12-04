@@ -233,7 +233,8 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   there. The layer *Veiled cells · click for details* above it holds the
   veiled cells as clear vector tiles (`?f=…&veil=1`, from 1:140 000 in):
   identify one to see why it fails. As polygons: [Veils as masks](#veils-as-masks).
-  With a filter that limits the trees, the
+  With a filter that limits the trees, or a selection (any area, an upload
+  included), the
   layer **Trees · crowns by height · all (under the veil)** keeps every crown
   in sight below the veil, as the map does; the crowns that pass lie filled on
   top, and no ring is drawn smaller than 1.3 mm. A height term from 40 m up

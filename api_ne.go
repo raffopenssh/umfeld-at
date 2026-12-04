@@ -198,7 +198,7 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if rest == "glyph/upload" || rest == "glyph/upload/share" { // a reader's own outline, temporary (ne_glyph_upload.go)
+	if rest == "glyph/upload" || rest == "glyph/upload/share" || rest == "glyph/upload/name" { // a reader's own outline, temporary (ne_glyph_upload.go)
 		handleNEGlyphUpload(w, r, rest)
 		return
 	}

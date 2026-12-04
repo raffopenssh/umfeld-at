@@ -1089,6 +1089,15 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				ft, fl := neQGSSelFarVeil(base, q, uq, rights, "0.55")
 				bms = append(bms, bm{tree: ft, layer: fl, id: "veilself"})
 			}
+			if view.trees && pr.ObsAPI != "" && sp.archive == "" {
+				// the selection works on the trees like a filter: the crown layer holds the selection's trees
+				// (u=), every tree lies UNDER the veil — the page's faint rings outside the outline
+				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base + "/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf"), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
+					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: neQGSTreeStylesF(view.treesH, false), checked: true, opacity: "0.5", minScale: 34000,
+					abstract: "Every tree, also those outside the selection — under the veil, as on the map. Untick for the selection's trees alone."})
+				al = strings.Replace(al, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
+				bms = append(bms, bm{tree: at, layer: al, id: "treesall"})
+			}
 		}
 		// the trees between the far hexagons and the crowns: the page's cell sheet — every cell that holds a tree
 		// top, in the colour of its tallest tree (mvt/pic/trees, heights: treesh), on the page's own stack order:

@@ -1546,7 +1546,7 @@ func neStatsRoundBox(b [4]float64) []float64 {
 // link and the export are two renderings of one hash.
 func neStatsLink(u *neStatsUnit, canon string) string {
 	tok := neStatsUnitToken(u)
-	if tok == "" {
+	if tok == "" || u.kind == neUpKind { // an upload code is the holder's: no answer writes it into a page link
 		tok = fmt.Sprintf("pt=%.5f,%.5f;z=%d", (u.bbox[0]+u.bbox[2])/2, (u.bbox[1]+u.bbox[3])/2, neFilterZoomFor(u.bbox[2]-u.bbox[0]))
 	}
 	if canon != "" {
@@ -1568,6 +1568,8 @@ func neStatsUnitToken(u *neStatsUnit) string {
 		tok = "adm=" + u.key
 	case "combined":
 		tok = u.key
+	case neUpKind: // a reader's upload is a selection like any other: masks, veils, trees, QGIS, archives (docs/uploads.md)
+		tok = "adm=" + u.key
 	}
 	return tok
 }

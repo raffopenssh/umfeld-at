@@ -300,6 +300,15 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   sparkline · range — in the legend's trees block (crowns in view: 5 m bands from the apex tiles, `apSum.fb`;
   far tiles: the five bands of the cells' tallest trees) and in the result block. The separate height-band bar
   (`treeBar`) is no longer drawn. Under a height window the range starts at the window (`fltTreeRange`).
+  **A selection acts on the crowns like a filter** (2026-12-04): the crown rings are a canvas (`.glyph-ap`)
+  ABOVE the svg, so no svg veil can cover them. `veilSync` keeps the veil's paint steps (`veilOps`, twin of
+  `veilPlan`), `selOut(x,y)` reads a ≤ 0.2 M px alpha raster of it (built once per view, `selR`), `apKeep`
+  returns 0 outside → `apDraw` paints those crowns as the faint rings of a filter non-match. Every selection
+  kind (KG, adm, set, upload). The `.qgs` twin: *Trees · … · in the selection* (`u=`) over the veil,
+  *Trees · … · all (under the veil)* below it — also without a filter.
+  **Card of a unit without a digest row** (an upload, a small site): the detail blocks come from the unit
+  figures (`figMapS`, `figDecDt`, `figObsDt`, `figChg` over `/ne/glyph/area?u=`), the same cells the layers
+  and exports count; the result block `.rsb` keeps its rows in an open card.
   **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): the
   filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full
   weights multiplied the map to white near full zoom; the far sheet (`FV_A` .62) is the reference. The QGIS

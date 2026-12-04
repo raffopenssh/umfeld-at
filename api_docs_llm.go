@@ -107,7 +107,7 @@ Your own polygon (no key, no account)
                                               lines/points buffered, parts unioned, must lie in Austria)
        → 201 {"r":"ur_…", "c":"uk_…", "ha", "bbox"}     r = READ code: use it as adm=ur_… or inside sel= · c = OWNER code: keep it secret
   POST   /api/v1/ne/glyph/upload/share?c=uk_…  → {"s":"us_…"} a read code to hand on (DELETE the same URL revokes it)
-  GET    /api/v1/ne/glyph/upload?c=<code>      the outline back as GeoJSON     DELETE …?c=uk_…  removes it
+  GET    /api/v1/ne/glyph/upload?c=<code>      the outline back as GeoJSON     DELETE …?c=uk_…  removes it     POST …/upload/name?c=uk_…&name=  relabels
   Sealed under its code, deleted 30 days after the last use; 422 = unreadable or outside Austria; several areas = several uploads, joined in sel=.
 
 ## 3 FILTER — f=<expr>, the same text everywhere (URL-encode > and =)

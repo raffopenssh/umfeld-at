@@ -363,8 +363,8 @@ func TestNEMVTMaskCompanions(t *testing.T) {
 			if strings.Count(xml, `<layername>Selection veil · far zooms</layername>`) != 1 {
 				t.Errorf("project (f=%q): no far-zoom veil of the selection", sp.canon)
 			}
-			// a filter that limits the crowns keeps every crown in sight under the veil, as the page does
-			if got := strings.Contains(xml, `all (under the veil)</layername>`); got != (sp.canon != "") {
+			// a selection (with or without a filter on the crowns) keeps every crown in sight under the veil, as the page does
+			if got := strings.Contains(xml, `all (under the veil)</layername>`); !got {
 				t.Errorf("project (f=%q): every-tree layer under the veil = %v", sp.canon, got)
 			}
 		}

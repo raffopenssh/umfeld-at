@@ -31,6 +31,12 @@ const neGlyphUploadCSS = `
 .glyph-tools.open.upl.upw .gt-s::after{animation:gtup 1.1s ease-in-out infinite alternate}@keyframes gtup{from{opacity:.15}to{opacity:.6}}
 .glyph-tools.open.upl.upe .gt-um{color:var(--fg);white-space:normal;cursor:pointer;line-height:1.3;padding:.15em 0}.glyph-tools.open.upl.upe .gt-s::after{display:none}
 .glyph-tools.drop .gt-s{border-color:var(--fg);border-style:dashed}
+.glyph-tip .hd b.upt{cursor:text;border-radius:3px}.glyph-tip .hd b.upt:focus-visible{outline:1px solid var(--fg);outline-offset:2px}
+.glyph-tip .hd .upe{flex:none;align-self:center;margin:0 auto 0 -.75em;padding:.15em .3em;background:none;border:0;color:inherit;cursor:pointer;opacity:.4;line-height:1;-webkit-tap-highlight-color:transparent}.glyph-tip .hd .upe:hover,.glyph-tip .hd .upe:focus-visible,.glyph-tip .hd b.upt:hover+.upe{opacity:1}
+.glyph-tip .hd .upe svg{display:block;width:.9em;height:.9em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.glyph-tip .hd .upi{flex:1 1 auto;min-width:0;font:inherit;font-weight:600;color:inherit;background:transparent;border:0;border-bottom:1px solid var(--fg);border-radius:0;padding:0;margin:0 0 -1px;outline:0;-webkit-appearance:none;appearance:none}
+@media(hover:none) and (pointer:coarse){.glyph-tip .hd .upi{font-size:16px}.glyph-tip .hd .upe{opacity:.6;padding:.35em .55em;margin-left:-.9em}}
+.glyph-tip .hd .upts{display:flex;align-items:baseline;min-width:0;white-space:pre;font-weight:600}.glyph-tip .hd .upts>b{flex:0 1 auto;min-width:1.5em}.glyph-tip .hd .upts>b.upo{flex:none;min-width:0}.glyph-tip .hd .upts .upe{margin:0 0 0 -.1em}.glyph-tip .hd.ed .upts>b:not(.upo){flex-shrink:4}.glyph-tip .hd .upts .upi{flex:0 1 auto;width:auto}
 .glyph-tip .upn{align-items:baseline;gap:.25em .6em}.glyph-tip .upn .pzb.go{opacity:.6}.glyph-tip .upn .upk{display:inline-flex;align-self:center;padding:.15em .3em}.glyph-tip .upn .upk svg{display:block;width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.gt-k.go{opacity:.4}
 @media(prefers-reduced-motion:reduce){.glyph-tools.open.upl.upw .gt-s::after{animation:none;opacity:.4}}
 @media(max-width:640px),(hover:none) and (pointer:coarse){.glyph-tools.open .gt-s .gt-u{padding:.1em .45em;opacity:.6}.glyph-tools.open .gt-s .gt-u svg{width:1.05em;height:1.05em}.glyph-tools.open.upl .gt-um{width:100%}}
@@ -63,8 +69,27 @@ function upNest(s){if(!s||!upIs(s.c))return'';var e=upAll()[s.c],o=admOut[s.c]||
  if(!e)return'<div class="pup upn"><span'+keep+'>shared upload \u00b7 temporary</span></div>';
  var ln=tK&&tK.querySelector('.ln'),ic='<button type="button" class="pzb upk" data-up="link" aria-label="'+(e.s?'copy the share link':'make a share link')+'" title="'+(e.s?'copy the share link':'make a link that opens this outline for others')+' \u2014 the link icon below the map does the same">'+(ln?ln.outerHTML:'link')+'</button>';
  return'<div class="pup upn"><span'+keep+'>'+(e.s?'shared by link':'private \u00b7 this browser only')+'</span>'+ic+(e.s?b('unshare','stop sharing','the share link stops working'):'')+b('del','remove','delete the upload'+(e.s?' and its share link':''))+'</div>'}
+/* the owner names the upload IN PLACE: the card's title is the field (tap the name or the pencil). Enter / leaving the field saves, Esc gives it back; the new name stands at once (card, find box, link) and is taken back if the server refuses. 16 px on touch: no zoom-in on focus */
+var UP_PEN='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+/* own = this browser holds the owner code: by handle, or by the share / read code of one of its uploads (the owner opening the own share link) */
+function upOwn(c){var m=upAll();if(m[c])return m[c];for(var k in m)if(m[k].s===c||m[k].r===c)return m[k];return null}
+function upT1(c,n){return'<b class="upt" data-up="name" data-c="'+esc(c)+'" role="button" tabindex="0" title="rename">'+esc(n)+'</b><button type="button" class="upe" data-up="name" data-c="'+esc(c)+'" aria-label="rename this upload" title="rename">'+UP_PEN+'</button>'}
+/* the card's title with every OWN upload in it as a field-to-be: one area → its name; a combination → the names joined by their operators, the uploads among them editable */
+function upTitle(s){if(s.set){if(s.set.length>3||!s.set.some(function(m){return m.t==='adm'&&upIs(m.c)&&upOwn(m.c)}))return'';return'<span class="upts">'+s.set.map(function(m,i){var n=lblN(m.n,m.t==='adm'?m.s:'');return(i?'<b class="upo"> '+SOP[m.op||'u']+' </b>':'')+(m.t==='adm'&&upIs(m.c)&&upOwn(m.c)?upT1(m.c,n):'<b>'+esc(n)+'</b>')}).join('')+'</span>'}
+ if(!upIs(s.c)||!upOwn(s.c))return'';return upT1(s.c,s.n)}
+function upSetName(c,v){var e=upOwn(c);if(e){e.n=v;upSave()}if(admOut[c])admOut[c].n=v;if(!asel)return;if(asel.c===c){asel.n=asel.name=v;if(asel.row)asel.row[8]=v}else if(asel.set){var hit=false;asel.set.forEach(function(m){if(m.t==='adm'&&m.c===c){m.n=v;hit=true}});if(!hit)return;asel.n=asel.name=setName(asel.set)}else return;tagKey='';tagSync();upRe()}
+function upName(c,v,old){var e=upOwn(c);upSetName(c,v);fetch('/api/v1/ne/glyph/upload/name?c='+(e?e.c:c)+'&name='+encodeURIComponent(v),{method:'POST',credentials:'omit'}).then(jsonOf).then(function(d){if(d&&d.n&&d.n!==v)upSetName(c,d.n);showHint('renamed',1500)}).catch(function(){upSetName(c,old);showHint('the name could not be saved \u2014 try again',3600)})}
+function upEdit(el){var hd=inner.querySelector('.hd');if(!hd||up.ed)return;var c=el&&el.dataset&&el.dataset.c,b=null;[].forEach.call(hd.querySelectorAll('b.upt'),function(x){if(!b&&(!c||x.dataset.c===c))b=x});if(!b)return;c=b.dataset.c;if(!upOwn(c))return;var key=asel&&asel.c,old=b.textContent,i=document.createElement('input'),pen=b.nextElementSibling,done=false;
+ i.className='upi';i.type='text';i.value=old;i.maxLength=64;i.size=Math.max(6,Math.min(40,old.length+2));i.enterKeyHint='done';i.autocomplete='off';i.spellcheck=false;i.setAttribute('autocapitalize','off');i.setAttribute('autocorrect','off');i.setAttribute('aria-label','name of this upload \u00b7 Enter saves, Esc cancels');
+ var fin=function(save){if(done)return;done=true;up.ed=null;var v=i.value.replace(/\s+/g,' ').trim();if(!asel||asel.c!==key)return;if(!save||!v||v===old){upRe();return}upName(c,v,old)};
+ i.addEventListener('input',function(){i.size=Math.max(6,Math.min(40,i.value.length+2))});
+ i.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Enter'){e.preventDefault();fin(true)}else if(e.key==='Escape'){e.preventDefault();fin(false)}});
+ ['keyup','keypress','click','dblclick','pointerdown','mousedown','touchstart','wheel'].forEach(function(t){i.addEventListener(t,function(e){e.stopPropagation()},{passive:true})});
+ i.addEventListener('blur',function(){fin(true)});b.replaceWith(i);if(pen&&pen.classList.contains('upe'))pen.hidden=true;hd.classList.add('ed');up.ed=i;i.focus({preventScroll:false});i.select()}
+fig.addEventListener('keydown',function(e){var b=e.target.closest&&e.target.closest('b.upt');if(b&&(e.key==='Enter'||e.key===' '||e.key==='F2')){e.preventDefault();e.stopPropagation();upEdit(b)}});
 function upRedraw(){if(asel&&upIs(asel.c)){picked=null;showSel()}}
-function upAct(a,btn){var c=asel&&asel.c,m=upAll(),e=m[c];if(!e)return;var q='/api/v1/ne/glyph/upload',fail=function(){showHint('that did not work \u2014 try again',3200);upRedraw()};
+function upRe(){if(asel){picked=null;showSel()}}
+function upAct(a,btn){if(a==='name')return upEdit(btn);var c=asel&&asel.c,m=upAll(),e=m[c];if(!e)return;var q='/api/v1/ne/glyph/upload',fail=function(){showHint('that did not work \u2014 try again',3200);upRedraw()};
  if(a==='link')return copyLink();
  if(a==='del'&&btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='remove \u2014 sure?';setTimeout(function(){if(btn.isConnected){btn.dataset.sure='';btn.textContent='remove'}},3500);return}
  btn.classList.add('go');btn.disabled=true;

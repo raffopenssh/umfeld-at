@@ -41,7 +41,19 @@ The page's one `fetch` swaps the handle for the owner code on same-origin API pa
 **Server.** An upload is one more `adm` outline kind (`upload`): `glyph/admin/outline?c=` and
 the unit stats (`neStatsUnitAdm`) dispatch on `neUpIsCode`. Peers never receive a code — an
 upload unit sends them cell lists like a bbox unit. Routes: `POST|GET|DELETE
-/api/v1/ne/glyph/upload[?c=&name=]`, `POST|DELETE /api/v1/ne/glyph/upload/share?c=<owner>`.
+/api/v1/ne/glyph/upload[?c=&name=]`, `POST|DELETE /api/v1/ne/glyph/upload/share?c=<owner>`,
+`POST /api/v1/ne/glyph/upload/name?c=<owner>&name=` (`neUpRename`: owner only — 403 for read / share codes;
+rewrites the owner, read and share records, codes unchanged, drops cached masks).
+
+**Rename in place.** In the card of an own upload the title is the field (`upTitle`, `upEdit` in
+`ne_glyph_upfind.go`): tap the name or the pencil (in a combination every own upload in the title has its own — `upTitle` over the set's members; own = `upOwn`: by handle or by the share / read code of an upload this browser holds, since a shared upload's address carries `us_…`), F2 / Enter on the focused title; Enter or leaving the
+field saves, Esc cancels; optimistic (`upName`), taken back when the server refuses; 16 px on touch (no
+focus zoom); `recard` holds still while the field is in the card.
+
+**As a selection in exports.** `neStatsUnitToken` writes an upload as `adm=<code>`, so `u=` works in masks,
+`veil.geojson`, the `.qgs`, PMTiles and the tree routes like any other area. A cached mask revalidates every
+upload code it names (`neUpGet`) — a revoked share ends at once. `neStatsLink` never writes a code; the
+public jobs list shows `upload` in its place.
 
 **API use** is documented for clients in `llm.txt` § *Your own area* (upload → codes → `stats/unit?adm=`,
 `mvt/trees.geojson?adm=` = the area's trees as points, `sel=`, QGIS, PMTiles). `trees.geojson?adm=` takes any

@@ -462,6 +462,7 @@ func handleNEPMTiles(w http.ResponseWriter, r *http.Request, rest string) {
 		jobs := make([]*nePMTJob, 0, len(nePMTJobs))
 		for _, j := range nePMTJobs {
 			c := *j
+			c.U = neUpCodeAny.ReplaceAllString(c.U, "upload") // the job list is public, a code is its holder's
 			jobs = append(jobs, &c)
 		}
 		nePMTMu.Unlock()

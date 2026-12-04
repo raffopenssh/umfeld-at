@@ -138,6 +138,21 @@ func TestGlyphUpload(t *testing.T) {
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"FeatureCollection"`) || !strings.Contains(rr.Body.String(), "14.295") {
 		t.Errorf("download: %d %.200s", rr.Code, rr.Body.String())
 	}
+	// rename: the owner only; the read and share copies answer with the new label, codes unchanged
+	if rr, _ = upReq(t, "POST", "/api/v1/ne/glyph/upload/name?c="+sh+"&name=x", nil); rr.Code != 403 {
+		t.Errorf("rename by share code: %d", rr.Code)
+	}
+	if rr, _ = upReq(t, "POST", "/api/v1/ne/glyph/upload/name?c="+own+"&name=+", nil); rr.Code != 400 {
+		t.Errorf("empty name: %d", rr.Code)
+	}
+	if rr, m = upReq(t, "POST", "/api/v1/ne/glyph/upload/name?c="+own+"&name=Stand+7+%3Cb%3E", nil); rr.Code != 200 || m["n"] != "Stand 7 b" || m["s"] != sh {
+		t.Errorf("rename: %d %v", rr.Code, m)
+	}
+	for _, c := range []string{own, ro, sh} {
+		if rr, m = upReq(t, "GET", "/api/v1/ne/glyph/admin/outline?c="+c, nil); rr.Code != 200 || m["n"] != "Stand 7 b" {
+			t.Errorf("after rename %s…: %d %v", c[:3], rr.Code, m["n"])
+		}
+	}
 	// revoke: the link is dead, the upload lives, a new share is a new code
 	if rr, _ = upReq(t, "DELETE", "/api/v1/ne/glyph/upload/share?c="+own, nil); rr.Code != 204 {
 		t.Errorf("revoke: %d", rr.Code)

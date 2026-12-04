@@ -160,6 +160,7 @@ Gemeinde or a protected site: every endpoint that takes adm= takes its code, and
     u_…   handle  what the map shows in its own address bar; opens nothing (403) outside the uploading browser.
   GET    …/glyph/upload?c=<any code>     the stored outline back as GeoJSON (WGS 84)
   DELETE …/glyph/upload?c=<owner>        gone, with its share
+  POST   …/glyph/upload/name?c=<owner>&name=<label>   a new label (≤ 64 characters); codes and outline stay
   Stored sealed (encrypted under the code itself), kept 30 days after the last use, then deleted. There is no
   list and no lookup by name; answers to requests naming a code are private, no-store.
 
