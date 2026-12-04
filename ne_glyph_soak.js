@@ -573,6 +573,11 @@ export async function pack(hash, o) {
   if (!G.sight().want) { G.locate(true); await sleep(400); } want(P + 'offline: the finder is still on', G.sight().want === true, G.sight());
   let named = 0; for (let i = 1; i <= 6; i++) { G.locate({ lon: lon + i * 0.00038, lat: lat + i * 0.00026, acc: 6 }); G.locate({ heading: (40 + i * 50) % 360 }); await sleep(900); if (G.sight().tree) named++; }
   await look('walk'); want(P + 'offline walk: a tree in sight was named', named > 0, G.sight());
+  /* a card whose sources cannot answer stands still: no fade per failed request, nothing asked in a loop (it was fail → repaint → ask, five times a second, the finder's line blank most of the time) */
+  { const inr = document.querySelector('.glyph-tip').firstElementChild, nf = () => { const q = G.log().fetch, c = k => (q[k] || {}); return (c('api').err || 0) + (c('api').off || 0) + (c('peer').err || 0) + (c('peer').off || 0); }; let fades = 0, gone = 0; const mo = new MutationObserver(() => { if (inr.style.opacity === '0') fades++; }); mo.observe(inr, { attributes: true, attributeFilter: ['style'] });
+    G.locate(false); await sleep(400); G.locate({ lon, lat, acc: 6 }); await sleep(500); G.locate(true); await sleep(2500); const n0 = nf(); fades = 0;
+    for (let i = 0; i < 16; i++) { G.locate({ heading: (40 + i * 7) % 360 }); await sleep(250); if (inr.style.opacity === '0' || !inr.querySelector('.tsh.sg')) gone++; } mo.disconnect();
+    want(P + 'offline, pinned without network: the card stands still (no fade, line there, no request loop)', fades <= 1 && gone <= 1 && nf() - n0 <= 6, { fades, gone, asked: nf() - n0 }); }
   const g = G.guide('tallest'); await sleep(700); const sg = G.sight();
   want(P + 'offline: tallest in range found and led to', !!sg.guide && sg.guide.h > 0 && /tall/.test(sg.text), { g, sg });
   G.guide(null); await sleep(200);
