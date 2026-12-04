@@ -415,6 +415,7 @@ var billingRoutes = []struct {
 	{"OGC landing", "/api/v1/ne/mvt/ogc", "features", 'p', "", false},
 	{"trees.geojson", "/api/v1/ne/mvt/trees.geojson?bbox=14.11,47.11,14.13,47.13", "features", 'p', "handleNELayerTreesGeoJSON", true},
 	{"cells.geojson", "/api/v1/ne/mvt/cells.geojson?bbox=14.11,47.11,14.13,47.13", "features", 'p', "handleNELayerCellsGeoJSON", true},
+	{"veil.geojson", "/api/v1/ne/mvt/veil.geojson?bbox=14.11,47.11,14.13,47.13&f=ht%3E%3D20", "features", 'p', "handleNELayerVeilGeoJSON", true},
 	{"relief tile", "/api/v1/ne/mvt/relief/14/8834/5718.png", "layers", 'p', "handleNEMVTLayer", true},
 	{"trees tile", "/api/v1/ne/mvt/trees/14/8834/5718.pbf", "layers", 'p', "handleNEMVTLayer", true},
 	{"picture tile", "/api/v1/ne/mvt/pic/lu/14/8834/5718.png", "layers", 'p', "handleNEMVTLayer", true},

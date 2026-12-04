@@ -304,9 +304,13 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full
   weights multiplied the map to white near full zoom; the far sheet (`FV_A` .62) is the reference. The QGIS
   project follows (`neQGSVeilA`, `neQGSSelVeilOp`): opaque veil symbols, the weight is the layer's opacity (a
-  translucent fill + outline drew a honeycomb); the far veil ends at 1:140 000 where the veil tiles start (its
-  overzoomed tiles were a second veil); under selection × filter a *Selection veil* layer lies over the filter's;
-  a selection is veiled far out too (far tiles answer `u=…&veil=1` from the sample: hexagons mostly outside); the
+  translucent fill + outline drew a honeycomb); since 2026-12-04 the project's veils ARE the page's
+  (`ne_mvt_veil.go`): *Filter veil* = `mvt/pic/flt` (`neGlyphFltImage` on the XYZ frame, z 10–16, supersampled below z 12;
+  far sheets only beyond 1:400 000 = `neQGSVeilFar`), *Selection veil* = `mvt/veil.geojson?u=` (the outline the page
+  draws, inverted-polygon renderer; hexagon tile veils only as fallback when the set expression cannot be composed),
+  ground veil / tree sheet / filter weights follow the page's `.v-ortho` steps, veils always over the cell layer
+  (the pictures paint the land use). `veil.geojson?bbox=&f=&u=` = selection × filter as one MultiPolygon (mask). Old
+  projects keep working: every tile URL they hold still answers (`TestQGSOldProjectURLs`). The tile veil's
   veil outline is 0.4 mm (`neQGSVeilSeam`: two antialiased neighbours leave a seam pixel 5 % short under 1 px);
   a filter that limits the crowns gets every crown UNDER the veil at half weight (`neQGSTreeStylesF`). A height term ≥ 40 m gets tree tiles at z 12–13
   (`neLayerTreesMinZ`, peer asked with `min_height`): every matching tree a 0.8 mm dot out to 1:140 000, no speck layer.

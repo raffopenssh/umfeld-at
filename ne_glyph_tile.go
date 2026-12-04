@@ -1583,9 +1583,42 @@ func neGlyphPicObs(id uint64) map[string]interface{} {
 // the SVG path (2 decimals, evenodd — holes are rings too), the cell count
 // and the bbox.
 func neGlyphKGOutline(k *neKG) (d string, cells int, bbox [4]float64, err error) {
-	rows, _, err := neStore.layerRows(k, "lu")
+	polys, cells, err := neGlyphKGPolys(k)
 	if err != nil {
 		return "", 0, bbox, err
+	}
+	var sb strings.Builder
+	bbox = [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
+	ring := func(loop h3.GeoLoop) {
+		for v, ll := range loop {
+			x, y := neGlyphProj(ll.Lng, ll.Lat)
+			if v == 0 {
+				sb.WriteByte('M')
+			} else {
+				sb.WriteByte('L')
+			}
+			sb.WriteString(strconv.FormatFloat(x, 'f', 2, 64))
+			sb.WriteByte(' ')
+			sb.WriteString(strconv.FormatFloat(y, 'f', 2, 64))
+			bbox[0], bbox[1] = math.Min(bbox[0], x), math.Min(bbox[1], y)
+			bbox[2], bbox[3] = math.Max(bbox[2], x), math.Max(bbox[3], y)
+		}
+		sb.WriteByte('Z')
+	}
+	for _, p := range polys {
+		ring(p.GeoLoop)
+		for _, h := range p.Holes {
+			ring(h)
+		}
+	}
+	return sb.String(), cells, bbox, nil
+}
+
+// neGlyphKGPolys — the same union as polygons in degrees (the veil outline QGIS reads, ne_mvt_veil.go).
+func neGlyphKGPolys(k *neKG) ([]h3.GeoPolygon, int, error) {
+	rows, _, err := neStore.layerRows(k, "lu")
+	if err != nil {
+		return nil, 0, err
 	}
 	l := k.Hdr.Layers["lu"]
 	rb := l.RowBytes
@@ -1621,34 +1654,7 @@ func neGlyphKGOutline(k *neKG) (d string, cells int, bbox [4]float64, err error)
 		cs = append(cs, h3.Cell(id))
 	}
 	polys, err := h3.CellsToMultiPolygon(cs)
-	if err != nil {
-		return "", 0, bbox, err
-	}
-	var sb strings.Builder
-	bbox = [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
-	ring := func(loop h3.GeoLoop) {
-		for v, ll := range loop {
-			x, y := neGlyphProj(ll.Lng, ll.Lat)
-			if v == 0 {
-				sb.WriteByte('M')
-			} else {
-				sb.WriteByte('L')
-			}
-			sb.WriteString(strconv.FormatFloat(x, 'f', 2, 64))
-			sb.WriteByte(' ')
-			sb.WriteString(strconv.FormatFloat(y, 'f', 2, 64))
-			bbox[0], bbox[1] = math.Min(bbox[0], x), math.Min(bbox[1], y)
-			bbox[2], bbox[3] = math.Max(bbox[2], x), math.Max(bbox[3], y)
-		}
-		sb.WriteByte('Z')
-	}
-	for _, p := range polys {
-		ring(p.GeoLoop)
-		for _, h := range p.Holes {
-			ring(h)
-		}
-	}
-	return sb.String(), len(cs), bbox, nil
+	return polys, len(cs), err
 }
 
 // handleNEGlyphKG — GET /api/v1/ne/glyph/kg?kg=63330: the KG outline at

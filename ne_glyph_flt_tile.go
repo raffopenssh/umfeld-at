@@ -216,6 +216,18 @@ func neLineIdx(img *image.Paletted, xa, ya, xb, yb float64, ci uint8) {
 // neGlyphFltRender — the veil tile for one LOD box and expression.
 // hl: the client's downscale factor (screen px per tile px, 1..16) — sizes the minimum hole (neFltMinR).
 func neGlyphFltRender(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, dark bool, hl int, m *neGlyphFltMeta) []byte {
+	img := neGlyphFltImage(g, w, s, e, n, expr, dark, hl, m)
+	var buf bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.DefaultCompression}
+	if err := enc.Encode(&buf, img); err != nil {
+		return nil
+	}
+	return buf.Bytes()
+}
+
+// neGlyphFltImage — the veil picture itself (palette neGlyphFltPalette): the page's tile and the XYZ picture
+// QGIS reads (mvt/pic/flt, ne_mvt_veil.go) are this one painter.
+func neGlyphFltImage(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, dark bool, hl int, m *neGlyphFltMeta) *image.Paletted {
 	img := image.NewPaletted(image.Rect(0, 0, g.pw, g.ph), neGlyphFltPalette(dark))
 	// the whole sheet is veil; the matching cells are cut out of it — a cell the index does not know is veiled,
 	// never a gap; the far side of the state border is covered client-side (fltBorder) so the country's edge is
@@ -239,7 +251,7 @@ func neGlyphFltRender(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, 
 	// the counts (n, match) take only cells whose centre lies in the box itself — the ring is paint, not sum
 	cx0, cy0 := neGlyphProj(w, n)
 	cx1, cy1 := neGlyphProj(e, s)
-	strokes := g.lod.px >= 40
+	strokes := g.lod.px >= 38 // LOD 0/1 (40, 100) and the XYZ pictures from zoom 14 (≈ 39.4)
 	// the hairline: every matching cell's edges towards a non-matching neighbour. Edges towards a matching cell of
 	// ANOTHER bin cancel too (the twin edge from that bin's lattice, snapped with tolerance as in the vector veil):
 	// at LOD 0 a bin is a tile, so without the cancel every tile margin wore a zig-zag of hairlines along the cells
@@ -353,12 +365,7 @@ func neGlyphFltRender(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, 
 	}
 	neFltGrow(img, neFltMinR(hl))
 	neFltFeather(img)
-	var buf bytes.Buffer
-	enc := png.Encoder{CompressionLevel: png.DefaultCompression}
-	if err := enc.Encode(&buf, img); err != nil {
-		return nil
-	}
-	return buf.Bytes()
+	return img
 }
 
 // neFltPaintSample — a bin that has no index yet, painted from the national 1-in-49 sample (ne_mvt_samp.go):

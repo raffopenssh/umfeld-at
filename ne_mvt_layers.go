@@ -4,7 +4,7 @@
 //
 //	GET /api/v1/ne/mvt/relief/{z}/{x}/{y}.png        the observed-layer peer's hillshade, relayed (z 10–17)
 //	GET /api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf         tree apices as points, layer "trees" (z 14 only; ht=lo..hi, f=<cell filter>)
-//	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|roads|trees|treesh}/{z}/{x}/{y}.png
+//	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|flt}/{z}/{x}/{y}.png
 //	                                                  the landing page's own overlay pictures as XYZ tiles (z 12–16, 512 px)
 //
 // relief — the peer's tile, with the page's tone curve baked in (flat ground,
@@ -73,6 +73,7 @@ func NELayerStats() map[string]interface{} {
 	m["relief"], m["trees"], m["pic"], m["cells_geojson"] = neLayerServed[0].Load(), neLayerServed[1].Load(), neLayerServed[2].Load(), neLayerServed[3].Load()
 	m["peer_errors"] = neLayerPeerErr.Load()
 	m["trees_ogc"] = neOGCServed.Load()
+	m["veil"] = NEVeilStats()
 	neReliefVer.Lock()
 	m["relief_version"] = neReliefVer.v
 	m["relief_alpha_binary"] = strings.HasPrefix(neReliefVer.alpha, "binary")
@@ -86,6 +87,10 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		handleNELayerTreesGeoJSON(w, r)
 		return true
 	}
+	if rest == "mvt/veil.geojson" {
+		handleNELayerVeilGeoJSON(w, r)
+		return true
+	}
 	if rest == "mvt/cells.geojson" {
 		handleNELayerCellsGeoJSON(w, r)
 		return true
@@ -97,8 +102,8 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		p = p[1:]
 	case kind == "pic" && len(p) == 5:
 		view, p = p[1], p[2:]
-		if view != "sub" && view != "subc" && view != "roads" && view != "declared" && view != "observed" && view != "trees" && view != "treesh" {
-			apiError(w, "mvt/pic/{declared|observed|sub|subc|roads|trees|treesh}/{z}/{x}/{y}.png", 404)
+		if view != "sub" && view != "subc" && view != "roads" && view != "declared" && view != "observed" && view != "trees" && view != "treesh" && view != "flt" {
+			apiError(w, "mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|flt}/{z}/{x}/{y}.png", 404)
 			return true
 		}
 	default:
@@ -122,6 +127,9 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		lo, hi = neLayerTreesMinZ(r.URL.Query().Get("ht"), r.URL.Query().Get("f")), neLayerTreesZ
 	case "pic":
 		lo, hi = neLayerPicMinZ, neLayerPicMaxZ
+		if view == "flt" {
+			lo = neVeilPicMinZ
+		}
 	}
 	if z < lo || z > hi || be < neMVTAustria[0] || bw > neMVTAustria[2] || bn < neMVTAustria[1] || bs > neMVTAustria[3] {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -166,8 +174,21 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		}
 		neLayerServed[1].Add(1)
 	case "pic":
-		body, err = neLayerPic(view, z, x, y)
 		ctype, cache = "image/png", "public, max-age=3600"
+		if view == "flt" { // the page's filter veil (ne_mvt_veil.go)
+			fe := neFiltParse(neQuery(r).Get("f"))
+			if len(fe.Groups) == 0 && fe.K <= 1 {
+				apiError(w, "mvt/pic/flt needs f=<expr> (grammar: /api/v1/ne/filter/fields)", 400)
+				return true
+			}
+			var keep bool
+			if body, keep, err = neLayerPicFlt(z, x, y, fe); !keep {
+				cache = "no-store"
+			}
+			neVeilCount(0)
+		} else {
+			body, err = neLayerPic(view, z, x, y)
+		}
 		neLayerServed[2].Add(1)
 	}
 	if err != nil {

@@ -139,18 +139,19 @@ the box, the trees of an upload are `trees.geojson?adm=<code>`.
 A project (`mvt.qgs?share=…`, also `kg=` / `adm=`) of a link with a selection carries
 `u=` in its cell layer, its far-zoom matches, its veil, **its tree layers** (*… · in
 the selection*) and its analysis layers (*Cells of the selection*). Without a filter
-it gets a **Selection veil** (the tiles with `u=…&veil=1`, zoom 12+) over the
-pictures and the tree sheet, as the map veils what lies outside; with a filter the
-same layer lies over the *Filter veil* at a lighter weight, so what is outside the
-selection reads a step whiter than what merely fails the filter inside it. The project beside
+it gets a **Selection veil** over the pictures and the tree sheet, as the map veils
+what lies outside; with a filter the same layer lies over the *Filter veil* at a
+lighter weight, so what is outside the selection reads a step whiter than what merely
+fails the filter inside it. The selection veil is a **polygon layer**: the selection's
+own outline (`mvt/veil.geojson?u=…`, one polygon per area, exact at every scale), drawn
+with QGIS's *inverted polygons* renderer — see [Veils as masks](#veils-as-masks). The project beside
 an archive (`&format=zip`) reads the cut cells from the file and asks the live tree
 layers with the same `u=`.
 
 Not cut: the pictures (`mvt/pic/…`: land use, tree sheet, subsidy, roads) and the
-relief — they are the map's background and lie under the veil. Farther out than
-zoom 12 the **Selection veil · far zooms** takes over: the hexagons that lie mostly
-outside the selection (`u=…&veil=1` on the far tiles, counted from the 1-in-49
-sample, so the edge is one hexagon coarse).
+relief — they are the map's background and lie under the veil. A set expression whose
+outline cannot be composed falls back to hexagon veils (`u=…&veil=1` on the cell tiles,
+one hexagon coarse far out).
 
 `/api/v1/ne/mvt.json?f=…` is a TileJSON with the filter in its tile URL (for
 MapLibre and scripts; QGIS wants the `{z}/{x}/{y}` template, the project carries
@@ -225,20 +226,22 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   pictures below are in charge the fills cover the aggregates up to zoom 11
   only; with a filter they paint the matching cells at every zoom. Styles run
   to zoom 24.
-- **Filter veil** — only with a filter: the tiles with `?f=…&veil=1`, the
-  **complement** of the filter (zoom 12+), whitened like the page's veil over
-  the pictures below. Identify a veiled cell to see why it fails. The veil's
-  weight is the layer's opacity (the symbol is opaque, so touching hexagons
-  show no seams); change it there. With a filter that limits the trees, the
+- **Filter veil** — only with a filter: the map's own veil as a picture
+  (`mvt/pic/flt/{z}/{x}/{y}.png?f=…`, zoom 10–16): every cell that fails the
+  filter whitened, cell for cell, from 1:400 000 in — the same pattern, edge
+  and weight as on the page. The weight is the layer's opacity; change it
+  there. The layer *Veiled cells · click for details* above it holds the
+  veiled cells as clear vector tiles (`?f=…&veil=1`, from 1:140 000 in):
+  identify one to see why it fails. As polygons: [Veils as masks](#veils-as-masks).
+  With a filter that limits the trees, the
   layer **Trees · crowns by height · all (under the veil)** keeps every crown
   in sight below the veil, as the map does; the crowns that pass lie filled on
   top, and no ring is drawn smaller than 1.3 mm. A height term from 40 m up
   (`ht>=43`) leaves few enough trees for the tree tiles to answer at zoom
   12–13 as well (`mvt/trees/12…14/…?ht=40..` and higher): the project then
-  marks **every matching tree as a dot** out to 1:140 000 instead of a speck
-  per hexagon.
+  marks **every matching tree as a dot** out to 1:140 000.
 - **Filter veil · far zooms** and **Cells in the filter · far zooms** — farther
-  out than 1:140 000 (zoom < 12) a hexagon is an aggregate of 49 to 100 000
+  out than 1:400 000 (zoom < 10) a hexagon is an aggregate of 49 to 100 000
   cells: everything is whitened, and each hexagon that holds matching cells is
   a **dot at its centre whose area is the share that passes** (`match_pct`;
   never smaller than 0.7 mm), in the colours of the legend. Identify a dot for
@@ -449,8 +452,30 @@ when its receipt is out; of your address only a keyed hash stays, until `stop`.
   Heavier use still: ask for a key via `/api/v1/feedback`; such keys get a daily budget suited to
   the work (`429` + `Retry-After` when spent, `403` outside the agreed area).
 
+### Veils as masks
+
+Both veils of a project are also **polygons**, so the selection and the filter can cut other data:
+
+```
+GET /api/v1/ne/mvt/veil.geojson?u=<selection>                 the selection's outline, one feature per area
+GET /api/v1/ne/mvt/veil.geojson?bbox=w,s,e,n&f=<filter>[&u=]  the cells that pass (inside the selection with u=), dissolved
+        &inverse=1                                           the complement instead: what the veil covers
+```
+
+- `u=` alone: the outline the map draws (municipality, district, state, protected area, upload: their own
+  boundary; a cadastral municipality: the union of its cells). Properties `code`, `name`, `kind`, `area_ha`.
+  A selection with `∩` / `−` is composed; `422` when that is not possible.
+- `bbox=&f=`: one MultiPolygon of the matching 9 m cells (`cells`, `area_ha`, `filter`); with `u=` only the
+  cells of the selection — **selection × filter, the combined mask**. Box ≤ 700 km² (`413` beyond; `503` +
+  `Retry-After` while the area is being indexed).
+- In the project: *Selection veil* is the first form; the layer *Selection × filter · outline (mask) · this
+  view* (group *Vector data of this view*, unticked) is the second. Both are drawn with *inverted polygons*, so
+  the layer's geometry is the kept part and the paint is the veil. Use the layer as the overlay of
+  *Processing ▸ Clip* (keep) or *Difference* (cut away), as a mask in *Clip raster by mask layer*, for *Zonal
+  statistics*, or as the atlas coverage layer of a print layout; switch the renderer to *Single symbol* to
+  see the kept part itself.
+
 ### A sparse filter result at mid scales
 
-Between 1:140 000 and 1:34 000 a cell is smaller than a pixel. A filtered project therefore carries the layer
-*Cells in the filter · mid zooms (speck per cell)*: one fixed-size speck per cell that passes, drawn over the veil.
-Closer in, the cells and crowns themselves show; farther out, the far-zoom dots.
+Between 1:400 000 and 1:34 000 a cell is smaller than a pixel; the *Filter veil* picture shows each matching cell as a
+hole grown to a visible size, exactly as the page does. Closer in, the cells and crowns themselves show; farther out, the far-zoom dots.

@@ -350,6 +350,11 @@ GET /api/v1/ne/mvt/cells.geojson?bbox=w,s,e,n[&f=][&veil=1][&res=10|11]
                                             lat, match — a plain vector layer for identify, the attribute table and processing tools.
                                             f= the matching cells, f=…&veil=1 the rest (together: the view). res 12 up to 16 km²,
                                             res-11 aggregates up to 110 km², res-10 up to 700 km², larger → 413.
+GET /api/v1/ne/mvt/veil.geojson?u=<selection> | ?bbox=w,s,e,n&f=[&u=]   [&inverse=1]
+                                            the map's veils as POLYGONS (masks for clip / difference / zonal statistics): u= alone = the
+                                            selection's outline, one feature per area; bbox=&f= = the 9 m cells that pass (inside the
+                                            selection with u=) dissolved into one MultiPolygon, box ≤ 700 km²; inverse=1 = the veiled part.
+GET /api/v1/ne/mvt/pic/flt/{z}/{x}/{y}.png?f=   the filter veil as a picture, cell for cell as on the map (z 10–16, 512 px)
 GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n|adm=<code>[&ht=lo..hi][&f=][&u=]
                                             the TREES of one box or ONE AREA as points (h, crown_d, crown_m2, species, vitality, frame),
                                             box ≤ 40 km². adm= = a Gemeinde, a site, or an upload's code: trees whose res-12 cell centre

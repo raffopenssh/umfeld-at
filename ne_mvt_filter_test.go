@@ -372,8 +372,8 @@ func TestNEMVTMaskCompanions(t *testing.T) {
 			if strings.Count(xml, `<layername>Selection veil</layername>`) != 1 || strings.Count(xml, `<layername>Filter veil</layername>`) != 1 {
 				t.Errorf("project (f=%q): selection × filter wants one Selection veil over one Filter veil", sp.canon)
 			}
-			if m := regexp.MustCompile(`<maplayer [^>]*>(?:<id>[^<]*</id><datasource>[^<]*</datasource>)<layername>Filter veil · far zooms</layername>`).FindString(xml); !strings.Contains(m, `maxScale="140000"`) {
-				t.Errorf("far veil is not limited to scales beyond 1:140 000: %s", m)
+			if m := regexp.MustCompile(`<maplayer [^>]*>(?:<id>[^<]*</id><datasource>[^<]*</datasource>)<layername>Filter veil · far zooms</layername>`).FindString(xml); !strings.Contains(m, `maxScale="400000"`) {
+				t.Errorf("far veil is not limited to scales beyond 1:400 000: %s", m)
 			}
 		}
 	}
