@@ -1170,7 +1170,16 @@ func neFidxFit(bin *neFidxBin, cells []neFidxCell, ord []int, origin h3.Cell) er
 		c.x, c.y = neGlyphProj(c.lon, c.lat)
 	}
 	if err := neFidxFitXY(bin, cells, ord); err != nil {
-		return err
+		// one or two cells, or cells on one lattice line (a sliver of the declared view in
+		// the bin): the lattice around the origin carries the fit. Without this the bin never
+		// built and every cell-exact pass over it ended partial.
+		sup, sord, e2 := neFidxFitSupport(cells, ord, origin)
+		if e2 != nil {
+			return err
+		}
+		if e2 = neFidxFitXY(bin, sup, sord); e2 != nil {
+			return e2
+		}
 	}
 	// hexagon offsets of the origin cell, frame units
 	bd, err := origin.Boundary()
@@ -1188,6 +1197,33 @@ func neFidxFit(bin *neFidxBin, cells []neFidxCell, ord []int, origin h3.Cell) er
 		bin.Hdr.A[k] = math.Round(bin.Hdr.A[k]*1e9) / 1e9
 	}
 	return nil
+}
+
+// neFidxFitSupport — cells[ord] plus the origin and its lattice neighbours (IJ relative to the
+// origin, projected), for a fit over cells that do not span the plane.
+func neFidxFitSupport(cells []neFidxCell, ord []int, origin h3.Cell) ([]neFidxCell, []int, error) {
+	oij, err := h3.CellToLocalIJ(origin, origin)
+	if err != nil {
+		return nil, nil, err
+	}
+	sup := make([]neFidxCell, 0, len(ord)+7)
+	for _, q := range ord {
+		sup = append(sup, cells[q])
+	}
+	for _, d := range [][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}, {-1, 0}, {0, -1}, {-1, -1}} {
+		c, err := h3.LocalIJToCell(origin, h3.CoordIJ{I: oij.I + d[0], J: oij.J + d[1]})
+		if err != nil {
+			continue
+		}
+		lon, lat := neCellCentre(uint64(c))
+		x, y := neGlyphProj(lon, lat)
+		sup = append(sup, neFidxCell{i: int32(d[0]), j: int32(d[1]), x: x, y: y})
+	}
+	sord := make([]int, len(sup))
+	for k := range sord {
+		sord[k] = k
+	}
+	return sup, sord, nil
 }
 
 // neFidxFitXY — the least-squares part of neFidxFit over cells' (x, y): affine, or quadratic when

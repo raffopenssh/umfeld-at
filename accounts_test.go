@@ -266,7 +266,7 @@ func TestAccountsPeerContract(t *testing.T) {
 
 	// the ledger as a sheet and the statement a holder is sent
 	csv := get("GET", "/api/v1/accounts?format=csv&by=day", "private").Body.String()
-	if ln := strings.Split(strings.TrimSpace(csv), "\n"); len(ln) != 2 || ln[0] != "period,account,exports,table,tiles,archive,project,features,layers,offline,other,bytes,reports,limited,via_links,link_fanout" || !strings.HasSuffix(ln[1], ",org,1,0,1,0,0,0,0,0,0,500,5,0,0,0") || len(strings.Split(ln[1], ",")[0]) != 10 {
+	if ln := strings.Split(strings.TrimSpace(csv), "\n"); len(ln) != 2 || ln[0] != "period,account,exports,table,tiles,archive,project,features,layers,area,offline,other,bytes,reports,limited,via_links,link_fanout" || !strings.HasSuffix(ln[1], ",org,1,0,1,0,0,0,0,0,0,0,500,5,0,0,0") || len(strings.Split(ln[1], ",")[0]) != 10 {
 		t.Fatalf("csv:\n%s", csv)
 	}
 	if m := get("GET", "/api/v1/accounts/org?format=csv", "private").Body.String(); len(strings.Split(strings.Split(strings.TrimSpace(m), "\n")[1], ",")[0]) != 7 {

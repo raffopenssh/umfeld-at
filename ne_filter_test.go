@@ -910,3 +910,42 @@ func TestNEFltFeatherEdge(t *testing.T) {
 		t.Fatal("feather missing next to the veil")
 	}
 }
+
+// A bin that holds one cell, or cells on one lattice line, has no plane to fit: it must still
+// build (a single such bin made a whole Land-sized cell-exact pass end without a count).
+func TestFidxFitDegenerate(t *testing.T) {
+	if err := neGlyphLoadFrame(); err != nil {
+		t.Skip(err)
+	}
+	origin, err := h3.LatLngToCell(h3.NewLatLng(47.3, 13.2), neCellRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oij, _ := h3.CellToLocalIJ(origin, origin)
+	for _, ijs := range [][][2]int{{{3, 5}}, {{0, 0}, {4, 0}}, {{1, 1}, {2, 2}, {7, 7}}, {{0, 3}, {0, 9}, {0, 11}}} {
+		var cells []neFidxCell
+		var ord []int
+		b := &neFidxBin{}
+		for k, d := range ijs {
+			c, err := h3.LocalIJToCell(origin, h3.CoordIJ{I: oij.I + d[0], J: oij.J + d[1]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lon, lat := neCellCentre(uint64(c))
+			cells = append(cells, neFidxCell{id: uint64(c), i: int32(d[0]), j: int32(d[1]), lon: lon, lat: lat})
+			ord = append(ord, k)
+			b.IJ = append(b.IJ, int32(d[0]), int32(d[1]))
+		}
+		b.N = len(cells)
+		if err := neFidxFit(b, cells, ord, origin); err != nil {
+			t.Fatalf("%v: %v", ijs, err)
+		}
+		for q := range cells {
+			x, y := b.pos(q)
+			wx, wy := neGlyphProj(cells[q].lon, cells[q].lat)
+			if math.Hypot(x-wx, y-wy)*100 > 0.3 {
+				t.Errorf("%v cell %d: off by %.3f px", ijs, q, math.Hypot(x-wx, y-wy)*100)
+			}
+		}
+	}
+}
