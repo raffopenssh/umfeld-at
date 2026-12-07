@@ -71,7 +71,7 @@ stages). Env: `/etc/umfeld-at.env` (0600; template in
 `scripts/install.sh`): `UMFELD_PUBLIC_ONLY`, `UMFELD_PUBLIC_URL`, `UMFELD_PRIVATE_PREFIX`,
 `UMFELD_TOKEN` + `UMFELD_TOKEN_NAMES` (parallel lists), `CONTRIBUTOR_TOKEN` +
 `CONTRIBUTOR_TOKEN_NAMES`, `NE_WRITER`, `NE_WRITE_BUDGET_MB`, `NE_WRITE_BUDGET_MB_OVERRIDES`
-(`name:MB,…`), `UMFELD_PEER_OBS_NAME/_API/_WEB`, `UMFELD_PEER_SUB_NAME/_API/_TOKEN`,
+(`name:MB,…`), `UMFELD_PEER_OBS_NAME/_API/_WEB/_FRIEND_TOKEN`, `UMFELD_PEER_SUB_NAME/_API/_TOKEN`,
 `UMFELD_PEER_MAP_NAME`, `TREE_MAIL_KEYS` (`key:name[:edits/day][:@mail.domain][:addr=N][:acct=id],…`), `EXPORT_KEYS` (`sha256:<hex>:name:rps:burst:daily[:noacct]`, edit with `scripts/acct`), `ACCT_SECRET` (never change), `ACCT_REVOKED` (`id.n,…`), `ACCT_LINK_EPOCH` (`id:n,…`, `scripts/acct void-links`), `FREE_KEYS`/`FREE_KEY_TIER`/`FREE_KEYS_NOT_BEFORE`/`FREE_KEYS_REVOKED` (free_key.go), `PUBLIC_GATE_KEY_X`; the unit sets `PORT=8000`, `GOMEMLIMIT`. Long passes (`-ne-train-dict`,
 `-osm-import`, `-toponyms-import`, `-kg-universe-build`) run as a separate process.
 **Never start a second instance** of the binary (another `PORT`, a `/tmp` build, tmux) to try a change: one instance
@@ -161,6 +161,8 @@ Cross-cutting
     `Transport` without wrapping it. Ad-hoc `curl`/python probes must pass the same UA by hand
     (`curl -A 'umfeld-at/probe (+$UMFELD_PUBLIC_URL)' -H "X-Peer-Token: $UMFELD_PEER_SUB_TOKEN"`) — library defaults (`Python-urllib`,
     `python-requests`) get rate-limited and show up in the peer's logs.
+15a. Server-side calls to the observed-layer peer carry `X-Friend-Token: $UMFELD_PEER_OBS_FRIEND_TOKEN` (automatic in the same
+    transport, https + the peer's host only; `debug/inflight` → `peer_http.obs_friend_sent`). Never to a browser, never in a URL or log.
 16. Restarts (`docs/restart.md`): the listener comes from `startupListen` only; nothing slow and no
     network I/O before `startupServe` — request-critical loads go in `startupParallel`, warmers
     and loops in `startBackground`; no on-disk start-up caches.

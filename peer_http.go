@@ -1,4 +1,5 @@
-// peer_http.go — one outbound HTTP policy for the subsidy peer.
+// peer_http.go — one outbound HTTP policy for the subsidy peer (and the
+// observed-layer peer's friend token, see peerObsFriendHdr).
 //
 // The subsidy peer rate-limits per client address and exempts sibling
 // services it can identify. Every request this process sends to that host
@@ -30,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -115,10 +117,47 @@ func peerRetryAfter(h string) time.Duration {
 	return 0
 }
 
+// ── observed-layer peer: X-Friend-Token ──
+//
+// The observed-layer peer limits per client address; our egress address is
+// not stable. UMFELD_PEER_OBS_FRIEND_TOKEN makes this process one stable
+// client there (its friend limits), whatever address it comes from. It grants
+// no data and no route. It leaves this process only in a request header to
+// the peer's own host(s) (UMFELD_PEER_OBS_API / _WEB) — never to a browser,
+// never in a URL, a log line or an answer.
+const peerObsFriendHdr = "X-Friend-Token"
+
+// vars so tests can set them.
+var peerObsFriendToken = sync.OnceValue(func() string { return strings.TrimSpace(os.Getenv("UMFELD_PEER_OBS_FRIEND_TOKEN")) })
+var peerObsHosts = sync.OnceValue(func() map[string]bool {
+	m := map[string]bool{}
+	for _, s := range []string{peers().ObsAPI, peers().ObsWeb} {
+		if u, err := url.Parse(s); err == nil && u.Host != "" && u.Scheme == "https" {
+			m[u.Host] = true
+		}
+	}
+	return m
+})
+
+var peerObsFriendSent atomic.Int64
+
+// peerObsFriend — req itself, or a clone with the token when it goes to the
+// observed-layer peer over https.
+func peerObsFriend(req *http.Request) *http.Request {
+	tok := peerObsFriendToken()
+	if tok == "" || req.URL.Scheme != "https" || !peerObsHosts()[req.URL.Host] {
+		return req
+	}
+	req = req.Clone(req.Context()) // a RoundTripper must not modify the caller's request
+	req.Header.Set(peerObsFriendHdr, tok)
+	peerObsFriendSent.Add(1)
+	return req
+}
+
 func (t *peerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	host := peerHTTPHost()
 	if host == "" || req.URL.Host != host {
-		return t.next.RoundTrip(req)
+		return t.next.RoundTrip(peerObsFriend(req))
 	}
 	req = req.Clone(req.Context()) // a RoundTripper must not modify the caller's request
 	req.Header.Set("User-Agent", peerUserAgent(req.Header.Get("User-Agent")))
@@ -211,6 +250,8 @@ func PeerHTTPStats() map[string]interface{} {
 		"not_friendly": t.notTier, "last_tier": t.lastTier,
 		"want_tier": peerHTTPTierWant(), "token": peerHTTPToken() != "", "user_agent": peerUserAgent("umfeld-at/<component>"),
 	}
+	m["obs_friend_token"] = peerObsFriendToken() != ""
+	m["obs_friend_sent"] = peerObsFriendSent.Load()
 	if d := time.Until(t.pauseUntil); d > 0 {
 		m["paused_s"] = int(d.Seconds()) + 1
 	}

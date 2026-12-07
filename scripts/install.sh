@@ -54,6 +54,7 @@ UMFELD_PEER_OBS_NAME=
 UMFELD_PEER_OBS_API=
 UMFELD_PEER_OBS_WEB=
 UMFELD_PEER_OBS_REPORTER_KEY=
+UMFELD_PEER_OBS_FRIEND_TOKEN=
 # trees by email (docs/tree-mail.md): key:name[:edits per day],… — empty = off
 TREE_MAIL_KEYS=
 # issued export keys sha256:<hex>:name:rps:burst:daily,… (written by scripts/acct) and the secret that keys account pseudonyms

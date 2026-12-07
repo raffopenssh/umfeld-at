@@ -103,3 +103,32 @@ func TestPeerTransportRetries429(t *testing.T) {
 	peerHTTP.pauseUntil = time.Time{}
 	peerHTTP.mu.Unlock()
 }
+
+// The friend token goes to the observed-layer peer's host over https only,
+// on a clone — never to another host, never over plain http.
+func TestPeerObsFriendToken(t *testing.T) {
+	oldT, oldH := peerObsFriendToken, peerObsHosts
+	peerObsFriendToken = func() string { return "fr1end" }
+	peerObsHosts = func() map[string]bool { return map[string]bool{"obs.example": true} }
+	defer func() { peerObsFriendToken, peerObsHosts = oldT, oldH }()
+	for u, want := range map[string]string{
+		"https://obs.example/api/v1/trees/bbox?bbox=1,2,3,4": "fr1end",
+		"http://obs.example/api/v1/health":                   "",
+		"https://other.example/api/v1/health":                "",
+		"https://obs.example.evil.example/x":                 "",
+	} {
+		req, _ := http.NewRequest("GET", u, nil)
+		out := peerObsFriend(req)
+		if got := out.Header.Get(peerObsFriendHdr); got != want {
+			t.Errorf("%s: header %q, want %q", u, got, want)
+		}
+		if req.Header.Get(peerObsFriendHdr) != "" || strings.Contains(out.URL.String(), "fr1end") {
+			t.Errorf("%s: caller's request modified or token in URL", u)
+		}
+	}
+	peerObsFriendToken = func() string { return "" }
+	req, _ := http.NewRequest("GET", "https://obs.example/x", nil)
+	if peerObsFriend(req) != req {
+		t.Error("no token: request must pass untouched")
+	}
+}
