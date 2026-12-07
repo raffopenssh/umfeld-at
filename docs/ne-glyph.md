@@ -1132,6 +1132,13 @@ and how to do it again: a scenario file that stalls often (`-f`, 10 runs = one r
 itself to switch ONE selector's transition off per run set; a rate of 0 in 10 against 7 in 10 names the element. One run
 proves nothing here: the same scenario gave 2 in 8 and 0 in 10 an hour apart.
 
+**Card rest rule (2026-12-07).** A *floating* card (desktop, full screen) never folds by itself: neither the load
+fold (`lfSync`) nor the full-screen timer (`mnBump`) touch it — both remain for the docked card and the phone sheet,
+where the card covers the map. A floating card also keeps its spot for as long as it shows the same subject
+(`anchorK === revK` in `place()`): answers swapping in, a line unfolding, more/less grow or shrink it in place; only a
+NEW subject under the card picks a new side. The `…` (more) button is hidden (`.nm`, `moreSync`) unless the card holds
+something only the open state shows (`.dt`, `.dti`, a tree block).
+
 **Faster runs.** The server's tile rendering is the wall clock, not the checks: drive one page per
 KG in the same browser (`run({kgs:[kg], spots:1, seed})` in each) — two WebKit pages finish in
 ~6 min against ~11 min for one page doing both. `stress` lowers the tile budget to 24 cost units
