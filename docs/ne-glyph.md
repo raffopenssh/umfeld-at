@@ -1491,6 +1491,20 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   have their own switch, *labels*, in the card's line *where* (`▲ N stands × · largest › · labels ×`, then
   `‹ stand 2 of N › ×`): what is on wears an ×, what is off is a dotted link; the line wraps on a narrow
   card. A tap on a spike zooms in ×3 (a tree's spike leaves the tap to the crown).
+- **The walk says its order** (2026-12-07): `largest ›` then `‹ stand 1 / 57 › by size` — number 1 is the
+  stand with the most matching cells, not the tallest tree. A filter with a height term (`ht`, `htmax`)
+  carries heights: the count keeps, per matching cell, its tallest apex inside the term (0.5 m units;
+  `neTreeCounter.top` → `neStatsAcc.idh` → `neStatsCells.ht`, behind the id body of the memo blob, flag
+  `neStatsHtFlag`; the peers' NEI1 body is untouched) and every level of `/glyph/spots` answers `h[]` (m).
+  Then there is a second way in, `tallest ›`, the order word is a switch (`by size` ⇄ `by height`, the
+  stand stays, `hotBy`), and the line's mountain icon gives way to **the strip** (`hotSpark`, the page's
+  tree sparkline): bars = stands by their tallest tree in the finest of .5/1/2/5 m steps that keeps ≤ 24
+  bars (`hotBins`, square-root heights), the current stand's bar lit with its figure beside it, a tap on
+  a bar goes to the first stand of that bar. It opens once per result (`.hsp.in`), never on a re-render.
+  **One chart of heights in the block**: while the strip is up, the result's trees row drops a sparkline
+  of one or two bars (keeps the range) and the legend's *in view · trees* block stays away unless the
+  finder or tree signs have something to say. Counts kept before the deploy have no heights → plain
+  walk by size until recounted (`data/ne_stats` may be deleted).
 - **Place names** (`;names`): roads → roads + names → off on the roads button, whose icon is lucide
   *route* for roads and lucide *signpost* for roads with names (`tnIcon`); the title says what is on and what the
   next tap does (`rdTitle`), and `hiBtn` re-syncs icon and names when the button comes into reach. Names follow the roads' zooms:

@@ -800,6 +800,7 @@ type neStatsAcc struct {
 	kgHa                                            map[string]float64
 	states                                          []string
 	ids                                             []uint64  // the matching cells (filtered units: the peers get this list)
+	idh                                             []byte    // parallel to ids when the filter has a height term: the cell's tallest apex inside it, 0.5 m units (0 = none) — what ;spots ranks stands by
 	scale                                           int       // 1, or neSampK when ids are sampled cells
 	trees, treesX                                   int       // tree apices of the counted cells (inside the filter's height term when the cell has an apex list) · cells counted from a list
 	treesRng                                        bool      // the filter has a height term: trees is only right when every counted cell had a list
@@ -966,6 +967,7 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 				mask = b.eval(expr)
 			}
 			tc := neNewTreeCounter(b.TH, b.col("tn"), expr)
+			htc := b.col("ht")
 			acc.treesRng = tc.rng
 			ids := make([]uint64, 0, b.N/4)
 			mem := make(map[uint64]memb, b.N/4)
@@ -1011,6 +1013,9 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 				ids = append(ids, id)
 				if filt && neStatsThinKeep(id, acc.scale) {
 					acc.ids = append(acc.ids, id)
+					if tc.rng {
+						acc.idh = append(acc.idh, tc.top(k, htc))
+					}
 				}
 				mem[id] = memb{k, wa}
 				neStatsAddCols(acc, b, k, wa)
@@ -1087,6 +1092,7 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 	acc.states = []string{sp.Hdr.State}
 	acc.approx = true
 	tc := neNewTreeCounter(sp.th, sp.col("tn"), expr)
+	htc := sp.col("ht")
 	acc.treesRng = tc.rng
 	for _, k := range sp.rowsNear(bb[0], bb[1], bb[2], bb[3]) {
 		id := sp.id(k)
@@ -1107,6 +1113,9 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 		if filt {
 			acc.ids = append(acc.ids, id)
 			acc.scale = neSampK
+			if tc.rng {
+				acc.idh = append(acc.idh, tc.top(int(k), htc))
+			}
 		}
 		neStatsAddCols(acc, bin, k, wa)
 		if sp.th != nil {
@@ -1384,7 +1393,7 @@ func neStatsMemoGet(key string, filt bool) (*neStatsEnvelope, *neStatsCells, tim
 		if !ok || len(cb) < 5 {
 			return nil, nil, time.Time{}, false
 		}
-		cells = &neStatsCells{body: cb[5:], scale: int(cb[0]), n: int(binary.LittleEndian.Uint32(cb[1:]))}
+		cells = neStatsCellsBlob(cb)
 	}
 	var e neStatsEnvelope
 	if json.Unmarshal(b[8:], &e) != nil {
@@ -1401,8 +1410,16 @@ func neStatsMemoBlobs(e *neStatsEnvelope, cells *neStatsCells) (env, ids []byte)
 	binary.LittleEndian.PutUint64(env, uint64(time.Now().Unix()))
 	env = append(env, b...)
 	if cells != nil {
-		ids = binary.LittleEndian.AppendUint32([]byte{byte(cells.scale)}, uint32(cells.n))
+		n := uint32(cells.n) &^ neStatsHtFlag
+		if len(cells.ht) > 0 {
+			n |= neStatsHtFlag
+		}
+		ids = binary.LittleEndian.AppendUint32([]byte{byte(cells.scale)}, n)
 		ids = append(ids, cells.body...)
+		if len(cells.ht) > 0 { // trailer: the heights, then how many
+			ids = append(ids, cells.ht...)
+			ids = binary.LittleEndian.AppendUint32(ids, uint32(len(cells.ht)))
+		}
 	}
 	return
 }
@@ -1496,7 +1513,7 @@ func neStatsOwn(u *neStatsUnit, expr *neFiltExpr) (*neStatsEnvelope, int, *neSta
 			rows = acc.match / neSampK
 			e = neStatsEnvelopeOf(u, expr, acc, true)
 			if filt {
-				cells = &neStatsCells{body: neStatsCellsBody(acc.ids), scale: max(acc.scale, 1), n: len(acc.ids)}
+				cells = neStatsCellsOf(acc)
 			}
 			if acc.partial == 0 {
 				neStatsMemoPut("s/"+key, e, cells)
@@ -1530,7 +1547,7 @@ func neStatsOwn(u *neStatsUnit, expr *neFiltExpr) (*neStatsEnvelope, int, *neSta
 	e := neStatsEnvelopeOf(u, expr, acc, false)
 	var cells *neStatsCells
 	if filt {
-		cells = &neStatsCells{body: neStatsCellsBody(acc.ids), scale: max(acc.scale, 1), n: len(acc.ids)}
+		cells = neStatsCellsOf(acc)
 	}
 	if acc.partial == 0 {
 		neStatsMemoPut(key, e, cells)
@@ -1724,7 +1741,7 @@ func neStatsExactAsk(key string, u *neStatsUnit, expr *neFiltExpr, lane int) boo
 		e := neStatsEnvelopeOf(&uu, expr, acc, false)
 		var cells *neStatsCells
 		if filt {
-			cells = &neStatsCells{body: neStatsCellsBody(acc.ids), scale: max(acc.scale, 1), n: len(acc.ids)}
+			cells = neStatsCellsOf(acc)
 			if acc.scale > 1 {
 				e.Coverage["peer_cells_scale"] = acc.scale
 			}
@@ -1829,6 +1846,51 @@ type neStatsCells struct {
 	body  []byte
 	scale int
 	n     int
+	ht    []byte // optional, one per id of the body (its order): the tallest apex inside the filter's height term, 0.5 m units
+}
+
+// neStatsHtFlag — set on the n of a memo'd cell list ("ids/<key>": u8 scale, u32 n, body) when the
+// heights follow the body: n_ht bytes + u32 n_ht. Memo and disk carry the blob as one piece.
+const neStatsHtFlag = 1 << 31
+
+// neStatsCellsBlob — a memo'd "ids/<key>" entry back as a cell list.
+func neStatsCellsBlob(cb []byte) *neStatsCells {
+	n := binary.LittleEndian.Uint32(cb[1:])
+	c := &neStatsCells{body: cb[5:], scale: int(cb[0]), n: int(n &^ neStatsHtFlag)}
+	if n&neStatsHtFlag != 0 && len(c.body) >= 4 {
+		k := int(binary.LittleEndian.Uint32(c.body[len(c.body)-4:]))
+		if k > 0 && k+4 < len(c.body) {
+			c.ht = c.body[len(c.body)-4-k : len(c.body)-4]
+			c.body = c.body[:len(c.body)-4-k]
+		} else {
+			c.body = c.body[:len(c.body)-4]
+		}
+	}
+	return c
+}
+
+// neStatsCellsOf — the matching cells of a finished count, with their heights where the count kept them.
+func neStatsCellsOf(acc *neStatsAcc) *neStatsCells {
+	c := &neStatsCells{scale: max(acc.scale, 1), n: len(acc.ids)}
+	if len(acc.idh) != len(acc.ids) || len(acc.ids) == 0 {
+		c.body = neStatsCellsBody(acc.ids)
+		return c
+	}
+	perm := make([]int, len(acc.ids))
+	for i := range perm {
+		perm[i] = i
+	}
+	sort.Slice(perm, func(a, b int) bool { return acc.ids[perm[a]] < acc.ids[perm[b]] })
+	ids, ht := make([]uint64, 0, len(perm)), make([]byte, 0, len(perm))
+	for _, p := range perm {
+		if k := len(ids) - 1; k >= 0 && ids[k] == acc.ids[p] { // a cell twice (box seams): once, the taller
+			ht[k] = max(ht[k], acc.idh[p])
+			continue
+		}
+		ids, ht = append(ids, acc.ids[p]), append(ht, acc.idh[p])
+	}
+	c.body, c.ht = neStatsCellsBody(ids), ht
+	return c
 }
 
 // neStatsCellsBody — "NEI1" · u32 n · n × u64 LE H3 res-12 ids, sorted, gzip'd.

@@ -285,14 +285,20 @@ func neStatsThinKeep(id uint64, s int) bool {
 func neStatsThin(acc *neStatsAcc) {
 	for len(acc.ids) > neStatsHugeIDs && acc.scale < 128 {
 		acc.scale = max(acc.scale, 1) * 2
-		k := 0
-		for _, id := range acc.ids {
+		k, hs := 0, len(acc.idh) == len(acc.ids)
+		for i, id := range acc.ids {
 			if neStatsThinKeep(id, acc.scale) {
 				acc.ids[k] = id
+				if hs {
+					acc.idh[k] = acc.idh[i]
+				}
 				k++
 			}
 		}
 		acc.ids = acc.ids[:k]
+		if hs {
+			acc.idh = acc.idh[:k]
+		}
 	}
 }
 

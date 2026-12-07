@@ -175,6 +175,26 @@ func (c *neTreeCounter) at(k int) (n int, exact bool) {
 	return 0, false
 }
 
+// top — the tallest apex of cell k inside the height term (0.5 m units, 0 = none): from the list, else the
+// cell's tallest (ht, the stored column) when it lies inside.
+func (c *neTreeCounter) top(k int, ht []byte) byte {
+	if c.th != nil {
+		l := c.th.H[c.th.Off[k]:c.th.Off[k+1]]
+		j := len(l)
+		if c.rng && c.hi < 254 {
+			j = sort.Search(len(l), func(x int) bool { return int(l[x]) > c.hi })
+		}
+		if j > 0 && (!c.rng || int(l[j-1]) >= c.lo) {
+			return l[j-1]
+		}
+		return 0
+	}
+	if k < len(ht) && ht[k] != 255 && (!c.rng || (int(ht[k]) >= c.lo && int(ht[k]) <= c.hi)) {
+		return ht[k]
+	}
+	return 0
+}
+
 // ── the gate: capability + asynchronous lists ───────────────────────────────
 //
 // The mode says only "the peer serves the column" (a probe, or the marker of
