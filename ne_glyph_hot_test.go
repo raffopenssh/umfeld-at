@@ -1,0 +1,76 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/uber/h3-go/v4"
+)
+
+// TestGlyphHot — the places of a result: the fold keeps every cell at every level, the page's planner
+// picks the level by the zoom, never draws a mark narrower than HOT_MIN, steps away where the veil shows cells.
+func TestGlyphHot(t *testing.T) {
+	for _, w := range []string{"hotRow(Wh)", "hotTap(p)", "hotSet(spots,true)", "tnSet(names,true)", "rdCycle(", "hotRow(Wh,true)", "p.push('names')", "p.push('spots')"} {
+		if !strings.Contains(neGlyphScript, w) {
+			t.Errorf("page wiring lost: %s", w)
+		}
+	}
+	if err := neGlyphLoadFrame(); err == nil {
+		var ids []uint64
+		for _, ll := range [][2]float64{{47.3, 14.9}, {47.3004, 14.9004}, {47.31, 14.93}, {46.9, 15.6}} {
+			c, _ := h3.LatLngToCell(h3.NewLatLng(ll[0], ll[1]), 12)
+			ids = append(ids, uint64(c))
+		}
+		back := neHotIDs(&neStatsCells{body: neStatsCellsBody(ids), scale: 1, n: len(ids)})
+		if len(back) != len(ids) {
+			t.Fatalf("ids round trip: %d of %d", len(back), len(ids))
+		}
+		lv := neHotFold(back, 49, 6000)
+		if len(lv) != 6 || lv[0].Res != 5 || lv[2].Res != 7 || lv[5].Res != 10 {
+			t.Fatalf("levels: %+v", lv)
+		}
+		for _, l := range lv {
+			s := 0
+			for _, n := range l.N {
+				s += n
+			}
+			if s != 4*49 || len(l.X) != len(l.N) || l.Edge <= 0 {
+				t.Errorf("res %d: sum %d, edge %v", l.Res, s, l.Edge)
+			}
+		}
+		if r := lv[2].Edge / lv[4].Edge; r < 6.5 || r > 7.5 {
+			t.Errorf("res 7 / res 9 edge = %v, want ~7", r)
+		}
+		if got := neHotFold(back, 1, 1); len(got) != 3 || got[2].Res != 7 {
+			t.Errorf("a level beyond the bound is left out, res 7 stays: %+v", got)
+		}
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	p := filepath.Join(t.TempDir(), "hot.js")
+	h := `
+var assert=require('assert'),L=[{edge:17,x:[100,500],y:[100,100],n:[30,1]},{edge:6.4,x:[98,104,500],y:[99,103,100],n:[10,20,1]},{edge:2.4,x:[98,99,104,500],y:[99,98,103,100],n:[4,6,20,1]}];
+assert.strictEqual(hotLevel(L,.2),0);assert.strictEqual(hotLevel(L,.5),0);assert.strictEqual(hotLevel(L,1.1),1);assert.strictEqual(hotLevel(L,3),2);assert.strictEqual(hotLevel(L,50),2);
+var P=hotPlan(L,.1,0,0,1000,1000);assert.strictEqual(P.li,0);assert.ok(P.big&&Math.abs(P.R*.1*2-HOT_MIN)<1e-9,'a far hexagon is HOT_MIN px wide');assert.deepStrictEqual(P.ix,[0,1]);
+P=hotPlan(L,3,90,90,110,110);assert.strictEqual(P.li,2);assert.ok(!P.big&&P.R===2.4);assert.deepStrictEqual(P.ix,[0,1,2]);
+assert.ok(!hotOut(L,3,true)&&hotOut(L,5,true)&&!hotOut(L,5,false));
+assert.strictEqual(hotMax(L[0]),30);assert.strictEqual(hotH(1,30),HOT_H0);assert.strictEqual(hotH(30,30),HOT_H1);assert.ok(hotH(8,30)>hotH(2,30));assert.ok(hotB(HOT_H0)<hotB(HOT_H1)&&hotB(HOT_H1)===HOT_B);assert.strictEqual(hotH(1,1),HOT_H0);
+assert.deepStrictEqual(hotRank(L[2]),[2,1,0,3]);assert.strictEqual(hotL7([{res:5},{res:6},{res:7,k:1},{res:8}]).k,1);
+assert.ok(/^M96\.8 100\.0Q/.test(hotSpike(100,100,3.2,40))&&/100\.0 60\.0Q/.test(hotSpike(100,100,3.2,40)),hotSpike(100,100,3.2,40));
+var T=tnFold([[0,0,'A'],[2,0,'A'],[100,100,'B'],[1,1,'C'],[1,1,'C'],[1,1,'C']]);assert.deepStrictEqual(T.map(function(p){return p.n+p.w}),['C3','A2','B1']);assert.strictEqual(T[1].x,1);
+assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9).map(function(p){return p.n}),['C','B'],'A lies under C');assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9,[[90,90,110,110]]).map(function(p){return p.n}),['C']);assert.strictEqual(tnPick(T,-50,-50,200,200,1,0).length,0);
+var big={edge:17,x:[],y:[],n:[]},fine={edge:6.4,x:[],y:[],n:[]};for(var i=0;i<HOT_N+5;i++){fine.x.push(i%50);fine.y.push(i/50|0);fine.n.push(1)}big.x=[1];big.y=[1];big.n=[HOT_N+5];
+assert.strictEqual(hotPlan([big,fine],3,0,0,100,100).li,0,'too many marks: the coarser level');
+`
+	if err := os.WriteFile(p, []byte(neGlyphHotCoreJS+h), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(node, p).CombinedOutput(); err != nil {
+		t.Fatalf("hot: %v\n%s", err, out)
+	}
+}

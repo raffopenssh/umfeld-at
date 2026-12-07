@@ -271,6 +271,8 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		handleNEGlyphKG(w, r)
 	case rest == "glyph/area":
 		handleNEGlyphArea(w, r)
+	case rest == "glyph/spots":
+		handleNEGlyphSpots(w, r) // the places of a counted result (ne_glyph_hot.go)
 	case rest == "glyph/admin":
 		handleNEGlyphAdmin(w, r)
 	case rest == "glyph/admin/outline":

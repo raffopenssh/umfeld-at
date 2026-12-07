@@ -1459,3 +1459,28 @@ What keeps it so (all but the last two undone by `?kx=stq`):
 
 Left: on a device without GPU raster each batch of landing pictures is one 0.3–0.4 s frame on the
 national full-resolution view (paint, not script) — fewer batches is the only lever there.
+
+## Where the matches are (`;spots`, `;names`)
+
+A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far out — the overview veil is a
+1-in-49 sample share per hexagon. `;spots` draws the finished count instead, as a spike map.
+
+- **Data** `GET /api/v1/ne/glyph/spots?u=<unit>&f=<expr>` (`handleNEGlyphSpots`) folds the matching cell id
+  list the area count keeps for the peers (`ids/<key>` in the stats memo: cell-exact, else plain, else the
+  sample × 49) into H3 levels res 5…10 (`neHotFold`; finer levels only while ≤ `neHotMax` hexagons). It
+  reads, it never counts: no list → `{pending:true}` and the page's own count ask makes one; a giant with
+  nothing held and no key → `{exact:"key"}`.
+- **Level by zoom** (`hotPlan`): the finest level whose hexagon is ≥ `HOT_PX` px wide, coarser when more
+  than `HOT_N` marks are in view. A ground plate (the hexagon, faint) and a spire per place; height =
+  cells^0.7 against the fullest place of the LEVEL (a pan never rescales). Colour = the height ramp at the
+  res-7 hexagon's tallest tree with `trees=h`, else the accent. Far out the map is ghosted (`.hv`).
+- **Hand-over** (`hotOut`): with the cell-exact veil on screen and the finest hexagons ≥ `HOT_OUT` px the
+  cells themselves are the marks — the spikes step away, the names of the places stay.
+- **Words**: the fullest place in view carries its figure (tallest tree first when the filter is about
+  trees), up to five more their KG name; these sit above every veil (`g.hotl`, last in the svg).
+- **Switch**: in the result block's trees line when the filter has a tree term, else a line *places*;
+  *largest ›* walks the res-7 places by size. A tap on a spike zooms in ×3.
+- **Place names** (`;names`): second tap on the roads button (roads → roads + names → off; far out, where
+  roads cannot show, the tap is about the names alone). Gemeinden far out, KGs once fewer than five
+  Gemeinden are in view — centroids of the frame's own res-7 cells, no request. Quiet ink in `g.tnm`,
+  under the spikes and under every veil; never over a highlight's label.
