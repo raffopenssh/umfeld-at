@@ -1482,6 +1482,12 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   tree's, `hotTH`; ≤ `HOT_TN` = 400 in view, else the stands' spikes stay; one SVG path per colour, no
   extra request). Any other filter: once the cell-exact veil shows the cells the spikes fade out
   (`hotOut`, `hotFade`, .3 s).
+- **Over the crowns, exact at every zoom** (2026-12-07): spikes and their words live in a sheet of their own
+  above the crown canvas (`svg.glyph-hov`, `hotPlace`; same viewBox, mirrored by `setVB`; no pointer events —
+  a tap is `hotTap`'s), only the wash stays in the map (`g.hot.hw`). A tree's spike stands out of its own
+  crown: height = `hotTH` + the crown's radius on screen (≤ `HOT_CR` px; `hotTrees` gets x, y, height,
+  radius). Coordinates are written with `hotDp(ppu)` decimals (a twentieth of a pixel) — two decimals were
+  4 px at the closest zoom: spikes collapsed and the figure sat on its tree.
 - **Roads over the veil** (`rdZ`): a filter veil washes what does not match, never the way there — while
   one is up `.ov-rd` sits right under the crowns; its home in the stack is the empty anchor `g.rda`, which
   the tree sheets place themselves by.
