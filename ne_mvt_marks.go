@@ -12,7 +12,7 @@
 // spots — neHotFold's levels, unrounded: a mark is a group of stands (res 5…9) or one stand
 // (matching cells that touch), at the centroid of its cells. Fields: cells, area_ha, h_max (m, when the
 // filter has a height term), res, stand, rank (1 = the fullest of its level), rel (0…1, the page's spike
-// height: (cells / fullest)^0.7), name (nearest settlement, else the Gemeinde). The GeoJSON holds every
+// height: (cells / fullest)^0.7), name (nearest settlement of the mark's own Gemeinde, else the Gemeinde). The GeoJSON holds every
 // level; from_scale / to_scale say between which map scales the page shows that level, so ONE rule
 // (`@map_scale <= from_scale AND @map_scale > to_scale`) reproduces the hand-over. Like the page's
 // route these read the count's kept cell list; the GeoJSON makes the plain count when nothing is held
@@ -305,7 +305,9 @@ var neSpotTopo struct {
 	grid map[[2]int32][]int32
 }
 
-func neSpotNear(idx *toponymIndex, lon, lat float64, maxRank int, reach float64) (rowid uint32, ok bool) {
+// own (optional) says whether a settlement at lon, lat is of the mark's own Gemeinde: a town of the next
+// Gemeinde is never the mark's name (the page's hotName / hotGm rule).
+func neSpotNear(idx *toponymIndex, lon, lat float64, maxRank int, reach float64, own func(lon, lat float64) bool) (rowid uint32, ok bool) {
 	neSpotTopo.Lock()
 	if neSpotTopo.idx != idx {
 		g := map[[2]int32][]int32{}
@@ -333,6 +335,9 @@ func neSpotNear(idx *toponymIndex, lon, lat float64, maxRank int, reach float64)
 				}
 				ax, ay := (float64(e.lon)-lon)*kx, float64(e.lat)-lat
 				if d := ax*ax + ay*ay; d < best {
+					if own != nil && !own(float64(e.lon), float64(e.lat)) {
+						continue
+					}
 					best, rowid, ok = d, e.rowid, true
 				}
 			}
@@ -423,6 +428,17 @@ func neSpotsFor(tok, fs string, count bool) (set *neSpotSet, msg string, code in
 		sort.SliceStable(order, func(a, b int) bool { return lv.N[order[a]] > lv.N[order[b]] })
 		var want []uint32
 		rowOf := map[int]uint32{}
+		// the Gemeinde the frame names at a position ("" = unknown)
+		gemAt := func(lon, lat float64) string {
+			if cell, err := h3.LatLngToCell(h3.NewLatLng(lat, lon), neGlyphRes); err == nil && g != nil {
+				if j, ok := fr.index[uint64(cell)]; ok && int(j) < len(g.Rows) {
+					if k := g.Rows[j].KG; k >= 0 && int(k) < len(g.KGCodes) {
+						return gemOf[g.KGCodes[k]]
+					}
+				}
+			}
+			return ""
+		}
 		for rk, i := range order {
 			p := &sl.pts[i]
 			p.rank = rk + 1
@@ -435,20 +451,19 @@ func neSpotsFor(tok, fs string, count bool) (set *neSpotSet, msg string, code in
 				if lv.Res <= 8 {
 					mr, reach = 4, 0.08
 				}
-				if id, ok := neSpotNear(idx, p.lon, p.lat, mr, reach); ok {
+				gm := gemAt(p.lon, p.lat)
+				var own func(lon, lat float64) bool
+				if gm != "" {
+					own = func(lon, lat float64) bool { o := gemAt(lon, lat); return o == "" || o == gm }
+				}
+				if id, ok := neSpotNear(idx, p.lon, p.lat, mr, reach, own); ok {
 					rowOf[i] = id
 					want = append(want, id)
 					continue
 				}
 			}
 			// no settlement near: the Gemeinde of the frame cell
-			if cell, err := h3.LatLngToCell(h3.NewLatLng(p.lat, p.lon), neGlyphRes); err == nil && g != nil {
-				if j, ok := fr.index[uint64(cell)]; ok && int(j) < len(g.Rows) {
-					if k := g.Rows[j].KG; k >= 0 && int(k) < len(g.KGCodes) {
-						p.name = gemOf[g.KGCodes[k]]
-					}
-				}
-			}
+			p.name = gemAt(p.lon, p.lat)
 		}
 		if len(want) > 0 {
 			names, _ := toponymViewNames(db, want)

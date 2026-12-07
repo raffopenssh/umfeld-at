@@ -311,7 +311,7 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   and exports count; the result block `.rsb` keeps its rows in an open card.
   **Annotation layers** (`ne_mvt_marks.go`, 2026-12-07): the page's `;spots` and `;names` sheets are export layers —
   `mvt/spots.geojson|spots/{z}/{x}/{y}.pbf?u=&f=` (reads the count's id list through `neHotFold`, never counts; levels
-  res 5…10 with `from_scale`/`to_scale` = `neSpotUpper`; named by the nearest settlement, `neSpotNear`; ≤ 8 folded sets
+  res 5…10 with `from_scale`/`to_scale` = `neSpotUpper`; named by the nearest settlement of the mark's own Gemeinde (the page's `hotGm` rule), `neSpotNear`; ≤ 8 folded sets
   kept, none while the names still load) and `mvt/places.geojson|places/{z}/{x}/{y}.pbf` (toponyms as `/toponyms/view`
   ranks them + Gemeinde/KG names, `nePlacesDepth` = one step shallower than the page per zoom). The project
   (`neQGSMarks`): spikes from spots.geojson — QGIS cuts a vector-tile marker at the tile edge — with the view's `bbox=`
@@ -1543,6 +1543,9 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   village. Closer than `TN_MIN` = 0.03° the names box stays that wide, so a view of a few crowns still has
   the nearest Ried or summit at hand; under `HOT_NEAR` frame units of width a spike is named by the nearest
   toponym of ANY class within ≥ `HOT_RR` (~1 km) (far out a settlement wins at up to twice the distance).
+  A toponym names a mark only when it lies in the mark's own Gemeinde (`hotGm`; else the next one, else the KG) —
+  *Bärnbach · Kainach* was a town of the next Gemeinde 90 px away. Every name on the map, spike word or
+  names sheet, is set in ONE size (11 px).
   The ONE headline label (the figure) says both: *Gstatterstein* · Weng — `hotAdmOf`: KG close in (plus the
   Gemeinde on a wide map), Gemeinde far out, never the toponym's own word twice.
 - **Pan** (`clamp`, `PAN_M`): the view may leave the frame by 45 % of itself on every side, so any Land

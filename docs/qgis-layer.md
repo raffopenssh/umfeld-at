@@ -167,7 +167,7 @@ The map's two annotation sheets are layers of every export, as **points with fie
 
 | Layer | What | Fields |
 |---|---|---|
-| **spots** — *Where the matches are* | a selection × filter result as the map's spike map: one point per place, the spike's height = the matching cells there | `cells`, `area_ha`, `h_max` (m, tallest tree — filters with a height term), `res` (H3 resolution of the place), `stand` (a connected stand, not a group), `rank` (1 = the fullest), `rel` (0…1 against the fullest), `name` (nearest settlement, else the Gemeinde), `exact` |
+| **spots** — *Where the matches are* | a selection × filter result as the map's spike map: one point per place, the spike's height = the matching cells there | `cells`, `area_ha`, `h_max` (m, tallest tree — filters with a height term), `res` (H3 resolution of the place), `stand` (a connected stand, not a group), `rank` (1 = the fullest), `rel` (0…1 against the fullest), `name` (nearest settlement inside the place's own Gemeinde, else the Gemeinde), `exact` |
 | **places** — *Place names* | the names a map of that zoom prints | `name`, `kind` (`toponym` · `gemeinde` · `kg`), `class` (`settlement` · `summit` · `area` · `water` · `glacier` · `field`), `rank` (0 = printed first), `elev` (m), `code` (Gemeinde / KG code) |
 
 ```
