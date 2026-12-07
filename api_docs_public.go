@@ -351,6 +351,7 @@ positional accuracy ±50 m. Every row: id (BEV GLOBALID, stable), layer, f_code,
 name, variant/minority-language names, elevation_m?, kg_code, kg_name, gemeinde_code,
 gemeinde_name, district_*, state_*, lon, lat, stichtag, currency_year.
 GET /api/v1/toponyms/near?lon=&lat=[&radius=500][&layer=siedlung,ried][&f_code=]     what is this place called
+GET /api/v1/toponyms/view?bbox=w,s,e,n[&r=0..8][&n=160]                              the names a map of this extent would print (towns, summits, ranges, waters; thinned)
 GET /api/v1/toponyms/search?q=Lignitzalpe[&layer=&kg=&gemeinde=&district=&state=&near=lon,lat&radius=&bbox=&min_score=]
     Fuzzy (trigram, stemmed: "Liegnitzalm" finds "Lignitzalpe"), score 1.0 exact … 0.55.
     Names repeat nationally ("Hochalm" = 1 099 rows) — constrain by area or near=.

@@ -9,13 +9,16 @@
 //	        H3 parents — the finest of res 10 / 9 / 8 / 7 that stays ≤ neHotMax hexagons — as frame x / y / n.
 //	        exact=false while only the 1-in-49 sample's list is at hand (n × 49). No list yet → {pending:true}.
 //	        A giant unit answers a key only, like its count.
+//	stands  the marks are STANDS: matching cells that touch (neHotStands). A level groups whole stands by
+//	        the res-k hexagon they lie in and puts the mark at the centroid of its cells; with a cell-exact
+//	        list the finest level is the stands themselves. No lattice shows.
 //	page    the result block's head carries the switch (.hotb, share token ;spots). On: g.hot over everything —
-//	        the folded hexagons clustered on a SCREEN grid (HOT_G px) at every settled view, one ring per
-//	        cluster, area ∝ cells (hotPlan, pure → TestGlyphHot). So aggregation follows the zoom continuously,
-//	        there are no levels to step between; ≤ HOT_N rings whatever the device. Where the cell-exact veil
-//	        is on screen and a source hexagon is wider than HOT_OUT px the rings step away: the cells
-//	        themselves are the marks from there (ne-filter.md (10): every match ≥ 1 px).
-//	        Tap a ring → the view closes in on its cells. "densest ›" in the block walks the places by size.
+//	        a spike per mark, height ∝ cells (hotPlan, pure → TestGlyphHot), NO hexagon under it: the floor is
+//	        the map — the tree sheet for a result about trees (switched on with the marks). Levels cross-fade;
+//	        while the view moves the marks are repainted every 90 ms so they keep their size. The marks fade
+//	        away where the map shows the thing itself: the crowns one by one (apVis), or the cell-exact veil
+//	        with cells ≥ HOT_OUT px (ne-filter.md (10)).
+//	        Tap a spike → the view closes in. "largest ›" / "‹ stand 2 of 674 ›" walks the stands by size.
 //	cost    one fetch per selection × filter (≤ ~40 kB), one pass over ≤ 6 000 points per settled view,
 //	        ≤ 160 <circle>; nothing per frame, no filter, no blur.
 //
@@ -30,6 +33,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"sort"
 
 	"github.com/uber/h3-go/v4"
 )
@@ -70,56 +74,181 @@ type neHotLevel struct {
 	X    []float64 `json:"x"`
 	Y    []float64 `json:"y"`
 	N    []int     `json:"n"`
+	// Stand: the marks are the stands themselves (touching cells), not groups of them.
+	Stand bool `json:"stand,omitempty"`
 }
 
-// neHotFold — res-12 ids → their parents at res 7 … 10, each level only while
-// it stays ≤ max hexagons (res 7 always). Ordered by id: stable answers.
 // neHotRes0 — the coarsest level: a res-5 hexagon is ~17 km across, 13 px wide with all of Austria on a phone.
 const neHotRes0 = 5
 
+// neHotStandMax — above this many cells the stands are not traced (the union costs a map entry per cell).
+const neHotStandMax = 400000
+
+// neHotStand — one stand: matching cells that touch (through their res-11 parents: a gap of a cell or
+// two does not part a stand, ~50 m does). Position = the centroid of its cells, frame units.
+type neHotStand struct {
+	key  h3.Cell // the smallest res-11 parent of the stand: its identity, and what the coarser levels group by
+	x, y float64 // sums while folding
+	n    int
+}
+
+// neHotStands — res-12 ids → stands, ordered by key. trace=false: every res-11 parent stands alone
+// (a sample's cells are 1 in 49: no neighbour means nothing).
+func neHotStands(ids []uint64, trace bool) []*neHotStand {
+	by := map[h3.Cell]*neHotStand{}
+	for _, id := range ids {
+		c := h3.Cell(id)
+		p, err := c.Parent(11)
+		if err != nil {
+			continue
+		}
+		ll, err := c.LatLng()
+		if err != nil {
+			continue
+		}
+		x, y := neGlyphProj(ll.Lng, ll.Lat)
+		s := by[p]
+		if s == nil {
+			s = &neHotStand{key: p}
+			by[p] = s
+		}
+		s.x, s.y, s.n = s.x+x, s.y+y, s.n+1
+	}
+	root := map[h3.Cell]h3.Cell{}
+	var find func(c h3.Cell) h3.Cell
+	find = func(c h3.Cell) h3.Cell {
+		r, ok := root[c]
+		if !ok || r == c {
+			return c
+		}
+		r = find(r)
+		root[c] = r
+		return r
+	}
+	if trace {
+		for p := range by {
+			nb, err := p.GridDisk(1)
+			if err != nil {
+				continue
+			}
+			for _, q := range nb {
+				if q == p || by[q] == nil {
+					continue
+				}
+				a, b := find(p), find(q)
+				if a == b {
+					continue
+				}
+				if a > b { // the smaller id is the root: the same stands whatever the map order
+					a, b = b, a
+				}
+				root[b] = a
+			}
+		}
+	}
+	out := []*neHotStand{}
+	for p, s := range by {
+		if r := find(p); r != p {
+			t := by[r]
+			t.x, t.y, t.n = t.x+s.x, t.y+s.y, t.n+s.n
+			continue
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].key < out[j].key })
+	return out
+}
+
+// neHotEdge — a hexagon's shape at one resolution, from a few cells: mean circumradius (frame units)
+// and mean vertex direction mod 60°.
+func neHotEdge(keys []h3.Cell) (edge, rot float64) {
+	var es, rs, rc float64
+	en := 0
+	for i, k := range keys {
+		if i%(len(keys)/16+1) != 0 {
+			continue
+		}
+		ll, err := k.LatLng()
+		bd, err2 := k.Boundary()
+		if err != nil || err2 != nil || len(bd) != 6 {
+			continue
+		}
+		x, y := neGlyphProj(ll.Lng, ll.Lat)
+		for _, v := range bd {
+			vx, vy := neGlyphProj(v.Lng, v.Lat)
+			es += math.Hypot(vx-x, vy-y)
+			a := 6 * math.Atan2(vy-y, vx-x)
+			rs, rc = rs+math.Sin(a), rc+math.Cos(a)
+			en++
+		}
+	}
+	if en == 0 {
+		return 0, 0
+	}
+	return math.Round(es/float64(en)*1000) / 1000, math.Round(math.Atan2(rs, rc)/6*10000) / 10000
+}
+
+// neHotFold — res-12 ids → marks at every zoom. The stands come first (neHotStands); a level groups WHOLE
+// stands by the res-k hexagon their key lies in (res 5 … 10, each only while ≤ max marks, res 7 always) and
+// puts the mark at the centroid of its cells — where the trees are, not on a lattice. With a cell-exact
+// list (scale 1) the finest level is the stands themselves (stand:true, res 10 for its size on screen).
 func neHotFold(ids []uint64, scale, max int) []neHotLevel {
 	out := []neHotLevel{}
+	exact := scale <= 1 && len(ids) <= neHotStandMax
+	st := neHotStands(ids, exact)
+	if len(st) == 0 {
+		return out
+	}
+	type acc struct {
+		x, y float64
+		n    int
+	}
 	for res := neHotRes0; res <= 10; res++ {
-		m := map[h3.Cell]int{}
-		for _, id := range ids {
-			if p, err := h3.Cell(id).Parent(res); err == nil {
-				m[p]++
+		if res == 10 && exact {
+			if len(st) > max {
+				break
 			}
+			lv := neHotLevel{Res: 10, Stand: true, X: make([]float64, 0, len(st)), Y: make([]float64, 0, len(st)), N: make([]int, 0, len(st))}
+			ks := make([]h3.Cell, 0, len(st))
+			for _, s := range st {
+				n := float64(s.n)
+				lv.X, lv.Y, lv.N = append(lv.X, math.Round(s.x/n*100)/100), append(lv.Y, math.Round(s.y/n*100)/100), append(lv.N, s.n)
+				if p, err := s.key.Parent(10); err == nil {
+					ks = append(ks, p)
+				}
+			}
+			lv.Edge, lv.Rot = neHotEdge(ks)
+			out = append(out, lv)
+			break
+		}
+		m := map[h3.Cell]*acc{}
+		for _, s := range st {
+			p, err := s.key.Parent(res)
+			if err != nil {
+				continue
+			}
+			a := m[p]
+			if a == nil {
+				a = &acc{}
+				m[p] = a
+			}
+			a.x, a.y, a.n = a.x+s.x, a.y+s.y, a.n+s.n
 		}
 		if len(m) == 0 || (len(m) > max && res > 7) {
 			break
 		}
-		keys := make([]uint64, 0, len(m))
+		keys := make([]h3.Cell, 0, len(m))
 		for c := range m {
-			keys = append(keys, uint64(c))
+			keys = append(keys, c)
 		}
-		sortU64(keys)
+		sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 		lv := neHotLevel{Res: res, X: make([]float64, 0, len(keys)), Y: make([]float64, 0, len(keys)), N: make([]int, 0, len(keys))}
-		var es, rs, rc float64
-		en := 0
-		for i, k := range keys {
-			ll, err := h3.Cell(k).LatLng()
-			if err != nil {
-				continue
-			}
-			x, y := neGlyphProj(ll.Lng, ll.Lat)
-			lv.X, lv.Y, lv.N = append(lv.X, math.Round(x*10)/10), append(lv.Y, math.Round(y*10)/10), append(lv.N, m[h3.Cell(k)]*scale)
-			if i%(len(keys)/16+1) == 0 { // shape from a few of them: mean circumradius, mean vertex direction mod 60°
-				if bd, err := h3.Cell(k).Boundary(); err == nil && len(bd) == 6 {
-					for _, v := range bd {
-						vx, vy := neGlyphProj(v.Lng, v.Lat)
-						es += math.Hypot(vx-x, vy-y)
-						a := 6 * math.Atan2(vy-y, vx-x)
-						rs, rc = rs+math.Sin(a), rc+math.Cos(a)
-						en++
-					}
-				}
-			}
+		for _, k := range keys {
+			a := m[k]
+			n := float64(a.n)
+			lv.X, lv.Y, lv.N = append(lv.X, math.Round(a.x/n*10)/10), append(lv.Y, math.Round(a.y/n*10)/10), append(lv.N, a.n*scale)
 		}
-		if en > 0 {
-			lv.Edge = math.Round(es/float64(en)*1000) / 1000
-			lv.Rot = math.Round(math.Atan2(rs, rc)/6*10000) / 10000
-		}
+		lv.Edge, lv.Rot = neHotEdge(keys)
 		out = append(out, lv)
 	}
 	return out
@@ -197,14 +326,14 @@ func handleNEGlyphSpots(w http.ResponseWriter, r *http.Request) {
 }
 
 const neGlyphHotCSS = `
-.glyph svg g.hot{pointer-events:none}g.tnm{pointer-events:none}g.tnm text{font-family:inherit;text-anchor:middle;fill:var(--fg);fill-opacity:.62;stroke:var(--bg);stroke-opacity:.8;stroke-linejoin:round;paint-order:stroke;letter-spacing:.04em}g.tnm text.g{font-weight:700;fill-opacity:.7}g.tnm.in{animation:hotv .3s ease-out both}@media(prefers-reduced-motion:reduce){g.tnm.in{animation:none}}
-.gv-t.gv-rd{position:relative}.gv-rd.nm::after{content:'A';position:absolute;right:0;bottom:-1px;font:700 9px/1 var(--mono,ui-monospace,monospace);color:var(--acc);text-shadow:0 0 4px color-mix(in srgb,var(--acc) 55%,transparent),0 0 1px var(--bg)}.gv-t.gv-rd.off.nm{opacity:1}.gv-t.gv-rd.off.nm svg{opacity:.3}g.hot .hv{fill:var(--bg);opacity:.62}g.hot .hc{fill:var(--bg);stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}g.hot .hf{fill-opacity:.16;stroke-opacity:.5;stroke-width:.8px;stroke-linejoin:round;vector-effect:non-scaling-stroke}g.hot .hf.a,g.hot .sp.a{fill:var(--acc)}g.hot .hf.a{stroke:var(--acc)}g.hot .sc{fill:none;stroke:var(--bg);stroke-opacity:.85;stroke-width:1.6px;stroke-linejoin:round;vector-effect:non-scaling-stroke}g.hot .sp{fill-opacity:.9;stroke-width:.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}g.hot .sp.a{stroke:var(--acc)}g.hotl{pointer-events:none}g.hotl text{font-family:inherit;text-anchor:middle;fill:var(--fg);stroke:var(--bg);stroke-linejoin:round;paint-order:stroke;font-variant-numeric:tabular-nums}g.hotl text.t{font-weight:700;fill:var(--acc)}g.hotl .ld{fill:none;stroke:var(--fg);stroke-width:.7px;vector-effect:non-scaling-stroke;opacity:.6}
-g.hot.in{animation:hotv .3s ease-out both}@keyframes hotv{from{opacity:0}}@media(prefers-reduced-motion:reduce){g.hot.in{animation:none}}
+.glyph svg g.hot{pointer-events:none}g.tnm{pointer-events:none}g.tnm text{font-family:inherit;text-anchor:middle;fill:var(--fg);fill-opacity:.62;stroke:var(--bg);stroke-opacity:.8;stroke-linejoin:round;paint-order:stroke;letter-spacing:.04em}g.tnm text.g{font-weight:700;fill-opacity:.7}/* the official names (BEV): summits with their height, waters in italic blue, ranges and valleys spaced italic, field names faint */g.tnm text.p tspan{fill-opacity:.6}g.tnm text.w{font-style:italic;fill:color-mix(in srgb,#2f7fb5 72%,var(--fg));fill-opacity:.85}g.tnm text.a{font-style:italic;letter-spacing:.14em}g.tnm text.r{font-style:italic;fill-opacity:.42}g.tnm.in{animation:hotv .3s ease-out both}@media(prefers-reduced-motion:reduce){g.tnm.in{animation:none}}
+.gv-t.gv-rd{position:relative}/* names on: the button wears the signpost instead of the route (tnIcon) — one plain lucide sign per state, like locate */g.hot .hv{fill:var(--bg);opacity:.62}g.hot .hc{fill:var(--bg);stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}g.hot .sp.a{fill:var(--acc)}g.hot .sc{fill:none;stroke:var(--bg);stroke-opacity:.85;stroke-width:1.6px;stroke-linejoin:round;vector-effect:non-scaling-stroke}g.hot .sp{fill-opacity:.9;stroke-width:.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}g.hot .sp.a{stroke:var(--acc)}g.hotl{pointer-events:none}g.hotl text{font-family:inherit;text-anchor:middle;fill:var(--fg);stroke:var(--bg);stroke-linejoin:round;paint-order:stroke;font-variant-numeric:tabular-nums}g.hotl text.t{font-weight:700;fill:var(--acc)}g.hotl .ld{fill:none;stroke:var(--fg);stroke-width:.7px;vector-effect:non-scaling-stroke;opacity:.6}
+g.hot.in{animation:hotv .3s ease-out both}/* a level hands over to the next: the old marks fade under the new; where the crowns take over the marks fade away */g.hot.old{animation:hotx .32s ease-in both}@keyframes hotx{to{opacity:0}}g.hot,g.hotl{transition:opacity .3s ease}g.hot.out,g.hotl.out{opacity:0}@keyframes hotv{from{opacity:0}}@media(prefers-reduced-motion:reduce){g.hot.in,g.hot.old{animation:none}g.hot,g.hotl{transition:none}}
 .hotb,.hotn{appearance:none;-webkit-appearance:none;position:relative;display:inline-flex;align-items:baseline;gap:.4em;margin:0;padding:0;border:0;background:none;color:var(--mut);font:inherit;line-height:inherit;cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .hotb::after,.hotn::after{content:'';position:absolute;inset:-.5em -.4em}
-.hotb svg{flex:none;align-self:center;width:1.15em;height:1.05em;fill:currentColor;fill-opacity:.28;stroke:currentColor;stroke-width:1.1;stroke-linejoin:round;transition:fill-opacity .2s,filter .2s}.hotb u{text-decoration:underline dotted;text-underline-offset:.2em}
-.hotb[aria-pressed=true]{color:var(--fg)}.hotb[aria-pressed=true] svg{color:var(--acc);fill-opacity:.9;filter:drop-shadow(0 0 2.5px color-mix(in srgb,var(--acc) 55%,transparent))}
-.hotb:hover{color:var(--fg)}.hotn{color:var(--acc);margin-left:.15em}.hotn:hover{text-decoration:underline}.hotb:focus-visible,.hotn:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:2px}.hotw{color:var(--mut)}.hotw b{color:var(--fg)}.hots{color:var(--mut);margin:0 .45em}
+.hotb svg{flex:none;align-self:center;width:1.15em;height:1.15em;fill:currentColor;fill-opacity:.14;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:fill-opacity .2s,filter .2s}.hotb u{text-decoration:underline dotted;text-underline-offset:.2em}
+.hotb[aria-pressed=true]{color:var(--fg)}.hotb[aria-pressed=true] svg{color:var(--acc);fill-opacity:.45;filter:drop-shadow(0 0 2.5px color-mix(in srgb,var(--acc) 55%,transparent))}.hotb.l[aria-pressed=false]{text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
+.hotb:hover{color:var(--fg)}.hotn{color:var(--acc);margin-left:.15em}.hotn.s{margin:0 .1em;padding:0 .25em;font-weight:700}.hotn:hover{text-decoration:underline}.hotb:focus-visible,.hotn:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:2px}.hotw{color:var(--mut)}.hotw b{color:var(--fg)}.hots{color:var(--mut);margin:0 .45em}
 @media(prefers-reduced-motion:reduce){.hotb svg{transition:none}}
 `
 
@@ -213,7 +342,14 @@ const neGlyphHotCoreJS = `
 var HOT_MIN=5/* px: a hexagon narrower than this on screen is drawn this wide — never wider than it must be */,HOT_PX=9/* px: the finest level whose hexagons are at least this wide is the one drawn */,HOT_OUT=22/* px: with the cell-exact veil on screen and the finest hexagons this wide, the cells themselves are the marks */,HOT_N=500/* marks painted at most (a coarser level takes over) */,HOT_B=3.4/* px: half the foot of a spike */,HOT_H0=4,HOT_H1=84/* px: a spike over one cell · over the fullest place of its level */;
 /* L = levels (res 7 … finest, each {edge,x,y,n}), ppu = screen px per frame unit → index of the level to draw */
 function hotLevel(L,ppu){var b=0,i;for(i=0;i<L.length;i++)if(L[i].edge*2*ppu>=HOT_PX)b=i;return b}
-function hotOut(L,ppu,exactVeil){return !!exactVeil&&L.length>0&&L[L.length-1].edge*2*ppu>=HOT_OUT}
+/* the marks step away where the map itself shows what they stand for: the crowns one by one (trees at full resolution), or the cell-exact veil with cells wide enough */
+function hotOut(L,ppu,exactVeil,crowns){return !!crowns||(!!exactVeil&&L.length>0&&L[L.length-1].edge*2*ppu>=HOT_OUT)}
+/* the level the walk and the count speak of: the stands where they are traced, else the res-7 places */
+function hotWalk(L){var l=L[L.length-1];return l&&l.stand?l:hotL7(L)}
+/* pure: how deep the official names go for a view w degrees of longitude wide (= toponymViewDepth) */
+function tnDepth(w){var t=[2.5,1.2,.5,.2,.08,.04,.02,.008],i;for(i=0;i<t.length;i++)if(w>t[i])return i;return 8}
+/* pure: the box asked for a view — snapped to a power-of-two grid so a pan asks nothing new */
+function tnBox(w,s,e,n){var q=Math.pow(2,Math.ceil(Math.log(Math.max(e-w,1e-6)/2)/Math.LN2)),f=function(v){return(Math.round(v*1e6)/1e6).toString()};return[f(Math.floor(w/q)*q),f(Math.floor(s/q)*q),f(Math.ceil(e/q)*q),f(Math.ceil(n/q)*q)].join(',')}
 /* the hexagons of a view: {lv, R (frame units, circumradius), ix[] (indices into the level, in the box grown by one mark)} — a level with more than HOT_N in view hands over to the coarser one */
 function hotPlan(L,ppu,x0,y0,x1,y1){if(!L||!L.length)return null;var li=hotLevel(L,ppu),lv,R,ix,i,m;for(;;li--){lv=L[li];R=Math.max(lv.edge,HOT_MIN/2/ppu);m=R*1.2;ix=[];for(i=0;i<lv.x.length;i++)if(lv.x[i]>=x0-m&&lv.x[i]<=x1+m&&lv.y[i]>=y0-m&&lv.y[i]<=y1+m)ix.push(i);if(ix.length<=HOT_N||li===0)break}return{li:li,lv:lv,R:R,ix:ix,big:R>lv.edge*1.001}}
 /* the spike: its height says how many cells the place holds — square root, against the fullest place of the LEVEL (not of the view: a pan never rescales them) */
@@ -222,7 +358,7 @@ function hotH(n,mx){return HOT_H0+(HOT_H1-HOT_H0)*Math.pow(Math.max(0,n-1)/Math.
 /* a needle: the foot grows a little with the height, so the small ones stay hairs */
 function hotB(h){return HOT_B*(.4+.6*(h-HOT_H0)/(HOT_H1-HOT_H0))}
 /* a spire, not a triangle: flanks drawn in (a quadratic each side) so neighbours stay apart at the foot */
-function hotSpike(x,y,b,h){var f=function(v){return v.toFixed(1)};return'M'+f(x-b)+' '+f(y)+'Q'+f(x-b*.18)+' '+f(y-h*.3)+' '+f(x)+' '+f(y-h)+'Q'+f(x+b*.18)+' '+f(y-h*.3)+' '+f(x+b)+' '+f(y)+'Z'}
+function hotSpike(x,y,b,h){var f=function(v){return v.toFixed(2)};return'M'+f(x-b)+' '+f(y)+'Q'+f(x-b*.18)+' '+f(y-h*.3)+' '+f(x)+' '+f(y-h)+'Q'+f(x+b*.18)+' '+f(y-h*.3)+' '+f(x+b)+' '+f(y)+'Z'}
 /* the walk through the places, largest first: indices of level 0 */
 /* the places a result is counted and walked in: the res-7 level (the sheet's own hexagons) */
 function hotL7(L){var i;for(i=0;i<L.length;i++)if(L[i].res===7)return L[i];return L[L.length-1]}
@@ -230,27 +366,33 @@ function hotRank(l0){var o=[],i;for(i=0;i<l0.n.length;i++)o.push(i);o.sort(funct
 /* pure: centroids by name from [x,y,name] rows → [{n,x,y,w}] heaviest first */
 function tnFold(rows){var m={},o=[],k,i,r;for(i=0;i<rows.length;i++){r=rows[i];if(!r[2])continue;k=m[r[2]]||(m[r[2]]={n:r[2],x:0,y:0,w:0});k.x+=r[0];k.y+=r[1];k.w++}for(k in m){m[k].x/=m[k].w;m[k].y/=m[k].w;o.push(m[k])}o.sort(function(a,b){return b.w-a.w||(a.n<b.n?-1:1)});return o}
 /* pure: the names of a view — heaviest first, at most max, none over another or over a taken box; fs = font size in frame units */
-function tnPick(list,x0,y0,x1,y1,fs,max,taken){var bx=(taken||[]).slice(),o=[],i,q,p,B,hit,tw;for(i=0;i<list.length&&o.length<max;i++){p=list[i];if(p.x<x0||p.x>x1||p.y<y0||p.y>y1)continue;tw=p.n.length*fs*.68+fs;B=[p.x-tw/2,p.y-fs*1.5,p.x+tw/2,p.y+fs*.9];if(B[0]<x0||B[2]>x1)continue;hit=false;for(q=0;q<bx.length;q++)if(B[0]<bx[q][2]&&B[2]>bx[q][0]&&B[1]<bx[q][3]&&B[3]>bx[q][1]){hit=true;break}if(hit)continue;bx.push(B);o.push(p)}return o}
+function tnPick(list,x0,y0,x1,y1,fs,max,taken,ok){var bx=(taken||[]).slice(),o=[],i,q,p,B,hit,tw;for(i=0;i<list.length&&o.length<max;i++){p=list[i];if(p.x<x0||p.x>x1||p.y<y0||p.y>y1)continue;tw=p.n.length*fs*.68+fs;B=[p.x-tw/2,p.y-fs*1.5,p.x+tw/2,p.y+fs*.9];if(B[0]<x0||B[2]>x1)continue;hit=false;for(q=0;q<bx.length;q++)if(B[0]<bx[q][2]&&B[2]>bx[q][0]&&B[1]<bx[q][3]&&B[3]>bx[q][1]){hit=true;break}if(hit||(ok&&!ok(p)))continue;bx.push(B);o.push(p)}return o}
 `
 
 // neGlyphHotJS — runs inside the glyph IIFE (after the trees-far block).
 const neGlyphHotJS = neGlyphHotCoreJS + `
-var hot={on:false,nm:false,gl:null,k:'',d:null,ld:'',g:null,pk:'',t:0,i:-1,rk:null,pl:null,tr:0,rt:0,key:false};
-var HOTI='<svg viewBox="0 0 22 20" aria-hidden="true"><path d="M1 19Q4.4 14 5 9Q5.6 14 9 19ZM7 19Q10.4 10 11 1Q11.6 10 15 19ZM13 19Q16.4 15.500 17 12Q17.6 15.500 21 19Z"/></svg>';
+var hot={on:false,nm:false,gl:null,k:'',d:null,ld:'',g:null,pk:'',t:0,i:-1,rk:null,pl:null,tr:0,rt:0,key:false,tf:0,ot:0,li:-1};
+var HOTI='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>'/* lucide: mountain */;
 function hotTok(){return typeof ivTok==='function'?ivTok():''}function hotF(){return typeof ivFlt==='function'?ivFlt():''}
 function hotAct(){return hot.on}
-function hotClear(){if(hot.g&&hot.pk){hot.g.innerHTML='';if(hot.gl)hot.gl.innerHTML='';hot.pk=''}hot.pl=null;hot.bx=null}
+function hotClear(){clearTimeout(hot.ot);if(hot.g&&hot.pk){hot.g.innerHTML='';if(hot.gl)hot.gl.innerHTML='';hot.pk=''}if(hot.g){hot.g.classList.remove('out');if(hot.gl)hot.gl.classList.remove('out')}hot.pl=null;hot.bx=null;hot.sn=null;hot.li=-1}
+/* the marks give way (crowns, cells): they fade, then go — and the names of the view may take their room */
+function hotFade(){if(hot.pk==='out')return;if(!hot.g||!hot.pk){hotClear();hot.pk='out';return}hot.pk='out';hot.pl=null;hot.bx=null;hot.sn=null;hot.g.classList.add('out');if(hot.gl)hot.gl.classList.add('out');clearTimeout(hot.ot);hot.ot=setTimeout(function(){if(hot.pk==='out'){hot.g.innerHTML='';if(hot.gl)hot.gl.innerHTML=''}},340);if(tn.on)tnSync(true)}
 function hotPlace(){if(!hot.g){hot.g=document.createElementNS('http://www.w3.org/2000/svg','g');hot.g.setAttribute('class','hot')}var b=svg.querySelector('.ping');if(b){if(hot.g.nextSibling!==b)svg.insertBefore(hot.g,b)}else if(hot.g.parentNode!==svg)svg.appendChild(hot.g);if(!hot.gl){hot.gl=document.createElementNS('http://www.w3.org/2000/svg','g');hot.gl.setAttribute('class','hotl')}if(svg.lastChild!==hot.gl)svg.appendChild(hot.gl)}
 /* the result block: the switch, what it shows, the walk */
 /* the switch sits where its subject is: in the trees line when the filter is about trees, else a line of its own. '' = nothing to show */
-function hotInl(Wh){if(!Wh||!Wh.cells_n||!proj)return'';if(hot.on&&hot.k!==hotTok()+'|'+hotF())setTimeout(function(){hotSync(true)},0);var d=hot.on&&hot.d&&hot.k===hotTok()+'|'+hotF()?hot.d:null,n=d&&d.levels&&d.levels.length?hotL7(d.levels).x.length:0,sp='<span class="hots">\u00b7</span>',s='<button type="button" class="hotb" data-hot="t" aria-pressed="'+(hot.on?'true':'false')+'" aria-label="'+(hot.on?'hide the places of these cells':'show where these cells are')+'" title="'+(hot.on?'hide the spikes':'where these cells are \u2014 a spike per place, at every zoom')+'">'+HOTI+(hot.on?'':'<u>where</u>')+'</button>';
- if(hotAct()){if(hot.key)s+=' <span class="hotw">with a key</span>';else if(!d)s+=' <span class="hotw">'+ldots()+'</span>';else if(n){s+=' <span class="hotw"><b>'+(d.exact?'':'\u2248\u202f')+fmt(n)+'</b> place'+(n===1?'':'s')+'</span>';if(n>1||hot.i<0)s+=sp+'<button type="button" class="hotn" data-hot="n" title="go to the '+(hot.i<0?'largest place':'next place, by size')+'">'+(hot.i<0?'largest':(hot.i+1)+'\u202f/\u202f'+n)+'\u202f\u203a</button>'}}
+function hotInl(Wh){if(!Wh||!Wh.cells_n||!proj)return'';if(hot.on&&hot.k!==hotTok()+'|'+hotF())setTimeout(function(){hotSync(true)},0);var d=hot.on&&hot.d&&hot.k===hotTok()+'|'+hotF()?hot.d:null,wl=d&&d.levels&&d.levels.length?hotWalk(d.levels):null,n=wl?wl.x.length:0,un=wl&&wl.stand?'stand':'place',sp='<span class="hots">\u00b7</span>',s='<button type="button" class="hotb" data-hot="t" aria-pressed="'+(hot.on?'true':'false')+'" aria-label="'+(hot.on?'hide the places of these cells':'show where these cells are')+'" title="'+(hot.on?'hide the spikes':'where these cells are \u2014 a spike per stand of them, at every zoom')+'">'+HOTI+(hot.on?'':'<u>where</u>')+'</button>';
+ if(hotAct()){if(hot.key)s+=' <span class="hotw">with a key</span>';else if(!d)s+=' <span class="hotw">'+ldots()+'</span>';else if(n){var ap=d.exact?'':'\u2248\u202f';
+  /* the walk says what it walks: “stand 2 of 674”, a step either way; before the first step the count and the way in */
+  if(hot.i<0||n<2)s+=' <span class="hotw" title="'+(wl.stand?'a stand = matching cells that touch':'places = hexagons of ~5 km\u00b2 that hold a match')+'"><b>'+ap+fmt(n)+'</b> '+un+(n===1?'':'s')+'</span>'+(n>1?sp+'<button type="button" class="hotn" data-hot="n" title="go to the largest '+un+' \u2014 then step through them by size">largest\u202f\u203a</button>':'');
+  else s+=' <button type="button" class="hotn s" data-hot="p" aria-label="previous '+un+' (larger)" title="the next larger '+un+'">\u2039</button><span class="hotw" title="by size, largest first">'+un+' <b>'+fmt(hot.i+1)+'</b> of '+ap+fmt(n)+'</span><button type="button" class="hotn s" data-hot="n" aria-label="next '+un+' (smaller)" title="the next smaller '+un+'">\u203a</button>'}
+  /* the marks' own words (the figure of the tallest, the names of the few that matter) come with the marks and go by themselves */if(d&&!hot.key)s+=sp+'<button type="button" class="hotb l" data-hot="l" aria-pressed="'+(hot.nm?'true':'false')+'" title="'+(hot.nm?'take the labels off the spikes':'label the spikes: the largest in view, by name')+'">labels</button>'}
  return s}
 function hotTreeF(){return /(^|[^a-z_])(ht|tn)/.test(hotF())}
-function hotRow(Wh,inTrees){var s=hotInl(Wh);if(!s)return'';if(inTrees)return'<span class="hots">\u00b7</span>'+s;return'<div class="rw"><span class="lb">places</span><span class="vl">'+s+'</span></div>'}
-function hotSet(on,quiet){on=!!on;if(on===hot.on)return;hot.on=on;hot.nm=on;hot.i=-1;hot.pk=hot.pk?'x':'';dbgLog('places '+(on?'on':'off'));hotSync(true);if(!quiet){setHash();hotRe()}}
+function hotRow(Wh){var s=hotInl(Wh);if(!s)return'';return'<div class="rw"><span class="lb">where</span><span class="vl">'+s+'</span></div>'}
+function hotSet(on,quiet){on=!!on;if(on===hot.on)return;hot.on=on;hot.nm=on;hot.i=-1;hot.pk=hot.pk?'x':'';dbgLog('places '+(on?'on':'off'));/* a result about trees stands on the tree sheet: the floor comes with the marks, and goes with them if they brought it */if(!quiet&&typeof setTree==='function'){if(on&&hotTreeF()&&!hi.tree){setTree(true);hot.tf=hi.tree?1:0}else if(!on&&hot.tf){hot.tf=0;if(hi.tree)setTree(false)}}hotSync(true);if(!quiet){setHash();hotRe()}}
 function hotRe(){if(typeof hiLegend==='function')hiLegend();if(picked&&pk&&typeof recard==='function')recard(true)}
-function hotSync(now){clearTimeout(hot.t);var k=hotAct()?hotTok()+'|'+hotF():'';if(!k||k==='|'||!hotTok()||!hotF()){hot.k='';hot.d=null;hot.key=false;clearTimeout(hot.rt);hotClear();return}if(hot.k!==k){hot.k=k;hot.d=null;hot.i=-1;hot.rk=null;hot.tr=0;hot.key=false;clearTimeout(hot.rt);hotClear();hotAsk()}hot.t=setTimeout(hotPaint,now?0:140)}
+function hotSync(now){clearTimeout(hot.t);var k=hotAct()?hotTok()+'|'+hotF():'';if(!k||k==='|'||!hotTok()||!hotF()){hot.k='';hot.d=null;hot.key=false;clearTimeout(hot.rt);hotClear();return}if(hot.k!==k){hot.k=k;hot.d=null;hot.i=-1;hot.rk=null;hot.tr=0;hot.key=false;clearTimeout(hot.rt);hotClear();hotAsk()}/* while the view moves the marks keep their size on screen: a paint every 90 ms, not one at the end */var dt=Date.now()-(hot.pt||0);hot.t=setTimeout(hotPaint,now?0:dt>90?16:90-dt)}
 function hotAsk(){var k=hot.k;if(!k||hot.ld===k||document.hidden)return;hot.ld=k;var tok=hotTok(),f=hotF();
  fetch('/api/v1/ne/glyph/spots?l=5&u='+encodeURIComponent(tok)+'&f='+encodeURIComponent(f),{credentials:'omit'}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){if(hot.ld===k)hot.ld='';if(hot.k!==k)return;var again=0;
   if(d.exact==='key'){hot.key=true;hotRe();return}
@@ -259,34 +401,43 @@ function hotAsk(){var k=hot.k;if(!k||hot.ld===k||document.hidden)return;hot.ld=k
   if(again){clearTimeout(hot.rt);hot.rt=setTimeout(function(){if(hotAct()&&hot.k===k)hotAsk()},again)}}).catch(function(e){if(hot.ld===k)hot.ld='';dbgLog('places: '+e);if(hot.k===k&&hot.tr++<8){clearTimeout(hot.rt);hot.rt=setTimeout(function(){if(hotAct()&&hot.k===k)hotAsk()},5000)}})}
 function hotCol(x,y){/* heights in colour: the mark is its hexagon of the sheet, lit — the tallest tree of the res-7 hexagon it lies in */if(!thOn()||typeof tro!=='object'||!tro.d||!tro.d.tallest_m||!cells.length)return -1;var j=near(x,y);return j>=0&&tro.d.tallest_m[j]>0?thIdx(tro.d.tallest_m[j]):TH_N-1}
 /* the place's name: the KG the res-7 frame names there */function hotName(x,y){if(!cells.length||typeof kgs==='undefined'||!kgs)return'';var j=near(x,y),c=j>=0?cells[j]:null,nm=c&&typeof c[8]==='number'?String(kgs[c[8]]||''):'',k=nm.indexOf(' \u00b7 ');return k>0?nm.slice(0,k):nm}
-function hotPaint(){if(!hotAct()||!hot.d||!hot.d.levels||!proj){hotClear();return}hotPlace();var L=hot.d.levels,cw=svgRect().width||W,ppu=cw/vb.w,veil=hi.on&&!fltFar();var out=hotOut(L,ppu,veil),spk=hot.on&&!out;if(!L.length||(out&&!hot.nm)){hotClear();hot.pk='out';return}
- var P=hotPlan(L,ppu,vb.x,vb.y,vb.x+vb.w,vb.y+vb.h),q=Math.max(1,vb.w/8),pk=[hot.k,hot.d.exact?1:0,P.li,P.R.toFixed(2),Math.floor(vb.x/q),Math.floor(vb.y/q),Math.round(vb.w),thOn()?1:0,th.dk?1:0,hi.on?1:0,P.ix.length,spk?1:0,hot.nm?1:0].join('|');if(pk===hot.pk)return;
+function hotPaint(){if(!hotAct()||!hot.d||!hot.d.levels||!proj){hotClear();return}hot.pt=Date.now();hotPlace();var L=hot.d.levels,cw=svgRect().width||W,ppu=cw/vb.w,veil=hi.on&&!fltFar();var out=hotOut(L,ppu,veil,typeof apVis==='function'&&apVis()&&hotTreeF()),spk=hot.on&&!out;if(!L.length){hotClear();hot.pk='out';return}if(out){hotFade();return}
+ var P=hotPlan(L,ppu,vb.x,vb.y,vb.x+vb.w,vb.y+vb.h),q=Math.max(1,vb.w/8),pk=[hot.k,hot.d.exact?1:0,P.li,Math.floor(vb.x/q),Math.floor(vb.y/q),vb.w.toFixed(2),thOn()?1:0,th.dk?1:0,hi.on?1:0,P.ix.length,spk?1:0,hot.nm?1:0].join('|');if(pk===hot.pk)return;
  /* the box is grown so a pan between two paints finds its marks: plan over three views */P=hotPlan(L,ppu,vb.x-vb.w,vb.y-vb.h,vb.x+2*vb.w,vb.y+2*vb.h);if(P.ix.length>HOT_N*2)P=hotPlan(L,ppu,vb.x,vb.y,vb.x+vb.w,vb.y+vb.h);
- var lv=P.lv,C=[],S=[],v,i,by={},all=[],o='',first=!hot.pk||hot.pk==='out',ol='';for(v=0;v<6;v++){C[v]=Math.cos(lv.rot+v*1.0471975512);S[v]=Math.sin(lv.rot+v*1.0471975512)}
+ var lv=P.lv,i,o='',first=!hot.pk||hot.pk==='out',ol='';
  var mx=hotMax(lv),sp={},spa=[],od=P.ix.slice().sort(function(a,b){return lv.y[a]-lv.y[b]});/* back to front */
- for(i=0;i<od.length;i++){var j=od[i],x=lv.x[j],y=lv.y[j],R=P.R,p='M';for(v=0;v<6;v++)p+=(x+R*C[v]).toFixed(1)+' '+(y+R*S[v]).toFixed(1)+(v<5?'L':'Z');all.push(p);var c=hotCol(x,y);(by[c]||(by[c]=[])).push(p);p=hotSpike(x,y,hotB(hotH(lv.n[j],mx))/ppu,hotH(lv.n[j],mx)/ppu);spa.push(p);(sp[c]||(sp[c]=[])).push(p)}
- if(!spk)all=[];if(!hi.on&&spk)o+='<rect class="hv" x="0" y="0" width="'+W+'" height="'+H+'"/>';if(all.length){var c2;if(!P.big){for(c2 in by)o+='<path class="hf'+(c2<0?' a':'')+'"'+(c2<0?'':' fill="'+TH_LUT[c2]+'" stroke="'+TH_LUT[c2]+'"')+' d="'+by[c2].join('')+'"/>'}o+='<path class="sc" d="'+spa.join('')+'"/>';for(c2 in sp)o+='<path class="sp'+(c2<0?' a':'')+'"'+(c2<0?'':' fill="'+TH_LUT[c2]+'" stroke="'+TH_LUT[c2]+'"')+' d="'+sp[c2].join('')+'"/>'}
+ for(i=0;i<od.length;i++){var j=od[i],x=lv.x[j],y=lv.y[j],c=hotCol(x,y),p=hotSpike(x,y,hotB(hotH(lv.n[j],mx))/ppu,hotH(lv.n[j],mx)/ppu);spa.push(p);(sp[c]||(sp[c]=[])).push(p)}
+ /* no hexagons under the marks: a spike says how many by its height alone, the floor is the map (the tree sheet for a result about trees) */if(!hi.on)o+='<rect class="hv" x="'+(-W)+'" y="'+(-H)+'" width="'+3*W+'" height="'+3*H+'"/>';if(spa.length){var c2;o+='<path class="sc" d="'+spa.join('')+'"/>';for(c2 in sp)o+='<path class="sp'+(c2<0?' a':'')+'"'+(c2<0?'':' fill="'+TH_LUT[c2]+'" stroke="'+TH_LUT[c2]+'"')+' d="'+sp[c2].join('')+'"/>'}
  /* the Economist's spike map says two things in words: the figure of the tallest, the names of the few that matter — here the fullest place in view and up to four more, by size, where their words do not meet */
  var fs=11/ppu,x1=vb.x+vb.w,y1=vb.y+vb.h,inv=P.ix.filter(function(j){return lv.x[j]>=vb.x&&lv.x[j]<=x1&&lv.y[j]>=vb.y&&lv.y[j]<=y1}).sort(function(a,b){return lv.n[b]-lv.n[a]||a-b}),bx=[],lb=0,seen={},ap=hot.d.exact?'':'\u2248\u202f';
- for(i=0;i<inv.length&&i<16&&lb<(cw<520?4:6);i++){var j2=inv[i],hx=lv.x[j2],hh=spk?hotH(lv.n[j2],mx)/ppu:P.R,ty=lv.y[j2]-hh-5/ppu,nm=hot.nm?hotName(hx,lv.y[j2]):'',fg=!lb&&spk,tm=fg&&hotTreeF()&&typeof tro==='object'&&tro.d&&tro.d.tallest_m?+tro.d.tallest_m[near(hx,lv.y[j2])]||0:0,tx=!fg?nm:(tm>0?Math.round(tm)+'\u202fm \u00b7 ':'')+ap+fmt(lv.n[j2])+' cell'+(lv.n[j2]===1?'':'s');if(!tx||seen[nm])continue;var tw=Math.max(tx.length,fg?nm.length:0)*fs*.62,B=[hx-tw/2,ty-fs*(!fg||!nm?1.1:2.3),hx+tw/2,ty+fs*.3],hit=false,q2;if(B[1]<vb.y+fs*.4)continue;for(q2=0;q2<bx.length;q2++)if(B[0]<bx[q2][2]&&B[2]>bx[q2][0]&&B[1]<bx[q2][3]&&B[3]>bx[q2][1]){hit=true;break}if(hit)continue;bx.push(B);if(nm)seen[nm]=1;
+ for(i=0;hot.nm&&i<inv.length&&i<16&&lb<(cw<520?4:6);i++){var j2=inv[i],hx=lv.x[j2],hh=spk?hotH(lv.n[j2],mx)/ppu:P.R,ty=lv.y[j2]-hh-5/ppu,nm=hot.nm?hotName(hx,lv.y[j2]):'',fg=!lb&&spk,tm=fg&&hotTreeF()&&typeof tro==='object'&&tro.d&&tro.d.tallest_m?+tro.d.tallest_m[near(hx,lv.y[j2])]||0:0,tx=!fg?nm:(tm>0?Math.round(tm)+'\u202fm \u00b7 ':'')+ap+fmt(lv.n[j2])+' cell'+(lv.n[j2]===1?'':'s');if(!tx||seen[nm])continue;var tw=Math.max(tx.length,fg?nm.length:0)*fs*.62,B=[hx-tw/2,ty-fs*(!fg||!nm?1.1:2.3),hx+tw/2,ty+fs*.3],hit=false,q2;if(B[1]<vb.y+fs*.4)continue;for(q2=0;q2<bx.length;q2++)if(B[0]<bx[q2][2]&&B[2]>bx[q2][0]&&B[1]<bx[q2][3]&&B[3]>bx[q2][1]){hit=true;break}if(hit)continue;bx.push(B);if(nm)seen[nm]=1;
   ol+='<text'+(fg?' class="t"':'')+' x="'+hx.toFixed(1)+'" y="'+ty.toFixed(1)+'" font-size="'+fs.toFixed(2)+'" stroke-width="'+(3/ppu).toFixed(2)+'">'+esc(tx)+'</text>';if(fg&&nm)ol+='<text x="'+hx.toFixed(1)+'" y="'+(ty-fs*1.2).toFixed(1)+'" font-size="'+fs.toFixed(2)+'" stroke-width="'+(3/ppu).toFixed(2)+'">'+esc(nm)+'</text>';lb++}
- P.mx=mx; hot.g.classList.toggle('in',first);hot.g.innerHTML=o;hot.gl.innerHTML=ol;hot.pk=pk;hot.pl=spk?P:null;hot.bx=bx;if(tn.on)tnSync(true)}
+ P.mx=mx;clearTimeout(hot.ot);hot.g.classList.remove('out');hot.gl.classList.remove('out');/* another level: the old marks fade under the new ones */if(!first&&hot.li>=0&&hot.li!==P.li&&hot.g.parentNode&&!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches)){var og=hot.g.cloneNode(true);og.setAttribute('class','hot old');var hv0=og.querySelector('.hv');if(hv0)og.removeChild(hv0);hot.g.parentNode.insertBefore(og,hot.g);setTimeout(function(){if(og.parentNode)og.parentNode.removeChild(og)},340);first=true}hot.li=P.li;hot.g.classList.remove('in');if(first){void hot.g.getBoundingClientRect();hot.g.classList.add('in')}hot.g.innerHTML=o;hot.gl.innerHTML=ol;hot.pk=pk;hot.pl=spk?P:null;hot.bx=bx;hot.sn=seen;if(tn.on){tn.pk=tn.pk?'x':'';tnSync(true)}}
 /* a tap on a mark closes in on it — the next level opens by itself; false = not ours */
 function hotTap(p){var P=hot.on&&hot.pk&&hot.pk!=='out'?hot.pl:null;if(!P)return false;var cw=svgRect().width||W,ppu=cw/vb.w,lv=P.lv,rr=Math.max(P.R*1.5,14/ppu),best=-1,bd=rr*rr,i;for(i=0;i<P.ix.length;i++){var j=P.ix[i],dx=lv.x[j]-p[0],dy=lv.y[j]-p[1],d=dx*dx+dy*dy;if(dy>0&&dy<hotH(lv.n[j],P.mx)/ppu&&Math.abs(dx)<9/ppu)d=Math.min(d,dx*dx)/* on the spike */;if(d<bd){bd=d;best=j}}if(best<0)return false;zoomAt(lv.x[best],lv.y[best],3,360);return true}
-function hotNext(){var d=hot.d;if(!hotAct()||!d||!d.levels||!d.levels.length)return;var l0=hotL7(d.levels),n=l0.x.length;if(!n)return;if(!hot.rk)hot.rk=hotRank(l0);hot.i=(hot.i+1)%n;var j=hot.rk[hot.i],w=Math.min(W,Math.max(W/ZMAX,l0.edge*2*9));zoomTo(l0.x[j]-w/2+w*sheetX(),l0.y[j]-w*vb.h/vb.w/2+w*vb.h/vb.w*sheetY(),w,600);showHint('place '+(hot.i+1)+' of '+n+' \u00b7 '+(d.exact?'':'\u2248\u202f')+kfmt(l0.n[j])+' cell'+(l0.n[j]===1?'':'s'),2200);hotRe()}
-document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-hot]');if(!b)return;e.preventDefault();e.stopPropagation();var w=b.getAttribute('data-hot');if(w==='n')hotNext();else hotSet(!hot.on)},true);
+function hotNext(dir){var d=hot.d;if(!hotAct()||!d||!d.levels||!d.levels.length)return;var l0=hotWalk(d.levels),n=l0.x.length,un=l0.stand?'stand':'place';if(!n)return;if(!hot.rk)hot.rk=hotRank(l0);hot.i=hot.i<0?0:(hot.i+(dir<0?n-1:1))%n;var j=hot.rk[hot.i],w=Math.min(W,Math.max(W/ZMAX,l0.edge*2*(l0.stand?16:9)));zoomTo(l0.x[j]-w/2+w*sheetX(),l0.y[j]-w*vb.h/vb.w/2+w*vb.h/vb.w*sheetY(),w,600);showHint(un+' '+(hot.i+1)+' of '+n+' \u00b7 '+(d.exact?'':'\u2248\u202f')+kfmt(l0.n[j])+' cell'+(l0.n[j]===1?'':'s'),2200);hotRe()}
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-hot]');if(!b)return;e.preventDefault();e.stopPropagation();var w=b.getAttribute('data-hot');if(w==='n')hotNext(1);else if(w==='p')hotNext(-1);else if(w==='l'){hot.nm=!hot.nm;hot.pk=hot.pk?'x':'';dbgLog('spike labels '+(hot.nm?'on':'off'));hotSync(true);hotRe()}else hotSet(!hot.on)},true);
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&hotAct()&&hot.k&&(!hot.d||!hot.d.exact))hotAsk()});
-/* ── place names (second tap on the roads): the Gemeinden far out, the KGs closer in — both read off the frame the page already holds, so a name costs no request. Quiet ink UNDER every veil; the names of the highlights (hotPaint) are the ones above. */
-var tn={on:false,g:null,G:null,K:null,pk:'',t:0};
-function tnBuild(){if(tn.G||!cells.length||typeof kgs==='undefined'||!kgs)return;var g=[],k=[],i,c,nm,j;for(i=0;i<cells.length;i++){c=cells[i];if(typeof c[8]!=='number')continue;nm=String(kgs[c[8]]||'');if(!nm)continue;j=nm.indexOf(' \\u00b7 ');k.push([c[0],c[1],j>0?nm.slice(0,j):nm]);g.push([c[0],c[1],nm.slice(nm.lastIndexOf(' \u00b7 ')+(nm.indexOf(' \u00b7 ')>0?3:1)).replace(/^ /,'')])}tn.G=tnFold(g);tn.K=tnFold(k)}
-function tnSet(on,quiet){on=!!on;if(on===tn.on)return;tn.on=on;var b=gv.querySelector('.gv-rd');if(b)b.classList.toggle('nm',on);dbgLog('names '+(on?'on':'off'));tnSync(true);if(!quiet){setHash();if(on&&!tnSet.h){tnSet.h=1;showHint('place names \\u00b7 Gemeinden far out, KGs closer in \\u00b7 tap again: roads and names off')}}}
-function tnSync(now){clearTimeout(tn.t);if(!tn.on){if(tn.g&&tn.pk){tn.g.innerHTML='';tn.pk=''}return}tn.t=setTimeout(tnPaint,now?0:160)}
-function tnPaint(){if(!tn.on||!proj)return;tnBuild();if(!tn.G)return;if(!tn.g){tn.g=document.createElementNS('http://www.w3.org/2000/svg','g');tn.g.setAttribute('class','tnm')}var ref=(hot.g&&hot.g.parentNode===svg?hot.g:null)||svg.querySelector('.ping');if(ref){if(tn.g.nextSibling!==ref)svg.insertBefore(tn.g,ref)}else if(tn.g.parentNode!==svg)svg.appendChild(tn.g);
+/* ── place names (second tap on the roads): the Gemeinden far out, the KGs closer in — read off the frame the page already holds — and with them the official names of the view (BEV: towns, summits with their height, ranges, valleys, waters, at the closest the field names; /api/v1/toponyms/view, one small fetch per settled box). With a selection the names keep to it. Quiet ink UNDER every veil; the names of the highlights (hotPaint) are the ones above. */
+var tn={on:false,g:null,G:null,K:null,pk:'',t:0,tk:'',tl:'',td:null,tc:{},tcn:0,sk:null,ss:null,te:0};
+function tnBuild(){if(tn.G||!cells.length||typeof kgs==='undefined'||!kgs)return;var g=[],k=[],i,c,nm,j;for(i=0;i<cells.length;i++){c=cells[i];if(typeof c[8]!=='number')continue;nm=String(kgs[c[8]]||'');if(!nm)continue;j=nm.indexOf(' \u00b7 ');k.push([c[0],c[1],j>0?nm.slice(0,j):nm]);g.push([c[0],c[1],nm.slice(nm.lastIndexOf(' \u00b7 ')+(nm.indexOf(' \u00b7 ')>0?3:1)).replace(/^ /,'')])}tn.G=tnFold(g);tn.K=tnFold(k)}
+function tnSet(on,quiet){on=!!on;if(on===tn.on)return;tn.on=on;var b=gv.querySelector('.gv-rd');if(b)b.classList.toggle('nm',on);dbgLog('names '+(on?'on':'off'));tnSync(true);if(!quiet){setHash();if(on&&!tnSet.h){tnSet.h=1;showHint('place names \u00b7 towns, summits, waters'+(tnSel()?' of the selection':'')+' \u00b7 tap again: off')}}}
+function tnCan(){var b=gv.querySelector('.gv-rd');return !!b&&!b.classList.contains('off')}
+/* route → roads; signpost → roads with their names. Far out (button off) it is the route again: no names there */
+var RD_I1='<path d="M12 13v8"/><path d="M12 3v3"/><path d="M4 6a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h13a2 2 0 0 0 1.152-.365l3.424-2.317a1 1 0 0 0 0-1.635l-3.424-2.318A2 2 0 0 0 17 6z"/>';
+function tnIcon(){var b=gv.querySelector('.gv-rd'),sv=b&&b.querySelector('svg');if(!sv)return;var w=tn.on&&tnCan();if(!!tn.ic===w)return;if(tn.i0==null)tn.i0=sv.innerHTML;tn.ic=w;sv.innerHTML=w?RD_I1:tn.i0;b.setAttribute('aria-label',w?'roads and place names':'roads')}
+function tnSync(now){clearTimeout(tn.t);tnIcon();if(!tn.on||!tnCan()){if(tn.g&&tn.pk){tn.g.innerHTML='';tn.pk=''}return}tn.t=setTimeout(tnPaint,now?0:160)}
+/* the selection as a set of res-7 cells (null = none): names keep to what was searched */
+function tnSel(){var a=typeof asel==='object'&&asel&&asel.idx?asel:null;if(!a){tn.sk=null;tn.ss=null;return null}if(tn.sk!==a.c||tn.sn!==a.idx.length){var o={},i;for(i=0;i<a.idx.length;i++)o[a.idx[i]]=1;tn.sk=a.c;tn.sn=a.idx.length;tn.ss=o;tn.pk=tn.pk?'x':''}return tn.ss}
+/* the official names of the view: the list at hand (the last one stays up while the next is on its way), asked once per snapped box */
+function tnTop(){var a=lonlat(vb.x,vb.y+vb.h),b=lonlat(vb.x+vb.w,vb.y),k=tnBox(a[0],a[1],b[0],b[1])+'&r='+tnDepth(b[0]-a[0]);tn.tk=k;if(tn.tc[k]){tn.td=tn.tc[k];return tn.td}if(tn.tl!==k&&Date.now()-tn.te>8000&&!document.hidden){tn.tl=k;fetch('/api/v1/toponyms/view?bbox='+k,{credentials:'omit'}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){if(tn.tl===k)tn.tl='';var rows=d&&d.data&&d.data.names||[],o=[],i,r,q,cl={s:'s',p:'p',a:'a',w:'w',g:'w',r:'r'};for(i=0;i<rows.length;i++){r=rows[i];q=xyOf(r[0],r[1]);o.push({x:q[0],y:q[1],t:String(r[2]),k:String(r[2]).toLowerCase(),c:cl[r[3]]||'s',e:r[3]==='p'&&r[4]>0?r[4]:0,n:(r[3]==='p'?'\u25b4 ':'')+r[2]+(r[3]==='p'&&r[4]>0?' '+r[4]:'')})}if(tn.tcn>=24){tn.tc={};tn.tcn=0}tn.tc[k]=o;tn.tcn++;if(tn.on&&tn.tk===k)tnSync(true)}).catch(function(e){if(tn.tl===k)tn.tl='';tn.te=Date.now();dbgLog('names: '+e)})}return tn.td}
+function tnPaint(){if(!tn.on||!proj)return;if(!tnCan()){if(tn.g&&tn.pk){tn.g.innerHTML='';tn.pk=''}return}tnBuild();if(!tn.G)return;if(!tn.g){tn.g=document.createElementNS('http://www.w3.org/2000/svg','g');tn.g.setAttribute('class','tnm')}var ref=(hot.g&&hot.g.parentNode===svg?hot.g:null)||svg.querySelector('.ping');if(ref){if(tn.g.nextSibling!==ref)svg.insertBefore(tn.g,ref)}else if(tn.g.parentNode!==svg)svg.appendChild(tn.g);
  var cw=svgRect().width||W,ppu=cw/vb.w,fs=10/ppu,x1=vb.x+vb.w,y1=vb.y+vb.h,max=cw<520?7:12,inG=0,i;for(i=0;i<tn.G.length&&inG<5;i++)if(tn.G[i].x>=vb.x&&tn.G[i].x<=x1&&tn.G[i].y>=vb.y&&tn.G[i].y<=y1)inG++;
- var kg=inG<5,L=tnPick(kg?tn.K:tn.G,vb.x,vb.y+fs*1.6,x1,y1,fs,max,hot.bx),pk=[kg?1:0,L.map(function(p){return p.n}).join(','),fs.toFixed(2)].join('|');if(pk===tn.pk)return;var o='',first=!tn.pk;
- for(i=0;i<L.length;i++)o+='<text'+(kg?'':' class="g"')+' x="'+L[i].x.toFixed(1)+'" y="'+L[i].y.toFixed(1)+'" font-size="'+fs.toFixed(2)+'" stroke-width="'+(2.6/ppu).toFixed(2)+'">'+esc(L[i].n)+'</text>';
+ var kg=inG<5,S=tnSel(),HS=hot.bx&&hot.sn?hot.sn:null,ok=S||HS?function(p){if(HS&&HS[p.t||p.n])return false/* the marks' own labels say it already */;if(!S)return true;var j=near(p.x,p.y);return j>=0&&S[j]===1}:null,T=tnTop(),A=tnPick(kg?tn.K:tn.G,vb.x,vb.y+fs*1.6,x1,y1,fs,max,hot.bx,ok),L=A;if(T&&T.length){var sn={},m;for(i=0;i<A.length;i++)sn[A[i].n.toLowerCase()]=1;m=T.filter(function(p){return !sn[p.k]});L=tnPick(A.concat(m),vb.x,vb.y+fs*1.6,x1,y1,fs,max+(cw<520?7:12),hot.bx,ok)}
+ var pk=[kg?1:0,L.map(function(p){return p.n}).join(','),fs.toFixed(2)].join('|');if(pk===tn.pk)return;var o='',first=!tn.pk,p;
+ for(i=0;i<L.length;i++){p=L[i];o+='<text'+(p.c?' class="'+p.c+'"':kg?'':' class="g"')+' x="'+p.x.toFixed(2)+'" y="'+p.y.toFixed(2)+'" font-size="'+(p.c?fs*.96:fs).toFixed(3)+'" stroke-width="'+(2.6/ppu).toFixed(3)+'">'+(p.c==='p'?'\u25b4\u202f'+esc(p.t)+(p.e?' <tspan>'+p.e+'</tspan>':''):esc(p.c?p.t:p.n))+'</text>'}
  tn.g.classList.toggle('in',first);tn.g.innerHTML=o;tn.pk=pk}
-/* the roads button has two states, like locate: roads → roads + names → off; where the roads cannot show yet (far out) the tap is about the names alone */
-function rdCycle(can){if(!can){tnSet(!tn.on);return}if(!rd.on&&!tn.on)setRoads(true);else if(!tn.on)tnSet(true);else{tnSet(false);if(rd.on)setRoads(false)}}
-function hotState(){var P=hot.pl;return{on:hot.on,names:tn.on,nameN:tn.g?tn.g.childNodes.length:0,labels:hot.gl?hot.gl.childNodes.length:0,key:hot.k,loaded:!!hot.d,exact:!!(hot.d&&hot.d.exact),levels:hot.d&&hot.d.levels?hot.d.levels.map(function(l){return[l.res,l.x.length]}):[],res:P&&hot.pk!=='out'?P.lv.res:0,drawn:P&&hot.pk!=='out'?P.ix.length:0,out:hot.pk==='out',r_px:P?P.R*(svgRect().width||W)/vb.w:0,paths:hot.g?hot.g.childNodes.length:0}}
+/* the roads button has two states, like locate: roads → roads + names → off. Names are a matter of the same zooms as the roads: far out the button is off, the names with it (the spikes carry their own labels there) */
+function rdCycle(){if(!rd.on&&!tn.on)setRoads(true);else if(!tn.on)tnSet(true);else{tnSet(false);if(rd.on)setRoads(false)}}
+function hotState(){var P=hot.pl;return{on:hot.on,names:tn.on,nameT:tn.g?tn.g.querySelectorAll('text[class]:not(.g)').length:0,stand:!!(P&&P.lv.stand),faded:!!(hot.g&&hot.g.classList.contains('out')),nameN:tn.g?tn.g.childNodes.length:0,labels:hot.gl?hot.gl.childNodes.length:0,key:hot.k,loaded:!!hot.d,exact:!!(hot.d&&hot.d.exact),levels:hot.d&&hot.d.levels?hot.d.levels.map(function(l){return[l.res,l.x.length]}):[],res:P&&hot.pk!=='out'?P.lv.res:0,drawn:P&&hot.pk!=='out'?P.ix.length:0,out:hot.pk==='out',r_px:P?P.R*(svgRect().width||W)/vb.w:0,paths:hot.g?hot.g.childNodes.length:0}}
 `

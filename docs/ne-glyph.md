@@ -1467,20 +1467,26 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
 
 - **Data** `GET /api/v1/ne/glyph/spots?u=<unit>&f=<expr>` (`handleNEGlyphSpots`) folds the matching cell id
   list the area count keeps for the peers (`ids/<key>` in the stats memo: cell-exact, else plain, else the
-  sample × 49) into H3 levels res 5…10 (`neHotFold`; finer levels only while ≤ `neHotMax` hexagons). It
-  reads, it never counts: no list → `{pending:true}` and the page's own count ask makes one; a giant with
-  nothing held and no key → `{exact:"key"}`.
-- **Level by zoom** (`hotPlan`): the finest level whose hexagon is ≥ `HOT_PX` px wide, coarser when more
-  than `HOT_N` marks are in view. A ground plate (the hexagon, faint) and a spire per place; height =
-  cells^0.7 against the fullest place of the LEVEL (a pan never rescales). Colour = the height ramp at the
-  res-7 hexagon's tallest tree with `trees=h`, else the accent. Far out the map is ghosted (`.hv`).
-- **Hand-over** (`hotOut`): with the cell-exact veil on screen and the finest hexagons ≥ `HOT_OUT` px the
-  cells themselves are the marks — the spikes step away, the names of the places stay.
-- **Words**: the fullest place in view carries its figure (tallest tree first when the filter is about
-  trees), up to five more their KG name; these sit above every veil (`g.hotl`, last in the svg).
-- **Switch**: in the result block's trees line when the filter has a tree term, else a line *places*;
-  *largest ›* walks the res-7 places by size. A tap on a spike zooms in ×3.
-- **Place names** (`;names`): second tap on the roads button (roads → roads + names → off; far out, where
-  roads cannot show, the tap is about the names alone). Gemeinden far out, KGs once fewer than five
-  Gemeinden are in view — centroids of the frame's own res-7 cells, no request. Quiet ink in `g.tnm`,
-  under the spikes and under every veil; never over a highlight's label.
+  sample × 49) into levels (`neHotFold`). It reads, it never counts: no list → `{pending:true}` and the
+  page's own count ask makes one; a giant with nothing held and no key → `{exact:"key"}`.
+- **Stands, not hexagons** (`neHotStands`): matching cells that touch (res-11 parents, one ring) are one
+  stand. Levels res 5…9 group WHOLE stands by the hexagon of their key and put the mark at the centroid;
+  a cell-exact list (≤ `neHotStandMax` ids) ends in the stands themselves (`stand:true`). A sample keeps a
+  plain res-10 grouping.
+- **Look**: spires only — no hexagon under them (it read as a size). Height = cells^0.7 against the
+  fullest place of the LEVEL (a pan never rescales), accent colour. The floor is the map: for a tree
+  filter `;spots` switches the tree sheet on (and off again if it brought it); surroundings are washed.
+- **Level by zoom** (`hotPlan`), repainted every 90 ms while the view moves; a level change cross-fades.
+- **Hand-over** (`hotOut`): as soon as crowns are drawn one by one (tree filter) or the cell-exact veil
+  shows the cells, the spikes fade out (`hotFade`, .3 s) — from Austria to one tree without a jump.
+- **Words**: the fullest place in view carries its figure, up to five more their KG name (`g.hotl`).
+  They come with the spikes and have their own switch, *labels*, in the card's line *where*
+  (`N stands · largest › · labels`, then `‹ stand 2 of N ›`). A tap on a spike zooms in ×3.
+- **Place names** (`;names`): roads → roads + names → off on the roads button, whose icon is lucide
+  *route* for roads and lucide *signpost* for roads with names (`tnIcon`). Names follow the roads' zooms:
+  far out the button is off and no name is drawn (`tnCan`). Sources: Gemeinde/KG names off the frame and
+  toponyms (`GET /api/v1/toponyms/view?bbox=`, `api_toponyms_view.go`: towns, summits with height, ranges,
+  waters, Riede — depth by width, grid-thinned, ≤ 160). With a selection only names inside it are drawn;
+  a name a spike label already says is skipped.
+- **Pan** (`clamp`, `PAN_M`): the view may leave the frame by 45 % of itself on every side, so any Land
+  can be dragged to the middle at every zoom; veil rects and masks span 3 × the frame.

@@ -137,6 +137,7 @@ type toponymEntry struct {
 	fcode     uint16
 	abandoned bool
 	kg        uint16 // index into idx.kgs (0 = none)
+	elev      int16  // m above sea level, 0 = none (map view ranks summits by it)
 	lon, lat  float32
 }
 
@@ -272,8 +273,8 @@ func buildToponymIndex(db *sql.DB) (*toponymIndex, error) {
 	idx.kgs = append(idx.kgs, toponymKG{}) // 0 = none
 	rows, err := db.Query(`SELECT rowid, layer, f_code, abandoned, COALESCE(kg_code,''), COALESCE(gemeinde_code,''),
 		COALESCE(district_code,''), COALESCE(state_code,''), COALESCE(state_name,''), lon, lat,
-		name_norm, COALESCE(name_stem,''), COALESCE(variant_name,''), COALESCE(name_kroat,''), COALESCE(name_slow,''), COALESCE(name_ung,'')
-		FROM toponyms ORDER BY rowid`)
+		name_norm, COALESCE(name_stem,''), COALESCE(variant_name,''), COALESCE(name_kroat,''), COALESCE(name_slow,''), COALESCE(name_ung,''),
+		COALESCE(elevation_m,0) FROM toponyms ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -283,10 +284,10 @@ func buildToponymIndex(db *sql.DB) (*toponymIndex, error) {
 	for rows.Next() {
 		var rowid int64
 		var layer, kg, gem, dist, stc, stn, nn, stem, variant, kro, slo, ung string
-		var fcode, abandoned int
+		var fcode, abandoned, elev int
 		var lon, lat float64
 		if err := rows.Scan(&rowid, &layer, &fcode, &abandoned, &kg, &gem, &dist, &stc, &stn, &lon, &lat,
-			&nn, &stem, &variant, &kro, &slo, &ung); err != nil {
+			&nn, &stem, &variant, &kro, &slo, &ung, &elev); err != nil {
 			return nil, err
 		}
 		li, ok := toponymLayerIndex[layer]
@@ -307,7 +308,7 @@ func buildToponymIndex(db *sql.DB) (*toponymIndex, error) {
 		ei := uint32(len(idx.entries))
 		idx.entries = append(idx.entries, toponymEntry{
 			rowid: uint32(rowid), layer: li, fcode: uint16(fcode), abandoned: abandoned != 0,
-			kg: kgi, lon: float32(lon), lat: float32(lat),
+			kg: kgi, lon: float32(lon), lat: float32(lat), elev: int16(elev),
 		})
 		idx.byLayer[li]++
 		idx.addName(nn, ei, 0)

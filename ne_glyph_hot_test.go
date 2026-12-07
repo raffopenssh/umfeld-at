@@ -13,7 +13,7 @@ import (
 // TestGlyphHot — the places of a result: the fold keeps every cell at every level, the page's planner
 // picks the level by the zoom, never draws a mark narrower than HOT_MIN, steps away where the veil shows cells.
 func TestGlyphHot(t *testing.T) {
-	for _, w := range []string{"hotRow(Wh)", "hotTap(p)", "hotSet(spots,true)", "tnSet(names,true)", "rdCycle(", "hotRow(Wh,true)", "p.push('names')", "p.push('spots')"} {
+	for _, w := range []string{"hotRow(Wh)", "hotTap(p)", "hotSet(spots,true)", "tnSet(names,true)", "rdCycle(", "p.push('names')", "p.push('spots')"} {
 		if !strings.Contains(neGlyphScript, w) {
 			t.Errorf("page wiring lost: %s", w)
 		}
@@ -44,6 +44,16 @@ func TestGlyphHot(t *testing.T) {
 		if r := lv[2].Edge / lv[4].Edge; r < 6.5 || r > 7.5 {
 			t.Errorf("res 7 / res 9 edge = %v, want ~7", r)
 		}
+		// cell-exact: the finest level is the stands — the two cells 50 m apart are one, the others their own
+		ex := neHotFold(back, 1, 6000)
+		if l := ex[len(ex)-1]; len(ex) != 6 || !l.Stand || len(l.N) != 3 || l.N[0]+l.N[1]+l.N[2] != 4 {
+			t.Errorf("stands: %+v", ex[len(ex)-1])
+		}
+		for _, l := range lv {
+			if l.Stand {
+				t.Errorf("a sample has no stands: res %d", l.Res)
+			}
+		}
 		if got := neHotFold(back, 1, 1); len(got) != 3 || got[2].Res != 7 {
 			t.Errorf("a level beyond the bound is left out, res 7 stays: %+v", got)
 		}
@@ -58,12 +68,16 @@ var assert=require('assert'),L=[{edge:17,x:[100,500],y:[100,100],n:[30,1]},{edge
 assert.strictEqual(hotLevel(L,.2),0);assert.strictEqual(hotLevel(L,.5),0);assert.strictEqual(hotLevel(L,1.1),1);assert.strictEqual(hotLevel(L,3),2);assert.strictEqual(hotLevel(L,50),2);
 var P=hotPlan(L,.1,0,0,1000,1000);assert.strictEqual(P.li,0);assert.ok(P.big&&Math.abs(P.R*.1*2-HOT_MIN)<1e-9,'a far hexagon is HOT_MIN px wide');assert.deepStrictEqual(P.ix,[0,1]);
 P=hotPlan(L,3,90,90,110,110);assert.strictEqual(P.li,2);assert.ok(!P.big&&P.R===2.4);assert.deepStrictEqual(P.ix,[0,1,2]);
-assert.ok(!hotOut(L,3,true)&&hotOut(L,5,true)&&!hotOut(L,5,false));
+assert.ok(!hotOut(L,3,true)&&hotOut(L,5,true)&&!hotOut(L,5,false)&&hotOut(L,.1,false,true),'crowns on screen: the marks step away');
+assert.strictEqual(hotWalk([{res:7,k:1},{res:9}]).k,1);assert.strictEqual(hotWalk([{res:7},{res:10,stand:true,k:2}]).k,2);
+assert.strictEqual(tnDepth(7),0);assert.strictEqual(tnDepth(.6),2);assert.strictEqual(tnDepth(.3),3);assert.strictEqual(tnDepth(.001),8);
+assert.strictEqual(tnBox(14.31,47.02,14.69,47.21),'14.25,47,14.75,47.25');assert.strictEqual(tnBox(14.33,47.03,14.71,47.2),'14.25,47,14.75,47.25','a pan asks nothing new');
 assert.strictEqual(hotMax(L[0]),30);assert.strictEqual(hotH(1,30),HOT_H0);assert.strictEqual(hotH(30,30),HOT_H1);assert.ok(hotH(8,30)>hotH(2,30));assert.ok(hotB(HOT_H0)<hotB(HOT_H1)&&hotB(HOT_H1)===HOT_B);assert.strictEqual(hotH(1,1),HOT_H0);
 assert.deepStrictEqual(hotRank(L[2]),[2,1,0,3]);assert.strictEqual(hotL7([{res:5},{res:6},{res:7,k:1},{res:8}]).k,1);
-assert.ok(/^M96\.8 100\.0Q/.test(hotSpike(100,100,3.2,40))&&/100\.0 60\.0Q/.test(hotSpike(100,100,3.2,40)),hotSpike(100,100,3.2,40));
+assert.ok(/^M96\.80 100\.00Q/.test(hotSpike(100,100,3.2,40))&&/100\.00 60\.00Q/.test(hotSpike(100,100,3.2,40)),hotSpike(100,100,3.2,40));
 var T=tnFold([[0,0,'A'],[2,0,'A'],[100,100,'B'],[1,1,'C'],[1,1,'C'],[1,1,'C']]);assert.deepStrictEqual(T.map(function(p){return p.n+p.w}),['C3','A2','B1']);assert.strictEqual(T[1].x,1);
 assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9).map(function(p){return p.n}),['C','B'],'A lies under C');assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9,[[90,90,110,110]]).map(function(p){return p.n}),['C']);assert.strictEqual(tnPick(T,-50,-50,200,200,1,0).length,0);
+assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9,null,function(p){return p.n!=='C'}).map(function(p){return p.n}),['A','B'],'outside the selection: no name, and no room taken');
 var big={edge:17,x:[],y:[],n:[]},fine={edge:6.4,x:[],y:[],n:[]};for(var i=0;i<HOT_N+5;i++){fine.x.push(i%50);fine.y.push(i/50|0);fine.n.push(1)}big.x=[1];big.y=[1];big.n=[HOT_N+5];
 assert.strictEqual(hotPlan([big,fine],3,0,0,100,100).li,0,'too many marks: the coarser level');
 `

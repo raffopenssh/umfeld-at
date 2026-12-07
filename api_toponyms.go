@@ -21,6 +21,7 @@ import (
 func RegisterToponymAPI(mux *http.ServeMux) {
 	mux.Handle("/api/v1/toponyms/search", apiMiddleware(handleToponymSearch))
 	mux.Handle("/api/v1/toponyms/near", apiMiddleware(handleToponymNear))
+	mux.Handle("/api/v1/toponyms/view", apiMiddleware(handleToponymView))
 	mux.Handle("/api/v1/toponyms/stats", apiMiddleware(handleToponymStats))
 	mux.Handle("/api/v1/toponyms/", apiMiddleware(handleToponymByID))
 	mux.Handle("/api/v1/toponyms", apiMiddleware(handleToponymSearch))
