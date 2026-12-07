@@ -304,7 +304,7 @@ func acctKind(path string) string {
 		return "project"
 	case strings.Contains(path, "/mvt/ogc") || strings.HasSuffix(path, ".geojson"):
 		return "features"
-	case strings.Contains(path, "/mvt/relief") || strings.Contains(path, "/mvt/trees") || strings.Contains(path, "/mvt/pic"):
+	case strings.Contains(path, "/mvt/relief") || strings.Contains(path, "/mvt/trees") || strings.Contains(path, "/mvt/pic") || strings.Contains(path, "/mvt/spots/") || strings.Contains(path, "/mvt/places/"):
 		return "layers"
 	case strings.Contains(path, "/mvt"):
 		return "tiles"

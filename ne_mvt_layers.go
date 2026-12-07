@@ -63,7 +63,7 @@ var (
 	neLayerClient  = &http.Client{Timeout: 25 * time.Second}
 	neLayerSem     = make(chan struct{}, 2) // picture renders
 	neLayerPeerSem = make(chan struct{}, 8) // relays in flight
-	neLayerServed  [4]atomic.Int64          // relief, trees, pic, cells.geojson
+	neLayerServed  [8]atomic.Int64          // relief, trees, pic, cells.geojson · places.geojson, spots.geojson, spots tiles, places tiles (ne_mvt_marks.go)
 	neLayerPeerErr atomic.Int64
 )
 
@@ -74,6 +74,7 @@ func NELayerStats() map[string]interface{} {
 	m["peer_errors"] = neLayerPeerErr.Load()
 	m["trees_ogc"] = neOGCServed.Load()
 	m["veil"] = NEVeilStats()
+	m["marks"] = NEMarksStats()
 	neReliefVer.Lock()
 	m["relief_version"] = neReliefVer.v
 	m["relief_alpha_binary"] = strings.HasPrefix(neReliefVer.alpha, "binary")
@@ -91,6 +92,14 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		handleNELayerVeilGeoJSON(w, r)
 		return true
 	}
+	if rest == "mvt/spots.geojson" {
+		handleNELayerSpotsGeoJSON(w, r)
+		return true
+	}
+	if rest == "mvt/places.geojson" {
+		handleNELayerPlacesGeoJSON(w, r)
+		return true
+	}
 	if rest == "mvt/cells.geojson" {
 		handleNELayerCellsGeoJSON(w, r)
 		return true
@@ -98,7 +107,7 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 	p := strings.Split(strings.TrimPrefix(rest, "mvt/"), "/")
 	kind, view := p[0], ""
 	switch {
-	case kind == "relief" && len(p) == 4, kind == "trees" && len(p) == 4:
+	case (kind == "relief" || kind == "trees" || kind == "spots" || kind == "places") && len(p) == 4:
 		p = p[1:]
 	case kind == "pic" && len(p) == 5:
 		view, p = p[1], p[2:]
@@ -125,6 +134,10 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 	switch kind {
 	case "trees":
 		lo, hi = neLayerTreesMinZ(r.URL.Query().Get("ht"), r.URL.Query().Get("f")), neLayerTreesZ
+	case "spots":
+		lo, hi = neSpotsMinZ, 22 // deeper than the last level: the stands again, whatever a client asks
+	case "places":
+		lo, hi = nePlacesMinZ, neMarksMaxZ
 	case "pic":
 		lo, hi = neLayerPicMinZ, neLayerPicMaxZ
 		if view == "flt" {
@@ -173,6 +186,22 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 			cache = "no-store"
 		}
 		neLayerServed[1].Add(1)
+	case "places":
+		body = nePlacesTile(z, x, y)
+		ctype, cache, gz = "application/vnd.mapbox-vector-tile", "public, max-age=86400", true
+		neLayerServed[7].Add(1)
+	case "spots":
+		q := neQuery(r)
+		b, held, msg, code := neSpotsTile(z, x, y, q.Get("u"), q.Get("f"))
+		if msg != "" {
+			apiError(w, msg, code)
+			return true
+		}
+		body, ctype, cache, gz = b, "application/vnd.mapbox-vector-tile", "public, max-age=600", true
+		if !held {
+			cache = "no-store"
+		}
+		neLayerServed[6].Add(1)
 	case "pic":
 		ctype, cache = "image/png", "public, max-age=3600"
 		if view == "flt" { // the page's filter veil (ne_mvt_veil.go)

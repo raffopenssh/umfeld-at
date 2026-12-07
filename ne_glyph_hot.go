@@ -82,6 +82,8 @@ type neHotLevel struct {
 	H []float64 `json:"h,omitempty"`
 	// Stand: the marks are the stands themselves (touching cells), not groups of them.
 	Stand bool `json:"stand,omitempty"`
+	// xf, yf: the same centroids unrounded — the export layers (ne_mvt_marks.go) place a mark to the metre
+	xf, yf []float64
 }
 
 // neHotRes0 — the coarsest level: a res-5 hexagon is ~17 km across, 13 px wide with all of Austria on a phone.
@@ -227,6 +229,7 @@ func neHotFold(ids []uint64, ht []byte, scale, max int) []neHotLevel {
 			for _, s := range st {
 				n := float64(s.n)
 				lv.X, lv.Y, lv.N = append(lv.X, math.Round(s.x/n*100)/100), append(lv.Y, math.Round(s.y/n*100)/100), append(lv.N, s.n)
+				lv.xf, lv.yf = append(lv.xf, s.x/n), append(lv.yf, s.y/n)
 				if ht != nil {
 					lv.H = append(lv.H, float64(s.h)/2)
 				}
@@ -267,6 +270,7 @@ func neHotFold(ids []uint64, ht []byte, scale, max int) []neHotLevel {
 			a := m[k]
 			n := float64(a.n)
 			lv.X, lv.Y, lv.N = append(lv.X, math.Round(a.x/n*10)/10), append(lv.Y, math.Round(a.y/n*10)/10), append(lv.N, a.n*scale)
+			lv.xf, lv.yf = append(lv.xf, a.x/n), append(lv.yf, a.y/n)
 			if ht != nil {
 				lv.H = append(lv.H, float64(a.h)/2)
 			}

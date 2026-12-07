@@ -12,6 +12,7 @@
 package main
 
 import (
+	"database/sql"
 	"math"
 	"net/http"
 	"sort"
@@ -151,6 +152,36 @@ func (idx *toponymIndex) viewPick(b [4]float64, depth, max int) []toponymViewHit
 	return out
 }
 
+// toponymViewNames — the names of picked entries, one batched lookup.
+func toponymViewNames(db *sql.DB, ids []uint32) (map[uint32]string, error) {
+	names := map[uint32]string{}
+	if len(ids) == 0 {
+		return names, nil
+	}
+	var sb strings.Builder
+	sb.WriteString("SELECT rowid, name FROM toponyms WHERE rowid IN (")
+	for i, id := range ids {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		sb.WriteString(strconv.FormatUint(uint64(id), 10))
+	}
+	sb.WriteByte(')')
+	rows, err := db.Query(sb.String())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uint32
+		var n string
+		if rows.Scan(&id, &n) == nil {
+			names[id] = n
+		}
+	}
+	return names, nil
+}
+
 // handleToponymView — GET /api/v1/toponyms/view?bbox=w,s,e,n
 func handleToponymView(w http.ResponseWriter, r *http.Request) {
 	idx, db, _, ready := toponymsSnapshot()
@@ -186,30 +217,14 @@ func handleToponymView(w http.ResponseWriter, r *http.Request) {
 		max = v
 	}
 	hits := idx.viewPick(b, depth, max)
-	names := map[uint32]string{}
-	if len(hits) > 0 {
-		var sb strings.Builder
-		sb.WriteString("SELECT rowid, name FROM toponyms WHERE rowid IN (")
-		for i, h := range hits {
-			if i > 0 {
-				sb.WriteByte(',')
-			}
-			sb.WriteString(strconv.FormatUint(uint64(h.e.rowid), 10))
-		}
-		sb.WriteByte(')')
-		rows, err := db.Query(sb.String())
-		if err != nil {
-			apiError(w, err.Error(), 500)
-			return
-		}
-		for rows.Next() {
-			var id uint32
-			var n string
-			if rows.Scan(&id, &n) == nil {
-				names[id] = n
-			}
-		}
-		rows.Close()
+	ids := make([]uint32, len(hits))
+	for i, h := range hits {
+		ids[i] = h.e.rowid
+	}
+	names, err := toponymViewNames(db, ids)
+	if err != nil {
+		apiError(w, err.Error(), 500)
+		return
 	}
 	out := make([][]interface{}, 0, len(hits))
 	for _, h := range hits {

@@ -362,6 +362,15 @@ GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n|adm=<code>[&ht=lo..hi][&f=][&u=]
                                             u=<selection> (kg=…, adm=…, kg=…;adm=…, percent-encoded) cuts ANY of the companions to a
                                             selection, like the cell tiles: tree tiles, trees.geojson, ogc items, cells.geojson;
                                             /ne/pmtiles?kg=|adm=|share= of a selection holds its cells only (qgis-layer.md).
+GET /api/v1/ne/mvt/spots.geojson?u=<selection>&f=<filter> | ?share=<hash>
+                                            WHERE THE MATCHES ARE, the map's spike map as points: per place cells, area_ha, h_max, res,
+                                            stand, rank, rel, name; every level in one file (from_scale / to_scale). Reads a finished
+                                            count, never starts one ("pending": true until the map has counted the selection × filter).
+GET /api/v1/ne/mvt/spots/{z}/{x}/{y}.pbf?u=&f=   the same as vector tiles, the level of the zoom (layer "spots", z 5–14)
+GET /api/v1/ne/mvt/places.geojson?bbox=w,s,e,n[&r=0..8]  ·  /ne/mvt/places/{z}/{x}/{y}.pbf (layer "places", z 6–14)
+                                            the PLACE NAMES a map prints: name, kind (toponym · gemeinde · kg), class (settlement · summit ·
+                                            area · water · glacier · field), rank (0 first), elev, code. Archives (/ne/pmtiles) carry both
+                                            as layers "spots" and "places"; projects carry them as layers (qgis-layer.md).
 GET /api/v1/ne/mvt/ogc                      the TREES as points BY EXTENT — OGC API Features (collection "trees"):
                                             /collections/trees/items?bbox=w,s,e,n[&limit=][&offset=][&ht=lo..hi], box ≤ 40 km², pages ≤ 50 000
                                             with a next link. Properties name, h (m), crown_d (m), species, vitality; id = the position.

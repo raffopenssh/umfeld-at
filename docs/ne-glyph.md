@@ -309,6 +309,17 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   **Card of a unit without a digest row** (an upload, a small site): the detail blocks come from the unit
   figures (`figMapS`, `figDecDt`, `figObsDt`, `figChg` over `/ne/glyph/area?u=`), the same cells the layers
   and exports count; the result block `.rsb` keeps its rows in an open card.
+  **Annotation layers** (`ne_mvt_marks.go`, 2026-12-07): the page's `;spots` and `;names` sheets are export layers —
+  `mvt/spots.geojson|spots/{z}/{x}/{y}.pbf?u=&f=` (reads the count's id list through `neHotFold`, never counts; levels
+  res 5…10 with `from_scale`/`to_scale` = `neSpotUpper`; named by the nearest settlement, `neSpotNear`; ≤ 8 folded sets
+  kept, none while the names still load) and `mvt/places.geojson|places/{z}/{x}/{y}.pbf` (toponyms as `/toponyms/view`
+  ranks them + Gemeinde/KG names, `nePlacesDepth` = one step shallower than the page per zoom). The project
+  (`neQGSMarks`): spikes from spots.geojson — QGIS cuts a vector-tile marker at the tile edge — with the view's `bbox=`
+  only so a link token covers it; names = live tiles, labels only; an archive carries both as layers of every tile
+  (`neMarksTileExtra`, job ids `pmt2`) and the project beside it thins by `rank`. Styles are QGIS's own XML:
+  `scripts/ne_qgs_marks_styles.py` → `ne_mvt_qgs_marks.go` (regenerate, never hand-edit). An offscreen PyQGIS render
+  needs `QgsMapSettings.setExpressionContext` with the map-settings scope, else every `@map_scale` rule draws nothing.
+  Legend tip lines of the page name no sources (the footer does); they are the lines' `title`.
   **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): the
   filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full
   weights multiplied the map to white near full zoom; the far sheet (`FV_A` .62) is the reference. The QGIS

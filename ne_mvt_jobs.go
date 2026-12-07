@@ -203,7 +203,7 @@ func nePMTBinTiles(box [4]float64, minZ, maxZ int) int {
 // nePMTJobID — hash of box + zooms + the states of the bins under the box (+ the national table's).
 func nePMTJobID(box [4]float64, minZ, maxZ int, canon, unit string) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "pmt1;%.5f,%.5f,%.5f,%.5f;%d-%d;%s;", box[0], box[1], box[2], box[3], minZ, maxZ, neNatTileState())
+	fmt.Fprintf(h, "pmt2;%.5f,%.5f,%.5f,%.5f;%d-%d;%s;", box[0], box[1], box[2], box[3], minZ, maxZ, neNatTileState())
 	if canon != "" || unit != "" {
 		st := ""
 		if sp := neSampGet(); sp != nil {
@@ -316,6 +316,11 @@ func nePMTBuild(j *nePMTJob) error {
 		}
 	}
 	pw := newPMTWriter(j.MinZ, j.MaxZ, j.Box, neMVTVectorLayersMeta(j.Box, j.MinZ, j.MaxZ, expr, mask))
+	// the annotation layers beside the cells (ne_mvt_marks.go): place names always, the result's marks for a selection × filter
+	var spots *neSpotSet
+	if expr != nil && !expr.empty() && j.U != "" {
+		spots, _, _ = neSpotsFor(j.U, j.F, true)
+	}
 	done := 0
 	for z := j.MinZ; z <= j.MaxZ; z++ {
 		x0, y0, x1, y1 := mvtTilesInBox(z, j.Box[0], j.Box[1], j.Box[2], j.Box[3])
@@ -323,6 +328,11 @@ func nePMTBuild(j *nePMTJob) error {
 			for y := y0; y <= y1; y++ {
 				gz, _, prog, complete, err := neMVTTileRetry(z, x, y, &j.Box, expr, mask)
 				if err == nil && complete {
+					if extra := neMarksTileExtra(z, x, y, spots); extra != nil {
+						if raw, gerr := neGunzip(gz); gerr == nil || len(gz) == 0 {
+							gz = pmtGzip(append(raw, extra...))
+						}
+					}
 					pw.add(z, x, y, gz)
 				} else {
 					log.Printf("pmtiles job %s: tile %d/%d/%d skipped: complete=%v err=%v progress=%+v", j.ID, z, x, y, complete, err, prog)

@@ -104,7 +104,7 @@ func neWhereParseShare(raw string) neWhereView {
 		switch {
 		case !has:
 			switch k {
-			case "full", "nofull", "trees", "relief", "change", "diff", "subsidy", "ortho", "roads", "screen", "open", "below", "export", "info":
+			case "full", "nofull", "trees", "relief", "change", "diff", "subsidy", "ortho", "roads", "screen", "open", "below", "export", "info", "spots", "names":
 				v.Flags = append(v.Flags, k)
 			case "obs", "observed": // the view named bare (the page reads it too and writes v=obs back)
 				v.Profile = "obs"

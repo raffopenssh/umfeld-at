@@ -1425,7 +1425,7 @@ func neMVTVectorLayersMeta(box [4]float64, minZ, maxZ int, expr *neFiltExpr, mas
 		"name": "umfeld-at cells", "format": "pbf", "type": "overlay", "version": "1",
 		"description":   desc,
 		"attribution":   BEVNotice() + " · " + peers().ObsName + " · " + peers().SubName + " · © OpenStreetMap contributors · EEA Natura 2000",
-		"vector_layers": []map[string]interface{}{{"id": neMVTLayerName, "minzoom": minZ, "maxzoom": maxZ, "fields": fields}},
+		"vector_layers": append([]map[string]interface{}{{"id": neMVTLayerName, "minzoom": minZ, "maxzoom": maxZ, "fields": fields}}, neMarksVectorLayers(minZ, maxZ, filter != nil && mask != nil)...),
 		"bounds":        fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]),
 		"filter":        filter,
 		"selection":     selection,

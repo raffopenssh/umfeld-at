@@ -65,6 +65,7 @@ type neQGSView struct {
 	filt                                                bool // a live project with a filter: the cell layer starts at z 12, farther out the matches are their own layer of dots (neQGSFarStyles)
 	treePic                                             bool // the project carries the tree sheet as a picture from z 12 (live projects)
 	orthoOp, roadsOp                                    float64
+	spots, names                                        bool // ;spots / ;names: the spike map of the result and the place names start ticked (ne_mvt_marks.go)
 }
 
 func neQGSViewOf(share string) neQGSView {
@@ -77,6 +78,7 @@ func neQGSViewOf(share string) neQGSView {
 	v.change, v.diff = sv.has("change"), sv.has("diff")
 	v.trees, v.sub, v.roads, v.relief = sv.has("trees"), sv.has("subsidy"), sv.has("roads"), sv.has("relief")
 	v.ortho = sv.has("ortho")
+	v.spots, v.names = sv.has("spots"), sv.has("names")
 	for _, f := range sv.Flags {
 		if len(f) > 6 && strings.EqualFold(f[:7], "trees=h") {
 			v.treesH = true
@@ -891,10 +893,6 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 
 	// the page's stack, bottom → top: photo · cells · relief (overlay blend) ·
 	// subsidy · roads · trees
-	type bm struct {
-		tree, layer, id string
-		grp             bool // inside the "this view as vector data" group
-	}
 	var bms, over, vec []bm // under the cells / over them, each top → bottom; vec = the vector group
 	treeLim := false        // the crown layer holds only the trees that pass a filter → every tree goes under the veil too
 	km2 := neQGSBoxKm2(box)
@@ -1208,6 +1206,22 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			neQGSOGRStyles(view, sp.maxZ) + fmt.Sprintf(`<blendMode>0</blendMode><layerOpacity>%.2f</layerOpacity><featureBlendMode>0</featureBlendMode></maplayer>`, cop)
 	}
 
+	over = append(neQGSMarks(sp, view, q, fq, tuq, fmt.Sprintf("bbox=%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3])), over...) // the two annotation sheets lie over everything, as on the page
+	if sp.archive == "" {
+		// the names of the view as plain points, for the attribute table and exports
+		bb := fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3])
+		t, l := neQGSVector("placepts", "Place names of this view (points)", q(base+"/api/v1/ne/mvt/places.geojson", "bbox="+bb), "Point", neQGSPlacesRights, `<renderer-v2 type="nullSymbol"/>`+neQGSPlacesRuleLabels, false, "1", 0)
+		l = neQGSLabelled(l, "The names a map of this view prints, as points with name, kind (toponym · gemeinde · kg), class, rank (0 = printed first) and elev (m, summits and settlements): one fetch, for the attribute table, a join by location or an export. The live layer 'Place names' follows the map.")
+		at := 0
+		for i, m := range bms {
+			if m.grp {
+				at = i + 1
+			}
+		}
+		if at > 0 { // into the vector group, when the project has one
+			bms = append(bms[:at], append([]bm{{tree: t, layer: l, id: "placepts", grp: true}}, bms[at:]...)...)
+		}
+	}
 	var b strings.Builder
 	b.WriteString(`<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>` + "\n")
 	fmt.Fprintf(&b, `<qgis version="3.34" projectname="%s">`, html.EscapeString(lname+" · "+sp.name))
@@ -1442,3 +1456,54 @@ func (c *countWriter) Write(p []byte) (int, error) {
 // antialiased polygons that share an edge each cover the seam pixel about half; with a 0.15 mm line the pixel
 // stayed 5 % short of opaque and the veil kept a faint honeycomb (rendered 2026-12-03). 0.4 mm = 1.5 px at 96 dpi.
 const neQGSVeilSeam = "0.4"
+
+// bm — one layer of a project: its tree entry, its maplayer, its id.
+type bm struct {
+	tree, layer, id string
+	grp             bool // inside the "this view as vector data" group
+}
+
+const neQGSPlacesRights = "BEV DLM Geographische Namen (CC BY 4.0) · Gemeinde and KG names: BEV"
+
+// neQGSLabelled — a vector maplayer with its labels on and an abstract.
+func neQGSLabelled(layer, abstract string) string {
+	layer = strings.Replace(layer, `<maplayer type="vector" `, `<maplayer type="vector" labelsEnabled="1" `, 1)
+	return strings.Replace(layer, "</rights>", "</rights><abstract>"+html.EscapeString(abstract)+"</abstract>", 1)
+}
+
+// neQGSMarks — the page's two annotation sheets as layers (ne_mvt_marks.go), top → bottom: the spike map of a
+// selection × filter result (;spots) and the place names (;names). Live: spots.geojson (every level, the
+// rule picks the one of the map scale — a spike is a marker taller than a tile edge would leave whole) and
+// the places tiles, labels only. Beside an archive: its layers "spots" and "places", read through GDAL.
+func neQGSMarks(sp neQGSSpec, view neQGSView, q func(string, ...string) string, fq, tuq, bbq string) (out []bm) {
+	docs := " Field meanings: " + sp.base + "/api/v1/docs/qgis-layer.md"
+	rights := BEVNotice() + " · " + peers().ObsName
+	arch := func(id, name, lname, style, abstract string, checked bool) bm {
+		t, l := neQGSVector(id, name, "./"+sp.archive+"|option:CLIP=NO|layername="+lname, "Point", map[bool]string{true: neQGSPlacesRights, false: rights}[lname == "places"], style, checked, "1", 0)
+		l = strings.Replace(neQGSLabelled(l, abstract), neQGSCRS4326, neQGSCRS3857, 1)
+		return bm{tree: t, layer: l, id: id}
+	}
+	if sp.canon != "" && sp.unit != "" {
+		words := neFiltParse(sp.canon).Words()
+		name := "Where the matches are · " + words
+		what := "Where the selection matches the filter (" + words + "), as the map's spike map: a spike per place, its height the matching cells there (rel: against the fullest place), labelled with the nearest settlement and the cells. Fields: cells, area_ha, h_max (m, tallest tree — filters with a height term), res, stand, rank (1 = the fullest), name."
+		if sp.archive != "" {
+			out = append(out, arch("spots", name, "spots", neQGSSpotsRendererFlat+neQGSSpotsLabelsFlat, what+" From the archive: the stands themselves; far out only the fullest are drawn (the rule's filter on rank)."+docs, true))
+		} else {
+			t, l := neQGSVector("spots", name, q(sp.base+"/api/v1/ne/mvt/spots.geojson", fq, tuq, bbq), "Point", rights, neQGSSpotsRenderer+neQGSSpotsLabels, view.spots, "1", 0)
+			l = neQGSLabelled(l, what+" One fetch holds every level — groups of stands far out, the stands themselves close in; from_scale / to_scale say which level the map shows at a scale (the layer's one rule). Empty until the count of this selection × filter is held: open the view on the map, then reload the layer."+docs)
+			out = append(out, bm{tree: t, layer: l, id: "spots"})
+		}
+	}
+	const pabs = "Place names as the map prints them: italic = a toponym of BEV's name register (settlements, summits with their height, ranges and valleys, waters in blue, field names faint), upright = Gemeinde (bold) and KG. More names appear as the map closes in. Fields: name, kind, class, rank, elev, code."
+	if sp.archive != "" {
+		out = append(out, arch("places", "Place names", "places", `<renderer-v2 type="nullSymbol"/>`+neQGSPlacesRuleLabelsThin, pabs+" From the archive: every name of its deepest zoom, the leading ranks far out (the rules' filters).", view.names))
+	} else {
+		t, l := neQGSTileLayer(neQGSTileOpt{id: "places", name: "Place names", url: q(sp.base + "/api/v1/ne/mvt/places/{z}/{x}/{y}.pbf"), zmin: nePlacesMinZ, zmax: neMarksMaxZ,
+			rights: neQGSPlacesRights, renderer: `<renderer type="basic"><styles/></renderer>` + strings.Replace(neQGSPlacesTileLabels, `<labeling type="basic"`, `<labeling type="basic" labelsEnabled="1"`, 1), checked: view.names, opacity: "1",
+			abstract: pabs + " Live tiles: they follow the map."})
+		l = strings.Replace(l, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1) // labels only: nothing to click
+		out = append(out, bm{tree: t, layer: l, id: "places"})
+	}
+	return out
+}

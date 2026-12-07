@@ -131,6 +131,8 @@ Your own polygon (no key, no account)
             GET /api/v1/ne/mvt/cells.geojson?bbox=&f=[&u=<area>]     hexagons with EVERY field per cell (≤ 16 km²; &res=11 ≤ 110, &res=10 ≤ 700 km²)
             GET /api/v1/ne/mvt/veil.geojson?bbox=&f=[&u=<area>]      area × filter as ONE polygon (a mask; ≤ 700 km²; &inverse=1 = the rest; u= alone = the area's outline)
             GET /api/v1/ne/cell/{h3} · /api/v1/ne/cells?bbox=|ids=|lon=&lat=    the stored declared / observed rows
+  spots     GET /api/v1/ne/mvt/spots.geojson?u=<area>&f=            where the matches are: a point per place {cells, area_ha, h_max, name, rank} (a finished count; else pending)
+  names     GET /api/v1/ne/mvt/places.geojson?bbox=                 the place names a map of the view prints {name, kind, class, rank, elev}
   trees     GET /api/v1/ne/mvt/trees.geojson?bbox=|adm=[&ht=lo..hi][&f=][&u=<area>]   points {h, crown_d, crown_m2, species, vitality, frame}
             box ≤ 40 km² (413 above): cut unit.bbox into boxes and pass u=<area> with each, or page
             GET /api/v1/ne/mvt/ogc/collections/trees/items?bbox=&ht=&u=&limit=&offset=      (OGC API Features, next links)

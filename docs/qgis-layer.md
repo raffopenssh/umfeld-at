@@ -160,6 +160,37 @@ carries `;f=`) builds the archive of the matching cells only — its metadata re
 the filter. Tiles of different filters are cached apart, so a filtered layer costs the
 same as the plain one once rendered.
 
+## Spikes and place names — the map's annotation layers
+
+The map's two annotation sheets are layers of every export, as **points with fields**
+(style them, label them, join them):
+
+| Layer | What | Fields |
+|---|---|---|
+| **spots** — *Where the matches are* | a selection × filter result as the map's spike map: one point per place, the spike's height = the matching cells there | `cells`, `area_ha`, `h_max` (m, tallest tree — filters with a height term), `res` (H3 resolution of the place), `stand` (a connected stand, not a group), `rank` (1 = the fullest), `rel` (0…1 against the fullest), `name` (nearest settlement, else the Gemeinde), `exact` |
+| **places** — *Place names* | the names a map of that zoom prints | `name`, `kind` (`toponym` · `gemeinde` · `kg`), `class` (`settlement` · `summit` · `area` · `water` · `glacier` · `field`), `rank` (0 = printed first), `elev` (m), `code` (Gemeinde / KG code) |
+
+```
+GET /api/v1/ne/mvt/spots.geojson?u=<selection>&f=<filter>     every level in one file; from_scale / to_scale = the map scales a level is for
+GET /api/v1/ne/mvt/spots/{z}/{x}/{y}.pbf?u=…&f=…              the level of the zoom, layer "spots" (z 5–14)
+GET /api/v1/ne/mvt/places.geojson?bbox=w,s,e,n                the names of a view (depth by its width; &r=0…8 sets it)
+GET /api/v1/ne/mvt/places/{z}/{x}/{y}.pbf                     layer "places" (z 6–14), more names as the zoom closes in
+```
+
+`share=<the map's hash>` stands for `u=` + `f=`. Spots read a **finished count** and never
+start one: `pending: true` (an empty collection) means the map has not counted this
+selection × filter yet — open the link there, then reload. A large selection is first
+answered from the 1-in-49 sample (`exact: false`, groups only) and turns exact when the
+cell-exact pass has landed.
+
+In the **project** the spikes are *Where the matches are · \<filter\>* (from `spots.geojson`:
+one fetch, a rule shows the level of the map scale; a spike is a marker and would be cut at
+a tile edge), the names are *Place names* (live tiles, labels only) plus *Place names of
+this view (points)* in the vector group for the attribute table. Both start ticked when
+the link carries `;spots` / `;names`. An **archive** holds them as its layers `spots` (the
+stands) and `places` (its deepest zoom) in every tile of that zoom; the project beside it
+reads both from the file and thins them by `rank` far out.
+
 ## QGIS — the project (recommended)
 
 `{PUBLIC_URL}/api/v1/ne/mvt.qgs?bbox=15.02,47.20,15.06,47.24` — save, double-click.
