@@ -40,6 +40,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"math/rand"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -59,12 +60,14 @@ const (
 )
 
 var (
-	neLayerLRU     = newNELRU(64 << 20) // relayed relief tiles, tree tiles (gzip'd), rendered pictures
-	neLayerClient  = &http.Client{Timeout: 25 * time.Second}
-	neLayerSem     = make(chan struct{}, 2) // picture renders
-	neLayerPeerSem = make(chan struct{}, 8) // relays in flight
-	neLayerServed  [8]atomic.Int64          // relief, trees, pic, cells.geojson · places.geojson, spots.geojson, spots tiles, places tiles (ne_mvt_marks.go)
-	neLayerPeerErr atomic.Int64
+	neLayerLRU       = newNELRU(64 << 20) // relayed relief tiles, tree tiles (gzip'd), rendered pictures
+	neLayerClient    = &http.Client{Timeout: 25 * time.Second}
+	neLayerSem       = make(chan struct{}, 2) // picture renders
+	neLayerPeerSem   = make(chan struct{}, 8) // relays in flight
+	neLayerTreeSem   = make(chan struct{}, 6) // of them /trees/bbox (the peer's limit for one client)
+	neLayerPeerWaits atomic.Int64             // 429 / 503 + Retry-After sat out
+	neLayerServed    [8]atomic.Int64          // relief, trees, pic, cells.geojson · places.geojson, spots.geojson, spots tiles, places tiles (ne_mvt_marks.go)
+	neLayerPeerErr   atomic.Int64
 )
 
 // NELayerStats — the inflight line `ne_mvt.layers`.
@@ -72,6 +75,8 @@ func NELayerStats() map[string]interface{} {
 	m := neLayerLRU.stats()
 	m["relief"], m["trees"], m["pic"], m["cells_geojson"] = neLayerServed[0].Load(), neLayerServed[1].Load(), neLayerServed[2].Load(), neLayerServed[3].Load()
 	m["peer_errors"] = neLayerPeerErr.Load()
+	m["peer_waits"] = neLayerPeerWaits.Load()
+	m["tree_etags"] = neTreeTagN()
 	m["trees_ogc"] = neOGCServed.Load()
 	m["veil"] = NEVeilStats()
 	m["marks"] = NEMarksStats()
@@ -253,21 +258,65 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 
 // neLayerPeerGet — one bounded GET at the observed-layer peer.
 func neLayerPeerGet(url string, max int64) ([]byte, int, error) {
-	select {
-	case neLayerPeerSem <- struct{}{}:
-		defer func() { <-neLayerPeerSem }()
-	case <-time.After(10 * time.Second):
-		return nil, 0, errBusy
+	b, code, _, err := neLayerPeerDo(url, max, "")
+	return b, code, err
+}
+
+// neLayerPeerWait — how long one relay may sit out the peer's 429 / 503.
+const neLayerPeerWait = 15 * time.Second
+
+// neLayerPeerDo — the GET itself, by the peer's load contract: a 429 or a 503
+// with Retry-After is "wait", not a failure — sleep Retry-After × 1.0–1.5 and
+// ask the SAME URL again (as long as neLayerPeerWait allows; past it the
+// status goes to the caller, who answers 503 + Retry-After itself). At most
+// 6 /trees/bbox are in flight (neLayerTreeSem): an uncached tile costs the
+// peer a second of CPU, more at once only lengthens its queue. inm = an ETag
+// for If-None-Match (a 304 is never queued there). No slot is held asleep.
+func neLayerPeerDo(url string, max int64, inm string) ([]byte, int, http.Header, error) {
+	sems := []chan struct{}{neLayerPeerSem}
+	if strings.Contains(url, "/trees/bbox?") {
+		sems = []chan struct{}{neLayerTreeSem, neLayerPeerSem}
 	}
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("User-Agent", "umfeld-at/qgis-layer (+"+publicURL()+")")
-	resp, err := neLayerClient.Do(req)
-	if err != nil {
-		return nil, 0, err
+	end := time.Now().Add(neLayerPeerWait)
+	for {
+		b, code, h, err := func() ([]byte, int, http.Header, error) {
+			to := time.NewTimer(20 * time.Second)
+			defer to.Stop()
+			for _, sem := range sems {
+				select {
+				case sem <- struct{}{}:
+					defer func() { <-sem }()
+				case <-to.C:
+					return nil, 0, nil, errBusy
+				}
+			}
+			req, _ := http.NewRequest("GET", url, nil)
+			req.Header.Set("User-Agent", "umfeld-at/qgis-layer (+"+publicURL()+")")
+			if inm != "" {
+				req.Header.Set("If-None-Match", inm)
+			}
+			resp, err := neLayerClient.Do(req)
+			if err != nil {
+				return nil, 0, nil, err
+			}
+			defer resp.Body.Close()
+			b, err := io.ReadAll(io.LimitReader(resp.Body, max))
+			return b, resp.StatusCode, resp.Header, err
+		}()
+		if err != nil || (code != http.StatusTooManyRequests && code != http.StatusServiceUnavailable) {
+			return b, code, h, err
+		}
+		d := peerRetryAfter(h.Get("Retry-After"))
+		if d <= 0 {
+			return b, code, h, nil
+		}
+		d += time.Duration(rand.Int63n(int64(d)/2 + 1))
+		if time.Now().Add(d).After(end) {
+			return b, code, h, nil
+		}
+		neLayerPeerWaits.Add(1)
+		time.Sleep(d)
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, max))
-	return b, resp.StatusCode, err
 }
 
 // neLayerRelief — the peer's hillshade tile; baked: flat ground neutral grey.
@@ -565,6 +614,24 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 	tm := um.trees()
 	// a crown's margin (≈ 16 m): a disc centred just outside is drawn in this tile too
 	mx, my := (e-w)*0.01, (n-s)*0.01
+	if z >= neLayerTreesZ {
+		// from the pieces (ne_mvt_ogc.go): the peer's own 0.025° tiles under the URL the page asks them
+		// with, so its cache answers, and four tiles here share one download
+		gz, whole, err := neLayerTreesPieces(z, x, y, w-mx, s-my, e+mx, n+my, hlo, hhi, hasHt, pass, tm)
+		if err != nil {
+			return nil, false, err
+		}
+		if whole {
+			if gz == nil {
+				gz = []byte{}
+			}
+			neLayerLRU.put(key, gz)
+		}
+		if len(gz) == 0 {
+			return nil, whole, nil
+		}
+		return gz, whole, nil
+	}
 	minH := 3
 	if hasHt && z < neLayerTreesZ { // far tiles: only the tall trees are asked for (the 0.5 m rounding below still decides)
 		minH = max(3, int(math.Floor(hlo-0.5)))
@@ -1075,4 +1142,86 @@ func neGunzip(gz []byte) ([]byte, error) {
 		return nil, err
 	}
 	return io.ReadAll(zr)
+}
+
+// neLayerTreesPieces — the tree tile (z ≥ 14) from the packed pieces of its box.
+func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt bool, pass *neTreePass, tm *neMVTTreeMask) ([]byte, bool, error) {
+	i0, i1 := int(math.Floor(w/neOGCPieceStep)), int(math.Floor(e/neOGCPieceStep))
+	j0, j1 := int(math.Floor(s/neOGCPieceStep)), int(math.Floor(n/neOGCPieceStep))
+	type res struct {
+		rows  []byte
+		whole bool
+		err   error
+	}
+	var out []res
+	for i := i0; i <= i1; i++ {
+		for j := j0; j <= j1; j++ {
+			out = append(out, res{})
+		}
+	}
+	var wg sync.WaitGroup
+	k := 0
+	for i := i0; i <= i1; i++ {
+		for j := j0; j <= j1; j++ {
+			wg.Add(1)
+			go func(k, i, j int) {
+				defer wg.Done()
+				out[k].rows, _, out[k].whole, out[k].err = neOGCPiece(i, j)
+			}(k, i, j)
+			k++
+		}
+	}
+	wg.Wait()
+	l := newMVTLayer("trees")
+	whole := true
+	id := uint64(0)
+	for _, o := range out {
+		if o.err != nil {
+			return nil, false, o.err
+		}
+		whole = whole && o.whole
+		for p := 0; p+neOGCRow <= len(o.rows); p += neOGCRow {
+			rec := o.rows[p : p+neOGCRow]
+			lon := float64(int32(binary.LittleEndian.Uint32(rec[0:]))) / 1e6
+			lat := float64(int32(binary.LittleEndian.Uint32(rec[4:]))) / 1e6
+			if lon < w || lon > e || lat < s || lat > n {
+				continue
+			}
+			h := float64(rec[8]) / 4
+			// 0.5 m steps, the quantisation of the cell filter (neFiltBounds): a 34.8 m tree is a 35 m apex
+			if q := math.Round(h * 2); hasHt && (q < math.Ceil(hlo*2) || q > math.Floor(hhi*2)) {
+				continue
+			}
+			if pass != nil && !pass.pass(lon, lat) {
+				continue
+			}
+			if !tm.in(lon, lat) {
+				continue
+			}
+			px, py := mvtProject(z, x, y, lon, lat)
+			id++
+			f := l.feature(id)
+			f.geom = append(f.geom, 1<<3|1, zz32(int32(math.Round(px))), zz32(int32(math.Round(py))))
+			f.num("h", math.Round(h*10)/10)
+			if cr := float64(binary.LittleEndian.Uint16(rec[9:])) / 10; cr > 0 {
+				f.num("crown_m2", cr)
+				f.num("crown_d", math.Round(2*math.Sqrt(cr/math.Pi)*10)/10)
+			}
+			if sp := neOGCSpecies.word(rec[11] >> 4); sp != "" {
+				f.str("species", sp)
+			}
+			if vi := neOGCVitality.word(rec[11] & 15); vi != "" {
+				f.str("vitality", vi)
+			}
+			if rec[12] > 0 {
+				// only in a KG whose positions were corrected: the frame of this copy
+				f.str("frame", neOGCFrames.word(rec[12]))
+			}
+			f.donePoint()
+		}
+	}
+	if l.n == 0 {
+		return nil, whole, nil
+	}
+	return pmtGzip(mvtEncode(l)), whole, nil
 }

@@ -39,7 +39,7 @@ const (
 	neOGCLimitMax    = 50000
 	neOGCPieceStep   = 0.0125 // a quarter of the peer's tile: a closed stand stays under its 100 000-row answer
 	neOGCRow         = 13     // lon, lat int32 (1e-6°) · h uint8 (¼ m) · crown uint16 (0.1 m²) · species/vitality nibbles · position frame (neOGCFrames, 0 = p0)
-	neOGCHead        = 8      // a cached piece starts with its download time (unix s, int64 LE): tree_frames.go
+	neOGCHead        = 16     // a cached piece starts with its download time and the end of its max-age (unix s, int64 LE each): tree_frames.go
 )
 
 const neOGCOpenAPIType = "application/vnd.oai.openapi+json;version=3.0"
@@ -106,43 +106,118 @@ func (v *neOGCVocab) word(i byte) string {
 	return ""
 }
 
-// neOGCPiece — the trees of piece (i,j) of the 0.025° grid, packed; at = when
-// they were downloaded (unix s); whole = the peer said this is all of them
-// (only then it is cached). Every row keeps the position frame of its KG as
-// the peer stated it in that download (tree_frames.go).
+// neOGCPiece — the trees of piece (i,j) of the 0.0125° grid, packed; at = when
+// they were downloaded or last confirmed (unix s); whole = the peer said this
+// is all of them (only then it is cached). Every row keeps the position frame
+// of its KG as the peer stated it in that download (tree_frames.go).
+//
+// The peer is asked for its own 0.025° tile — the four pieces of it at once,
+// under the very URL the page asks with (neTreeTileURL), so the peer's shared
+// cache answers and one download serves four pieces. A cached piece is used
+// for the peer's max-age; after it the tile is revalidated with its ETag
+// (304: nothing is downloaded, the four pieces live on). Only a tile over the
+// peer's row limit (truncated) is asked for piece by piece.
 func neOGCPiece(i, j int) (rows []byte, at int64, whole bool, err error) {
 	treeFrameCheck(false)
-	key := fmt.Sprintf("treep/%s/g%d/%d/%d", time.Now().UTC().Format("20060102"), treeFrameGen.Load(), i, j)
-	if b, ok := neLayerLRU.get(key); ok && len(b) >= neOGCHead {
-		return b[neOGCHead:], int64(binary.LittleEndian.Uint64(b)), true, nil
+	gen := treeFrameGen.Load()
+	if b, ok := neLayerLRU.get(neOGCPieceKey(gen, i, j)); ok && len(b) >= neOGCHead {
+		if time.Now().Unix() < int64(binary.LittleEndian.Uint64(b[8:])) {
+			return b[neOGCHead:], int64(binary.LittleEndian.Uint64(b)), true, nil
+		}
 	}
-	at = time.Now().Unix()
-	pr := peers()
-	w, s := float64(i)*neOGCPieceStep, float64(j)*neOGCPieceStep
-	u := fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.6f,%.6f,%.6f,%.6f&min_height=3&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code&limit=100000", pr.ObsAPI, w, s, w+neOGCPieceStep, s+neOGCPieceStep)
-	body, code, err := neLayerPeerGet(u, 24<<20)
-	if err != nil {
-		return nil, at, false, err
+	ti, tj := i>>1, j>>1
+	fk := [3]int64{gen, int64(ti), int64(tj)}
+	neTreeFlightMu.Lock()
+	c := neTreeFlight[fk]
+	if c == nil {
+		c = &neTreeCall{done: make(chan struct{})}
+		neTreeFlight[fk] = c
+		neTreeFlightMu.Unlock()
+		c.q, c.at, c.whole, c.split, c.err = neOGCTile(gen, ti, tj)
+		neTreeFlightMu.Lock()
+		delete(neTreeFlight, fk)
+		neTreeFlightMu.Unlock()
+		close(c.done)
+	} else {
+		neTreeFlightMu.Unlock()
+		<-c.done
 	}
-	if code == 404 {
-		return nil, at, true, nil
+	if c.err != nil {
+		return nil, c.at, false, c.err
 	}
-	if code != 200 {
-		return nil, at, false, fmt.Errorf("trees: peer %d", code)
+	if !c.split { // a tile over the row limit: this piece alone
+		return neOGCPieceAlone(gen, i, j)
 	}
-	var tc neLayerTreeCols
-	if err := json.Unmarshal(body, &tc); err != nil {
-		return nil, at, false, err
+	return c.q[(i&1)<<1|j&1], c.at, c.whole, nil
+}
+
+type neTreeCall struct {
+	done  chan struct{}
+	q     [4][]byte // rows of piece (2ti+a, 2tj+b) at a<<1|b
+	at    int64
+	whole bool
+	split bool
+	err   error
+}
+
+type neTreeTag struct {
+	etag string
+	age  int64
+}
+
+var (
+	neTreeFlightMu sync.Mutex
+	neTreeFlight   = map[[3]int64]*neTreeCall{}
+	neTreeTagMu    sync.Mutex
+	neTreeTags     = map[[3]int64]neTreeTag{} // ETag + max-age of a downloaded tile; ≤ neTreeTagMax, then started over
+)
+
+const neTreeTagMax = 30000 // Austria is ~16 000 tiles of 0.025°
+
+func neTreeTagN() int {
+	neTreeTagMu.Lock()
+	defer neTreeTagMu.Unlock()
+	return len(neTreeTags)
+}
+
+func neOGCPieceKey(gen int64, i, j int) string { return fmt.Sprintf("treep/g%d/%d/%d", gen, i, j) }
+
+// neTreeTileURL — a 0.025° tile of the peer, byte for byte the URL the page
+// asks it with (ne_glyph.go APEX + APEX_Q; the query string is part of the
+// peer's cache key and ETag). No limit=: the default is the maximum.
+func neTreeTileURL(api string, w, s, step float64) string {
+	return fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.4f,%.4f,%.4f,%.4f&min_height=3&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code", api, w, s, w+step, s+step)
+}
+
+// neTreeMaxAge — the peer's Cache-Control max-age, 5 min … 1 day.
+func neTreeMaxAge(h http.Header) int64 {
+	age := int64(300)
+	for _, p := range strings.Split(h.Get("Cache-Control"), ",") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(p), "max-age="); ok {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+				age = n
+			}
+		}
 	}
+	return min(max(age, 300), 86400)
+}
+
+func neOGCPiecePut(gen int64, i, j int, rows []byte, at, age int64) {
+	b := make([]byte, neOGCHead, neOGCHead+len(rows))
+	binary.LittleEndian.PutUint64(b, uint64(at))
+	binary.LittleEndian.PutUint64(b[8:], uint64(at+age))
+	neLayerLRU.put(neOGCPieceKey(gen, i, j), append(b, rows...))
+}
+
+// neOGCPack — the rows of an answer inside [w, w+step) × [s, s+step), packed.
+func neOGCPack(tc *neLayerTreeCols, fr map[string]byte, w, s, step float64) []byte {
 	c := &tc.Columns
 	n := min(len(c.Lon), len(c.Lat), len(c.H))
-	rows = make([]byte, neOGCHead, neOGCHead+n*neOGCRow)
-	binary.LittleEndian.PutUint64(rows, uint64(at))
-	fr := tc.frameIdx()
+	var rows []byte
 	var rec [neOGCRow]byte
 	for k := 0; k < n; k++ {
 		// half-open pieces: an apex on a shared edge is in one piece only
-		if c.Lon[k] < w || c.Lon[k] >= w+neOGCPieceStep || c.Lat[k] < s || c.Lat[k] >= s+neOGCPieceStep {
+		if c.Lon[k] < w || c.Lon[k] >= w+step || c.Lat[k] < s || c.Lat[k] >= s+step {
 			continue
 		}
 		binary.LittleEndian.PutUint32(rec[0:], uint32(int32(math.Round(c.Lon[k]*1e6))))
@@ -167,11 +242,100 @@ func neOGCPiece(i, j int) (rows []byte, at int64, whole bool, err error) {
 		}
 		rows = append(rows, rec[:]...)
 	}
+	return rows
+}
+
+// neOGCTile — the peer's 0.025° tile (ti,tj) as its four pieces.
+func neOGCTile(gen int64, ti, tj int) (q [4][]byte, at int64, whole, split bool, err error) {
+	at = time.Now().Unix()
+	const step = 2 * neOGCPieceStep
+	w, s := float64(ti)*step, float64(tj)*step
+	tk := [3]int64{gen, int64(ti), int64(tj)}
+	// held: all four pieces still in the cache, stale → the ETag asks whether they changed
+	inm, held := "", 0
+	neTreeTagMu.Lock()
+	tag, tagged := neTreeTags[tk]
+	neTreeTagMu.Unlock()
+	if tagged && tag.etag != "" {
+		for p := 0; p < 4; p++ {
+			if b, ok := neLayerLRU.get(neOGCPieceKey(gen, 2*ti+p>>1, 2*tj+p&1)); ok && len(b) >= neOGCHead {
+				q[p] = b[neOGCHead:]
+				held++
+			}
+		}
+		if held == 4 {
+			inm = tag.etag
+		}
+	}
+	body, code, h, err := neLayerPeerDo(neTreeTileURL(peers().ObsAPI, w, s, step), 24<<20, inm)
+	if err != nil {
+		return q, at, false, true, err
+	}
+	put := func(age int64) {
+		for p := 0; p < 4; p++ {
+			neOGCPiecePut(gen, 2*ti+p>>1, 2*tj+p&1, q[p], at, age)
+		}
+	}
+	switch {
+	case code == http.StatusNotModified && inm != "":
+		put(neTreeMaxAge(h))
+		return q, at, true, true, nil
+	case code == 404:
+		q = [4][]byte{}
+		put(3600)
+		return q, at, true, true, nil
+	case code != 200:
+		return q, at, false, true, fmt.Errorf("trees: peer %d", code)
+	}
+	var tc neLayerTreeCols
+	if err := json.Unmarshal(body, &tc); err != nil {
+		return q, at, false, true, err
+	}
+	if tc.Truncated {
+		return q, at, false, false, nil // piece by piece
+	}
+	fr := tc.frameIdx()
+	for p := 0; p < 4; p++ {
+		q[p] = neOGCPack(&tc, fr, w+float64(p>>1)*neOGCPieceStep, s+float64(p&1)*neOGCPieceStep, neOGCPieceStep)
+	}
+	whole = tc.Ready == nil || *tc.Ready
+	if whole {
+		age := neTreeMaxAge(h)
+		put(age)
+		neTreeTagMu.Lock()
+		if len(neTreeTags) >= neTreeTagMax {
+			neTreeTags = map[[3]int64]neTreeTag{}
+		}
+		neTreeTags[tk] = neTreeTag{etag: h.Get("ETag"), age: age}
+		neTreeTagMu.Unlock()
+	}
+	return q, at, whole, true, nil
+}
+
+// neOGCPieceAlone — one piece asked by itself (its tile is over the peer's row limit).
+func neOGCPieceAlone(gen int64, i, j int) (rows []byte, at int64, whole bool, err error) {
+	at = time.Now().Unix()
+	w, s := float64(i)*neOGCPieceStep, float64(j)*neOGCPieceStep
+	body, code, h, err := neLayerPeerDo(neTreeTileURL(peers().ObsAPI, w, s, neOGCPieceStep), 24<<20, "")
+	if err != nil {
+		return nil, at, false, err
+	}
+	if code == 404 {
+		return nil, at, true, nil
+	}
+	if code != 200 {
+		return nil, at, false, fmt.Errorf("trees: peer %d", code)
+	}
+	var tc neLayerTreeCols
+	if err := json.Unmarshal(body, &tc); err != nil {
+		return nil, at, false, err
+	}
+	rows = neOGCPack(&tc, tc.frameIdx(), w, s, neOGCPieceStep)
 	whole = !tc.Truncated && (tc.Ready == nil || *tc.Ready)
 	if whole {
-		neLayerLRU.put(key, rows)
+		neOGCPiecePut(gen, i, j, rows, at, neTreeMaxAge(h))
 	}
-	return rows[neOGCHead:], at, whole, nil
+	return rows, at, whole, nil
 }
 
 // neOGCLink — one link object; q = the caller's own parameters (key, ht) carried along.
