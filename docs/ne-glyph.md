@@ -1477,13 +1477,23 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   fullest place of the LEVEL (a pan never rescales), accent colour. The floor is the map: for a tree
   filter `;spots` switches the tree sheet on (and off again if it brought it); surroundings are washed.
 - **Level by zoom** (`hotPlan`), repainted every 90 ms while the view moves; a level change cross-fades.
-- **Hand-over** (`hotOut`): as soon as crowns are drawn one by one (tree filter) or the cell-exact veil
-  shows the cells, the spikes fade out (`hotFade`, .3 s) — from Austria to one tree without a jump.
-- **Words**: the fullest place in view carries its figure, up to five more their KG name (`g.hotl`).
-  They come with the spikes and have their own switch, *labels*, in the card's line *where*
-  (`N stands · largest › · labels`, then `‹ stand 2 of N ›`). A tap on a spike zooms in ×3.
+- **Hand-over**: a result about trees (`hotTreeF`) keeps its spikes at every zoom. Where crowns are drawn
+  one by one, `apDraw` hands the trees that pass to `hotTrees` and each gets its own spike (height = the
+  tree's, `hotTH`; ≤ `HOT_TN` = 400 in view, else the stands' spikes stay; one SVG path per colour, no
+  extra request). Any other filter: once the cell-exact veil shows the cells the spikes fade out
+  (`hotOut`, `hotFade`, .3 s).
+- **Roads over the veil** (`rdZ`): a filter veil washes what does not match, never the way there — while
+  one is up `.ov-rd` sits right under the crowns; its home in the stack is the empty anchor `g.rda`, which
+  the tree sheets place themselves by.
+- **Words**: the fullest place in view carries its figure, up to five more a name (`g.hotl`): the nearest
+  settlement of the view's official names (`hotName`; the list `;names` uses, one cached fetch per snapped
+  box — any other named thing counts at twice its distance), else the KG. They come with the spikes and
+  have their own switch, *labels*, in the card's line *where* (`▲ N stands × · largest › · labels ×`, then
+  `‹ stand 2 of N › ×`): what is on wears an ×, what is off is a dotted link; the line wraps on a narrow
+  card. A tap on a spike zooms in ×3 (a tree's spike leaves the tap to the crown).
 - **Place names** (`;names`): roads → roads + names → off on the roads button, whose icon is lucide
-  *route* for roads and lucide *signpost* for roads with names (`tnIcon`). Names follow the roads' zooms:
+  *route* for roads and lucide *signpost* for roads with names (`tnIcon`); the title says what is on and what the
+  next tap does (`rdTitle`), and `hiBtn` re-syncs icon and names when the button comes into reach. Names follow the roads' zooms:
   far out the button is off and no name is drawn (`tnCan`). Sources: Gemeinde/KG names off the frame and
   toponyms (`GET /api/v1/toponyms/view?bbox=`, `api_toponyms_view.go`: towns, summits with height, ranges,
   waters, Riede — depth by width, grid-thinned, ≤ 160). With a selection only names inside it are drawn;
