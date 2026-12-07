@@ -21,6 +21,9 @@
      stress(kg?, o?)                              long-session path: lod-1 walk past the tile budget (lowered to 24 cost units via neGlyph.keep for the walk), eviction, under-lod hiding,
                                                   decode queue, left=0, no JS error. run() includes it unless {stress:false}.
      jump(kg?, o?)                                zoom-out jumps from deep in with fades running: the page must keep its animation frames (svg.jmp). run() includes it unless {jump:false}.
+     ux(o?)                                       the reader-facing features of 2026-12: one result for selection × filter (page = area = unit stats), the where line + ;spots spike map
+                                                  (floor, levels, walk, order, labels, hand-over), ;names on the roads button, long counts (Bezirk bar / giant key note),
+                                                  export menu links (no key), full screen (×, height scale). run() includes it unless {ux:false}; {long:false} skips the Bezirk/Land part.
      offline(hash?, o?)                           fail-soft: injects faults via neGlyph.fault ('offline' = every fetch rejects, '5xx' = every
                                                   fetch answers 503, 'peer' = only cross-origin peers 503), interacts (pin, view, pan, trees,
                                                   subsidy), and checks: no uncaught error, no busy button left, the card shows the muted
@@ -274,6 +277,7 @@ export async function run(o) {
   }
   if (o.offline !== false) { const r = await offline(null, { settle: SET, _want: want, _warn: R.warn }); if (typeof r === 'string') R.lines.push(r); section('offline'); }
   if (o.pack !== false) { const r = await pack(null, { settle: SET, _want: want, _warn: R.warn }); if (typeof r === 'string') R.lines.push(r); section('pack'); }
+  if (o.ux !== false) { const r = await ux({ settle: SET, _want: want, _warn: R.warn, long: o.long }); if (typeof r === 'string') R.lines.push(r); section('ux'); }
   await G.go(h0 || '#');
   return finish();
 
@@ -658,6 +662,136 @@ export async function offline(hash, o) {
   return [head].concat(R.lines).join('\n');
 }
 
+/* ux(o) — the reader-facing improvements of 2026-12-04…07 (docs/ne-glyph.md §Where the matches are, §Long counts, row EXPORT), on a fixed
+   scenario: a Gemeinde × a tree-height filter. One result for selection × filter (page = /glyph/area = /stats/unit, cell for cell), the where
+   line and the spike map (;spots: floor, levels, walk, order, labels, hand-over to the veil), place names (;names on the roads button), a long
+   count that says how long it takes instead of “…” (a Bezirk; {long:false} skips), a giant that asks for a key, the export menu (links carry
+   the selection × filter, never a key) and full screen (× reachable, height scale clear of the card). run() includes it unless {ux:false}.
+   o.adm (61630), o.bezirk (616), o.land (6), o.f ('ht>=50') pick other units. */
+export async function ux(o) {
+  o = o || {}; const G = window.neGlyph; if (!G) return 'FAIL no window.neGlyph — run on the landing page /';
+  const t0 = Date.now(), R = { ok: 0, fail: 0, lines: [], warn: [] }, SET = o.settle || 20000, P = 'ux ', warn = o._warn || R.warn;
+  const want = o._want || ((k, cond, d) => { if (cond) { R.ok++; if (o.verbose) R.lines.push('ok ' + k); } else { R.fail++; R.lines.push('FAIL ' + k + (d != null ? ': ' + str(d) : '')); } return !!cond; });
+  const q = s => document.querySelector(s), qa = s => Array.from(document.querySelectorAll(s)), enc = encodeURIComponent, hNow = () => { try { return decodeURIComponent(location.hash); } catch (e) { return location.hash; } };
+  const A = 'adm=' + (o.adm || '61630'), TF = o.f || 'ht>=50', h0 = location.hash;
+  const until = async (fn, ms) => { const t = Date.now() + (ms || 8000); let v; while (!(v = fn()) && Date.now() < t) await sleep(150); return v; };
+  const go = async h => { await G.go(h); await sleep(200); return G.settled(SET); };
+  /* the selection's own count has landed: no bin pending, no “…” at the end of the readout */
+  const fw = async (spots) => { await until(() => { const f = G.filter(); return !(f.pending > 0 || (f.bins === 0 && f.f) || /\u2026/.test(f.readout.split(' \u00b7 view')[0])) && (!spots || G.spots().loaded); }, 60000); await sleep(300); return G.filter(); };
+  const J = async u => { const r = await fetch(u, { credentials: 'omit', cache: 'no-cache' }); let j = null; try { j = await r.json(); } catch (e) { } return { s: r.status, j }; };
+  const hw = () => q('.lg12 .rw.hw'), hwT = () => { const e = hw(); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, hb = k => { const e = hw(); return e ? e.querySelector('button[data-hot="' + k + '"]') : null; };
+  const lead = s => { const m = /^\s*([\d\u202f\u00a0 ]+) of /.exec(s || ''); return m ? +m[1].replace(/\D/g, '') : null; }; /* “31 of 272 k cells …” → 31; a rounded “5.8 k” → null */
+  if (G.logReset) G.logReset(); G.filter('');
+
+  /* ── 1. one result: selection × filter ── */
+  let s = await go(`#${A};full;f=${TF}`), F = await fw();
+  let ar; for (let t = Date.now() + 60000; ;) { ar = await J(`/api/v1/ne/glyph/area?u=${enc(A)}&f=${enc(TF)}`); if (!(ar.j && ar.j.pending) || Date.now() > t) break; await sleep(Math.min(3000, ar.j.job && ar.j.job.retry_ms || 1000)); }
+  F = await fw(); const un = await J(`/api/v1/ne/stats/unit?${A}&f=${enc(TF)}`);
+  const nA = ar.j && ar.j.figures ? ar.j.figures.cells_n : null, nU = un.j && un.j.unit ? un.j.unit.cells_n : null, nP = lead(F.readout);
+  want(P + 'result block: one set of figures, no “…” left', !!q('.lg12 .rsb') && /of .* cells/.test(F.readout) && !/\u2026/.test(F.readout) && !/counting/.test(G.legend()), { readout: F.readout, legend: G.legend().slice(0, 120) });
+  want(P + 'count: /glyph/area = /stats/unit (same cells, invariant 7b)', ar.s === 200 && un.s === 200 && ar.j.pending === false && nA > 0 && nA === nU && ar.j.figures.unit_cells_n > nA, { area: ar.j && ar.j.figures, unit: un.j && un.j.unit && un.j.unit.cells_n });
+  if (nP != null) want(P + 'count: the page says the server figure', nP === nA, { page: F.readout, api: nA });
+  want(P + 'where line offers the map (“show on map”, off)', !!hb('t') && /show on map/.test(hb('t').textContent) && hb('t').getAttribute('aria-pressed') === 'false' && !/where\s*where/i.test(hwT()), hwT());
+
+  /* ── 2. ;spots — the spike map of the finished count ── */
+  const tree0 = G.state().trees; if (hb('t')) hb('t').click(); F = await fw(true); await sleep(500); let sp = G.spots(); s = G.state();
+  const hov = q('svg.glyph-hov'), spk = () => hov ? hov.querySelectorAll('g.hot path').length : 0, lv = sp.levels, nSt = lv.length ? lv[lv.length - 1][1] : 0;
+  want(P + 'spots on: ;spots in the link, exact list, levels res 5→10 never shrinking', sp.on && sp.loaded && sp.exact && /;spots(;|$)/.test(hNow()) && lv.length >= 2 && lv.every((l, i) => !i || (l[0] > lv[i - 1][0] && l[1] >= lv[i - 1][1])), { sp, hash: hNow() });
+  want(P + 'spots drawn in their own sheet above the map (not in the map\u2019s SVG)', !!hov && !hov.closest('svg.glyph') && spk() > 0 && (sp.drawn > 0 || sp.paths > 0) && !sp.faded, { paths: spk(), sp });
+  want(P + 'spots of a tree filter bring the tree sheet as their floor', tree0 || s.trees === true, { tree0, trees: s.trees });
+  want(P + 'where line: N stands = the finest level, × to switch off', new RegExp('\\b' + nSt + '\\s+(stand|place)s?\\b').test(hwT().replace(/[\u202f\u00a0]/g, '')) && !!hw().querySelector('button.hotb.x[data-hot="t"]'), { line: hwT(), nSt });
+  const sj = await J(`/api/v1/ne/glyph/spots?u=${enc(A)}&f=${enc(TF)}`), SL = sj.j && sj.j.levels || [];
+  want(P + '/glyph/spots: every level holds the count\u2019s cells', sj.s === 200 && sj.j.exact === true && sj.j.cells_n === nA && SL.length === lv.length && SL.every(l => l.x.length === l.y.length && l.x.length === l.n.length && l.n.reduce((a, b) => a + b, 0) === nA), { s: sj.s, cells_n: sj.j && sj.j.cells_n, nA, sums: SL.map(l => l.n.reduce((a, b) => a + b, 0)) });
+  const hm = /^ht>=(\d+)$/.exec(TF); if (hm) {
+    want(P + '/glyph/spots: heights per place, none under the term', SL.every(l => l.h && l.h.length === l.n.length && l.h.every(h => h >= +hm[1])), SL.map(l => l.h && Math.min.apply(null, l.h)));
+    if (nSt > 1) want(P + 'heights at hand: the strip of stands + “tallest ›”', sp.heights === true && !!hw().querySelector('svg.hsp rect') && !!hb('h') && !!hb('n'), { heights: sp.heights, line: hwT() });
+  }
+  if (nSt > 1) { /* the walk: largest first, says its order; the order word is a switch; labels have their own */
+    const z0 = G.state().z; hb('n').click(); await until(() => G.spots().i === 0 && Math.abs(G.state().z / z0 - 1) > 0.05, 6000); await sleep(900); await G.settled(SET); await sleep(600); sp = G.spots();
+    want(P + 'walk: “stand 1 / N”, by size, the link keeps ;spots', sp.i === 0 && sp.by === 'n' && new RegExp('1\\s*/\\s*' + nSt).test(hwT().replace(/[\u202f\u00a0\u2009]/g, ' ')) && /;spots(;|$)/.test(hNow()) && !!hb('p') && !!hb('n'), { sp, line: hwT(), hash: hNow() });
+    if (hm) { want(P + 'walk: where crowns are drawn each passing tree has its spike', G.state().z < 100 || (spk() > 0 && !G.spots().faded && G.apices().some(a => a.h >= +hm[1]) && spk() <= G.apices().filter(a => a.h >= +hm[1]).length), { z: G.state().z, paths: spk(), ap: G.apices().length, low: G.apices().filter(a => a.h < +hm[1]).length });
+      if (hb('o')) { hb('o').click(); await sleep(500); want(P + 'walk order switch: by height', G.spots().by === 'h' && /by height/.test(hwT()), { by: G.spots().by, line: hwT() }); hb('o').click(); await sleep(400); want(P + 'walk order switch: back to by size', G.spots().by === 'n' && /by size/.test(hwT()), hwT()); } }
+    const l0 = G.spots().labels; if (hb('l')) { hb('l').click(); await sleep(400); const l1 = G.spots().labels, pr = hb('l') && hb('l').getAttribute('aria-pressed'); hb('l').click(); await sleep(500); want(P + 'labels switch: off takes the words, on brings them back', l0 > 0 && l1 === 0 && pr === 'false' && G.spots().labels > 0, { l0, l1, pr, l2: G.spots().labels }); }
+  }
+  { const x = hw() && hw().querySelector('button.hotb.x[data-hot="t"]'); if (x) x.click(); await until(() => !/;spots/.test(hNow()), 5000); await sleep(500); sp = G.spots();
+    want(P + 'spots off: no token, no spike, the floor goes if the spikes brought it, the line offers the map again', !sp.on && !/;spots/.test(hNow()) && spk() === 0 && (tree0 || G.state().trees === false) && !!hb('t') && /show on map/.test(hb('t').textContent), { sp, hash: hNow(), trees: G.state().trees, line: hwT() }); }
+  /* a filter that is not about trees: no floor, no heights; where the cell-exact veil shows the cells the spikes hand over */
+  s = await go(`#${A};full;spots;f=sl>=40;z=12`); F = await fw(true); await sleep(500); sp = G.spots();
+  if (sp.loaded && sp.levels.length) {
+    want(P + 'spots of a terrain filter: spikes far out, no tree floor, no height walk', sp.on && sp.drawn > 0 && spk() > 0 && G.state().trees === false && !sp.heights && !hb('h'), { sp, trees: G.state().trees });
+    s = await go(`#${A};full;spots;f=sl>=40;z=400`); await fw(true); await until(() => G.spots().out, 4000); await sleep(500); sp = G.spots();
+    want(P + 'spots hand over to the cell-exact veil close in', sp.on && sp.out && spk() === 0 && !!q('svg.glyph .hi .ov-flt image.in') && /;spots(;|$)/.test(hNow()), { sp, hash: hNow() });
+  } else warn.push('ux: no cell of ' + A + ' passes sl>=40 — terrain spots skipped');
+  G.spots(false); G.filter(''); await sleep(300);
+
+  /* ── 3. ;names — roads → roads + names → off on the roads button ── */
+  s = await go(`#${A};full;roads;z=30`); const rb = q('.gv-rd');
+  want(P + 'roads button says its next tap', G.state().roads && !rb.classList.contains('nm') && /tap: add place names/.test(rb.title), rb.className + '|' + rb.title);
+  rb.click(); await until(() => G.spots().nameN > 0, 8000); await sleep(400); sp = G.spots(); const nt = qa('svg.glyph g.tnm text');
+  want(P + 'names on: ;names in the link, signpost state, names inside the selection', sp.names && rb.classList.contains('nm') && /place names are on/.test(rb.title) && /;names(;|$)/.test(hNow()) && /;roads(;|$)/.test(hNow()) && sp.nameN > 0 && nt.length > 0, { sp, cls: rb.className, hash: hNow() });
+  want(P + 'names: toponyms italic, administrative names upright', nt.every(t => (getComputedStyle(t).fontStyle === 'italic') === !!t.getAttribute('class') || /\bg\b/.test(t.getAttribute('class') || '')) && sp.nameT === nt.filter(t => t.getAttribute('class') && !/\bg\b/.test(t.getAttribute('class'))).length, nt.slice(0, 8).map(t => (t.getAttribute('class') || '-') + ':' + getComputedStyle(t).fontStyle + ':' + t.textContent));
+  { const g = G.geo ? G.geo() : null, tv = await J('/api/v1/toponyms/view?bbox=14.9,47.0,15.2,47.3'); want(P + '/toponyms/view answers a bounded list', tv.s === 200 && tv.j && JSON.stringify(tv.j).length > 50 && JSON.stringify(tv.j).length < 200000, tv.s); }
+  s = await go(`#${A};roads;names;z=1`); await sleep(600); sp = G.spots();
+  want(P + 'names far out: token kept, nothing drawn, button off', /;names(;|$)/.test(hNow()) && sp.names && sp.nameN === 0 && rb.classList.contains('off'), { sp, cls: rb.className, hash: hNow() });
+  s = await go(`#${A};full;roads;names;z=30`); await until(() => G.spots().nameN > 0, 8000); rb.click(); await until(() => !/;names|;roads/.test(hNow()), 5000); await sleep(300);
+  want(P + 'third tap: roads and names off', !G.state().roads && !G.spots().names && !/;names|;roads/.test(hNow()) && !rb.classList.contains('nm') && G.spots().nameN === 0, { hash: hNow(), cls: rb.className, sp: G.spots() });
+
+  /* ── 4. long counts: a Bezirk × a filter says how long instead of “…”; a Land asks for a key ── */
+  if (o.long !== false) {
+    const B = 'adm=' + (o.bezirk || '616'), bj = await J(`/api/v1/ne/glyph/area?u=${enc(B)}&f=${enc(TF)}`), jb = bj.j && bj.j.job;
+    want(P + '/glyph/area of a Bezirk: figures, or — pending — a job with stage, pace and ETA or the sample\u2019s estimate', bj.s === 200 && bj.j && typeof bj.j.words === 'string' && (bj.j.pending ? (jb ? typeof jb.stage === 'string' && jb.retry_ms >= 500 && jb.eta_s >= 0 : bj.j.approx === true && !!bj.j.figures) : bj.j.figures && bj.j.figures.cells_n >= 0), bj.j && { pending: bj.j.pending, approx: bj.j.approx, job: jb, cells_n: bj.j.cells_n });
+    const t1 = Date.now(); await G.go(`#${B};f=${TF}`); let bare = 0, worst = 0, seenJob = false, done = false;
+    while (Date.now() - t1 < (o.longWait || 45000)) { await sleep(500); const f = G.filter(), bar = q('.jb[role="progressbar"], .jbc[role="progressbar"]'); if (bar) seenJob = true;
+      if (/\u2026/.test(f.readout) && !bar && !/^\s*\u2248\s*\d/.test(f.readout)) { bare += 500; worst = Math.max(worst, bare); } else bare = 0;
+      if (!bar && !/\u2026/.test(f.readout) && /of .* cells/.test(f.readout) && Date.now() - t1 > 2500) { done = true; break; } }
+    want(P + 'long count: never a bare “…” for long (the sample\u2019s estimate or a bar with stage and time left stands in)', worst <= 6000, { worst_ms: worst, seenJob, done, readout: G.filter().readout });
+    if (done) want(P + 'long count: the result block carries the figures', !!q('.lg12 .rsb') && !/counting/.test(G.legend()) && lead(G.filter().readout) !== 0 || /of .* cells/.test(G.filter().readout), { readout: G.filter().readout, legend: G.legend().slice(0, 100) });
+    else { let W = []; try { W = JSON.parse(localStorage.getItem('neg-jobs') || '[]'); } catch (e) { } want(P + 'long count still running: bar on the page, the count joined the watch list', seenJob && W.some(w => w.u === B && w.f === TF), { seenJob, W }); warn.push('ux: the count of ' + B + ' × ' + TF + ' was still running after ' + Math.round((Date.now() - t1) / 1000) + ' s (cold) — it is kept for 24 h, the next run reads it'); }
+    const L = 'adm=' + (o.land || '6'), keyed = !!(function () { try { return localStorage.getItem('ne.key'); } catch (e) { return ''; } })();
+    if (!keyed) { const lj = await J(`/api/v1/ne/glyph/area?u=${enc(L)}&f=${enc(TF)}`);
+      want(P + '/glyph/area of a Land without a key: exact:"key", never a job — at most the sample\u2019s estimate', lj.s === 200 && lj.j && lj.j.exact === 'key' && lj.j.pending === false && !lj.j.job && (lj.j.figures ? lj.j.approx === true : lj.j.giant === true), lj.j && { exact: lj.j.exact, giant: lj.j.giant, approx: lj.j.approx, pending: lj.j.pending, cells_n: lj.j.cells_n });
+      await G.go(`#${L};f=${TF}`); const rs = () => { const e = q('.lg12 .rsb'), n = q('.glyph-lim[data-h="key"]'); return (e ? e.innerText : '') + ' ' + (n ? n.innerText : ''); };
+      await until(() => /count exactly|counted with a key/.test(rs()), 12000); const tx = rs().replace(/\s+/g, ' ');
+      want(P + 'giant selection: an estimate that says it is one (≈, sample) and offers the exact count — or one quiet key note; never “counting…”', (/count exactly/.test(tx) && /\u2248/.test(tx) && /sample/.test(tx) || /counted with a key/.test(tx)) && !/counting/.test(tx), tx.slice(0, 260));
+    } else warn.push('ux: a key is held in this browser — the giant-without-key note was not checked');
+    G.filter(''); await sleep(200);
+  }
+
+  /* ── 5. export menu: every link is the selection × filter, the box is the link to this view, no key anywhere ── */
+  s = await go(`#${A};full;f=${TF};z=12`); await fw(); const kx = q('.gt-kx'), xm = q('.gt-xm');
+  if (want(P + 'export menu present', !!kx && !!xm, null)) {
+    kx.click(); await until(() => !xm.hidden && /;export(;|$)/.test(hNow()), 4000); await sleep(300);
+    const r = xm.getBoundingClientRect(), ln = Array.from(xm.querySelectorAll('a[href]')).map(a => [a.dataset.f, a.getAttribute('href')]), by = f => (ln.find(l => l[0] === f) || [])[1] || '', dec = u => { try { return decodeURIComponent(decodeURIComponent(u)); } catch (e) { return u; } };
+    want(P + 'export menu opens inside the window, ;export in the link', !xm.hidden && kx.getAttribute('aria-expanded') === 'true' && r.left >= 0 && r.right <= innerWidth + 1 && r.width > 100 && /;export(;|$)/.test(hNow()), { r: [r.left, r.right, r.top, r.bottom], vw: innerWidth, hash: hNow() });
+    want(P + 'export links: JSON, CSV, flat, .qgs, PMTiles — all of the selection × filter, marked src=glyph', ['json', 'csv', 'flat'].every(f => /\/ne\/stats\/unit\?share=/.test(by(f)) && /src=glyph/.test(by(f)) && dec(by(f)).indexOf(A) > 0 && dec(by(f)).indexOf('f=' + TF) > 0) && /mvt\.qgs\?share=/.test(by('qgs')) && /\/ne\/pmtiles\?/.test(by('pmtiles')) && dec(by('qgs')).indexOf(A) > 0, ln.map(l => l[0] + ' ' + l[1].slice(0, 110)));
+    want(P + 'no key in any link of the menu (invariant 7d)', ln.every(l => !/[?&#](key|k|x-export-key)=/i.test(l[1])), ln.filter(l => /[?&#](key|k)=/i.test(l[1])));
+    const ub = xm.querySelector('.url'); want(P + 'the box is the link to this view', !!ub && /link to this view/.test(ub.innerText) && ub.innerText.replace(/\s+/g, '').indexOf(A + ';') > 0, ub && ub.innerText);
+    const ej = await J(by('json').replace(location.origin, '')); want(P + 'the export says the card\u2019s figure', ej.s === 200 && ej.j && ej.j.schema === 'stats-envelope/1' && ej.j.unit.cells_n === nA && ej.j.filter && ej.j.filter.f === TF, ej.j ? { cells_n: ej.j.unit && ej.j.unit.cells_n, nA, f: ej.j.filter } : ej.s);
+    kx.click(); await until(() => xm.hidden && !/;export/.test(hNow()), 4000); want(P + 'export menu closes, token gone', xm.hidden && !/;export/.test(hNow()), hNow());
+  }
+
+  /* ── 6. full screen: the × is reachable, the height scale stands clear of the card ── */
+  s = await go(`#${A};full;trees=h;screen;z=200`); await sleep(900); const fig = q('figure.glyph'), fx = q('.glyph-fsx');
+  if (want(P + 'full screen: figure.fs + the × shown', fig.classList.contains('fs') && !!fx && getComputedStyle(fx).display !== 'none', fig.className)) {
+    const r = fx.getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    want(P + 'full screen ×: on screen and the top-most thing under the pointer', r.width >= 24 && r.top >= 0 && r.right <= innerWidth + 1 && !!el && (el === fx || fx.contains(el)), { r: [r.left, r.top, r.width], el: el && (el.className.baseVal || el.className) });
+    const ts = await until(() => q('.glyph-ts.on'), 6000), tip = q('.glyph-tip'), fr = fig.getBoundingClientRect();
+    if (want(P + 'full screen: the tree-height scale is shown', !!ts && +getComputedStyle(ts).opacity > 0.5, ts ? getComputedStyle(ts).opacity : 'no .glyph-ts.on')) {
+      await sleep(500); const a = ts.getBoundingClientRect(), b = tip && tip.classList.contains('on') && getComputedStyle(tip).display !== 'none' ? tip.getBoundingClientRect() : null, hit = b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      want(P + 'full screen: the scale is inside the picture and not under the card', a.width > 60 && a.top >= fr.top - 1 && a.bottom <= fr.bottom + 1 && a.left >= fr.left - 1 && !hit, { scale: [a.left, a.top, a.right, a.bottom], card: b && [b.left, b.top, b.right, b.bottom], fig: [fr.top, fr.bottom] }); }
+    fx.click(); await until(() => !fig.classList.contains('fs'), 4000); await sleep(300);
+    want(P + 'full screen × leaves it: no fs, no ;screen', !fig.classList.contains('fs') && !/;screen/.test(hNow()), { cls: fig.className, hash: hNow() });
+  }
+
+  /* ── the page stayed whole ── */
+  const Lg = G.log ? G.log() : { errors: [], fetch: {} }; want(P + 'no js errors', Lg.errors.length === 0, Lg.errors.map(x => x.m + ' @' + x.at).slice(0, 6));
+  const bad = {}; for (const c in Lg.fetch) for (const k in Lg.fetch[c]) if (k !== '200' && k !== 'abort' && k !== '204' && !(c === 'ortho' && k === '404')) bad[c + ':' + k] = Lg.fetch[c][k];
+  want(P + 'fetches ok', Object.keys(bad).length === 0, bad);
+  want(P + 'frames alive', await frameAlive(2500), null);
+  G.filter(''); if (!o._want) await G.go(h0 || '#');
+  if (o._want) return null;
+  return [`ux ${R.fail ? 'FAIL' : 'PASS'} ${R.ok + R.fail} checks, ${R.fail} failed · ${((Date.now() - t0) / 1000).toFixed(1)}s` + (R.warn.length ? ' · warn: ' + R.warn.join('; ') : '')].concat(R.lines).join('\n');
+}
 export async function check(hash, o) {
   o = o || {}; const G = window.neGlyph; if (!G) return 'FAIL no window.neGlyph — run on the landing page /';
   const t0 = Date.now(), R = { ok: 0, fail: 0, lines: [], warn: [] };
