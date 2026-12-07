@@ -401,7 +401,7 @@ on a 25 m grid, ~10 ms) → derived terms (one flood fill over ~17 k cells, < 5 
 
 Caches, all bounded and on `the debug inflight page` (invariant 10):
 - RAM LRU `ne_fidx` 48 MB (≈ 400 bins, a working session), single-flight per bin.
-- **Disk** `data/ne_fidx/{e}/{i}_{j}.zst` — derived, rebuildable, never committed, **capped at 2 GB**
+- **Disk** `data/ne_fidx/{e}/{i}_{j}.zst` — derived, rebuildable, never committed, **capped at 8 GB**
   (oldest state dirs removed first, then LRU by atime); a cold start serves a bin from disk in ~3 ms
   instead of rebuilding. All of Austria at core+ext ≈ 12 k bins × ~150 KB ≈ 1.8 GB *if* every bin
   were ever asked — it will not be; the cap holds either way. Peer bytes live inside the fidx, so a

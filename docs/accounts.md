@@ -213,7 +213,7 @@ history at the peer — no backfill. `account_warning` in the answer is logged
 
 ## Billing run
 
-    scripts/acct csv --month last > ledger.csv        # period,account,exports,table,tiles,archive,project,features,layers,offline,other,bytes,reports,limited,via_links,link_fanout
+    scripts/acct csv --month last > ledger.csv        # period,account,exports,table,tiles,archive,project,features,layers,area,offline,other,bytes,reports,limited,via_links,link_fanout
     scripts/acct statement <id> --month last          # per holder: totals, products, the peer's tree counts, per-day table
 
 Behind it (private tier): `GET $P/api/v1/accounts[/{id}]` with `since=&until=`
@@ -221,7 +221,7 @@ Behind it (private tier): `GET $P/api/v1/accounts[/{id}]` with `since=&until=`
 
 - `ledger` — ours, per month from `data/accounts/usage.json` (UTC days, ≤ 800
   days): `exports` (+ `kinds`: table · tiles · archive · project · features ·
-  layers · offline = an area taken along in the map, announced once per chosen area as width × height, its `bytes` are the page's ESTIMATE — the pictures are ordinary public requests), `bytes`, `reports` (relayed POSTs; a batch counts once), `limited`
+  layers · area = the START of a cell-exact count over a large selection in the map (`/ne/glyph/area`, a Bezirk × a filter; polls are free) · offline = an area taken along in the map, announced once per chosen area as width × height, its `bytes` are the page's ESTIMATE — the pictures are ordinary public requests), `bytes`, `reports` (relayed POSTs; a batch counts once), `limited`
   (429s, not in `exports`), `via` + `link_fanout` (§Link tokens). Written ≤ 20 s after a count and at shutdown (fsync + rename). Anonymous
   callers are never written.
 - `peer` — `{linked, reporters, reports, tree_versions, species, measures,

@@ -63,7 +63,7 @@ const (
 	neFidxVer      = 5 // 5: dh / dtm are nodata where the cell was not re-flown (ne_als_gate.go). 4: apex height list tail (ne_tree_h.go). 3: rem column (remoteness grid). 2: bins built before e8d7338 (declared view serving log-only res-9 chunks) lacked those cells and their state hash did not move
 	neFidxBinDeg   = 0.025
 	neFidxHaloDeg  = 0.0005 // > one res-12 cell (≈ 16 m ≈ 0.0002°)
-	neFidxDiskCap  = 2 << 30
+	neFidxDiskCap  = 8 << 30
 	neFidxMaxCells = 1 << 17
 	neFidxGridM    = 25.0 // N2K / distance raster
 	neFidxSrtmFlds = "bld_h_max,bld_h_p50,stories_max,roof_dom,canopy_h_p90,aspect_deg,slope_mean,slope_p90,elev_mean"

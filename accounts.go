@@ -294,6 +294,8 @@ func acctKind(path string) string {
 	switch {
 	case strings.HasSuffix(path, "/ne/glyph/offline"):
 		return "offline" // an area taken along in the map (ne_glyph_offline.go); bytes are an estimate
+	case strings.HasSuffix(path, "/ne/glyph/area"):
+		return "area" // a large cell-exact count started from the map (ne_area_job.go): one per start, polls are free
 	case strings.Contains(path, "/ne/stats/"):
 		return "table"
 	case strings.Contains(path, "/pmtiles"):
@@ -654,7 +656,7 @@ type acctLedgerRow struct {
 }
 
 // acctKinds — the CSV's product columns, in order.
-var acctKinds = []string{"table", "tiles", "archive", "project", "features", "layers", "offline", "other"}
+var acctKinds = []string{"table", "tiles", "archive", "project", "features", "layers", "area", "offline", "other"}
 
 // acctLedgerRows — rows of one account ("" = all) per day or month, sorted.
 func acctLedgerRows(id string, since, until int64, byMonth bool) []acctLedgerRow {

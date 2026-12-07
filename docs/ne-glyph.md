@@ -455,6 +455,42 @@ The Android "isn't responding" dialog of the report itself was NOT reproduced on
 gap > 0.3 s before or after); if it returns: `?trace` + §Field diagnostics, look for `timeout`/`off` counts
 and the `online`/`offline` rows.
 
+## Long counts — a Bezirk × a filter (`ne_area_job.go`, `ne_glyph_job.go`, 2026-12-07)
+
+A selection of many KGs (a Bezirk: ~100 KGs, ~10 M cells) used to cost ~20 s per ask just to read
+its membership, answered the 1-in-49 sample for ever and left a `…` that never resolved.
+
+**Server** — `/api/v1/ne/glyph/area` is a single flight per canonical query (`neAreaFlight`). An
+ask waits 1.2 s; after that the answer is `{pending:true, job:{stage, done, total, elapsed_s,
+eta_s, retry_ms, ahead}}` and the work goes on for whoever asks next. Stages: `unit` (reading the
+selection, per KG — the built set is held 2 min, ≤ 320 MB, `neStatsKGSetHeld`), `sample`
+(figures from the national sample, `approx:true`), `queued` / `cells` (the cell-exact pass, per
+0.025° bin). ETAs come from an EWMA pace per stage (`neProgRate`).
+
+Cell-exact: ≤ 640 bins as before. 640 < bins ≤ 2600 (`neStatsHugeBins`; bins = union of the KG
+boxes, not the hull) only for a FILTERED ask whose sample matched < 2000 rows (a large match is
+already well estimated) — `neStatsExactWant`. Such a pass is the expensive thing and is bounded
+four ways: one runs at a time (`neHugeSem`), ≤ 3 wait behind it, one per identity
+(`exact:"busy"`), and its START costs one unit of the identity's export budget through
+`exportGate` (issued keys: ledger kind `area`; polls and joins cost nothing) — refused →
+`exact:"limit"`, the sample stands (+ `X-Key-Hint` when a free key would lift it). The pass paces itself (a built bin is followed
+by a pause of its own length: half a core at most — the landing page took 10 s without it). A failed
+pass is not retried for 10 min. Finished passes: memo 24 h, also on disk `data/ne_stats/` (≤ 600
+files) so a restart or a returning reader gets the figures at once (`age_s`, `pass_s`).
+`debug/inflight` → `ne_area_jobs`. A cold pass builds filter bins (~0.7 s each, peer blocks);
+`data/ne_fidx/` is capped at 8 GB so a second filter over the same Bezirk takes ~1 min.
+
+**Page** — every area answer of the three asks (`setAreaGet`, `ivAsk`, `fltIv`) passes `jbSee`,
+which returns the ms until the next ask: the asks follow the server's pace and never give up
+while a job reports. `jbHTML` renders the estimate where `…` stood (hairline bar · stage · % ·
+≈ time left; one 1 s ticker moves every bar in place). A count of a whole selection that takes
+longer than 10 s joins the watch list (`localStorage neg-jobs`, ≤ 6, a day): it heads the recent
+list (↺) as *counts* with its bar or its result, the ↺ button carries a dot (pulsing = running,
+steady = finished unseen), and the list polls on while the reader looks elsewhere; a tab that
+returns within 2 h resumes. Done → the figures replace the ≈ ones and flash once; elsewhere on
+the page a one-line hint; a hidden tab gets a ✓ in its title. Tapping the row returns to the
+selection + filter, served from the 24 h store.
+
 ## Take-along — an area for a walk without signal, `;offline` (`ne_glyph_offline.go`, 2026-11-30)
 
 The tree finder with children, where the bars end. **Not a PWA**: no service worker, no storage — a `Map`

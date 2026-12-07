@@ -90,6 +90,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"ne_passes":        nePassMemoSize(),      // ne_change_passes.go: per-KG pass tables (≤ 512) + national memo age
 			"ne_glyph_sub":     NEGlyphSubStats(),     // ne_glyph_sub.go: INVEKOS H3 bins (LRU 8 MB) + .poly outline bins (LRU 24 MB), 24 h TTL
 			"ne_fidx":          NEFidxStats(),         // ne_glyph_fidx.go: filter index bins (LRU 48 MB + disk 2 GB)
+			"ne_area_jobs":     NEAreaJobStats(),      // ne_area_job.go: flights, huge passes, the held KG set, data/ne_stats
 			"ne_stats":         NEStatsUnitStats(),    // api_ne_stats_unit.go: envelope + peer memo (LRU 16 MB, 10 min)
 			"ne_mvt_nat_trees": NENatTreesStats(),     // ne_mvt_nat_trees.go: trees per res 7–9 hexagon, one mapped file (~50 MB, no heap)
 			"ne_tree_sheet":    NETrsStats(),          // ne_glyph_trs.go: wooded cells per 0.1° peer block for the v=tree&x= tiles (≤ 96 MB)

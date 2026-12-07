@@ -420,6 +420,7 @@ var billingRoutes = []struct {
 	{"trees tile", "/api/v1/ne/mvt/trees/14/8834/5718.pbf", "layers", 'p', "handleNEMVTLayer", true},
 	{"picture tile", "/api/v1/ne/mvt/pic/lu/14/8834/5718.png", "layers", 'p', "handleNEMVTLayer", true},
 	{"offline pack", "/api/v1/ne/glyph/offline?w=500&h=500", "offline", 0, "handleNEGlyphOffline", true},
+	{"large count", "/api/v1/ne/glyph/area?u=adm%3D612&f=ht%3E%3D50", "area", 0, "handleNEGlyphArea", true}, // one unit per cell-exact pass over a large unit, not per poll
 	{"tree report", "/api/v1/trees/report", "", 0, "treeReportDo", true},
 }
 
