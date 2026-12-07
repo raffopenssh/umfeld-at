@@ -28,7 +28,7 @@
 //
 // Caches (both on the debug inflight page): RAM LRU ne_fidx (48 MB, the full
 // blob per bin, planes are sliced on the way out), disk data/ne_fidx/<state>/
-// <i>_<j>.zst (derived, rebuildable, capped at 2 GB, oldest state dirs first),
+// <i>_<j>.zst (derived, rebuildable, capped at 8 GB and by age, neFidxDiskSweep),
 // single-flight per bin. Immutable when `e=` matches the bin's state.
 package main
 
@@ -53,6 +53,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -102,6 +103,8 @@ func NEFidxStats() map[string]interface{} {
 	m["build_ms_sum"] = neFidxBuildMs.Load()
 	m["disk_hits"] = neFidxDiskHits.Load()
 	m["disk_bytes"] = neFidxDiskSize()
+	m["disk_bytes_max"], m["disk_max_age_h"] = int64(neFidxDiskCap), int(neFidxDiskAge.Hours())
+	m["disk_sweeps"], m["disk_swept_files"] = neFidxSweepStat[0].Load(), neFidxSweepStat[1].Load()
 	m["srtm_epoch"] = neFidxSrtmEpoch()
 	m["eff"] = neFidxEffStats()
 	m["eff_spared_builds"] = neFidxEffSpared.Load()
@@ -668,43 +671,97 @@ func neFidxDiskSize() int64 {
 	return sz
 }
 
-// neFidxDiskSweep — hold the cap: state dirs other than the ones touched in
-// the last day go first (oldest mtime), then files by mtime.
+// neFidxDiskSweep — keep data/ne_fidx/ in bounds. A bin lives in a directory
+// named by its state: when the data under a bin changes, the old file is never
+// read again — so age is a bound of its own, not only size:
+//
+//	*.zst not read or written for neFidxDiskAge   → gone (reads touch the mtime)
+//	*.tmp of a write that died (> 10 min)          → gone
+//	over neFidxDiskCap, or the volume nearly full  → oldest first, down to 9/10
+//	                                                 (resp. until neFidxDiskFree is free)
+//
+// One walk; one sweep at a time; after every 64th write and once after start.
+const (
+	neFidxDiskAge  = 14 * 24 * time.Hour
+	neFidxDiskFree = 6 << 30 // what the volume keeps free whatever the cap says
+)
+
+var (
+	neFidxSweepMu   sync.Mutex
+	neFidxSweepStat [3]atomic.Int64 // sweeps, files removed, bytes on disk after the last
+)
+
 func neFidxDiskSweep() {
-	if neFidxDiskSize() <= neFidxDiskCap {
+	if !neFidxSweepMu.TryLock() {
 		return
 	}
+	defer neFidxSweepMu.Unlock()
 	type f struct {
 		p  string
 		t  time.Time
 		sz int64
 	}
 	var files []f
+	now := time.Now()
+	sz, removed := int64(0), int64(0)
 	_ = filepath.Walk(neFidxDiskDir, func(p string, fi os.FileInfo, err error) error {
-		if err == nil && !fi.IsDir() && strings.HasSuffix(p, ".zst") {
-			files = append(files, f{p, fi.ModTime(), fi.Size()})
+		if err != nil || fi.IsDir() {
+			return nil
+		}
+		age := now.Sub(fi.ModTime())
+		switch {
+		case strings.HasSuffix(p, ".tmp"):
+			if age > 10*time.Minute && os.Remove(p) == nil {
+				removed++
+			} else {
+				sz += fi.Size()
+			}
+		case strings.HasSuffix(p, ".zst"):
+			if age > neFidxDiskAge && os.Remove(p) == nil {
+				removed++
+			} else {
+				files = append(files, f{p, fi.ModTime(), fi.Size()})
+				sz += fi.Size()
+			}
 		}
 		return nil
 	})
-	sort.Slice(files, func(a, b int) bool { return files[a].t.Before(files[b].t) })
-	sz := int64(0)
-	for _, x := range files {
-		sz += x.sz
+	target := int64(-1)
+	if sz > neFidxDiskCap {
+		target = neFidxDiskCap * 9 / 10
 	}
-	for _, x := range files {
-		if sz <= neFidxDiskCap*9/10 {
-			break
-		}
-		if os.Remove(x.p) == nil {
-			sz -= x.sz
-		}
-	}
-	ents, _ := os.ReadDir(neFidxDiskDir)
-	for _, e := range ents {
-		if e.IsDir() {
-			_ = os.Remove(filepath.Join(neFidxDiskDir, e.Name())) // only succeeds when empty
+	var fs syscall.Statfs_t
+	if syscall.Statfs(neFidxDiskDir, &fs) == nil {
+		if free := int64(fs.Bavail) * int64(fs.Bsize); free < neFidxDiskFree {
+			if t := sz - (neFidxDiskFree - free); target < 0 || t < target {
+				target = max(t, 0)
+			}
 		}
 	}
+	if target >= 0 {
+		sort.Slice(files, func(a, b int) bool { return files[a].t.Before(files[b].t) })
+		for _, x := range files {
+			if sz <= target {
+				break
+			}
+			if os.Remove(x.p) == nil {
+				sz -= x.sz
+				removed++
+			}
+		}
+	}
+	if removed > 0 {
+		ents, _ := os.ReadDir(neFidxDiskDir)
+		for _, e := range ents {
+			if e.IsDir() {
+				_ = os.Remove(filepath.Join(neFidxDiskDir, e.Name())) // only succeeds when empty
+			}
+		}
+		log.Printf("ne fidx: disk sweep removed %d files, %d MB held", removed, sz>>20)
+	}
+	neFidxSweepStat[0].Add(1)
+	neFidxSweepStat[1].Add(removed)
+	neFidxSweepStat[2].Store(sz)
 }
 
 // ── build ────────────────────────────────────────────────────────────────────

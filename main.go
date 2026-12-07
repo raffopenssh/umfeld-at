@@ -212,7 +212,12 @@ func startBackground() {
 	acctLedgerEnable()                                   // accounts.go: day ledger of issued keys on disk (read lazily, written ≤ 1/min)
 	go treeMailLoop()                                    // trees by email: one stat of the mailbox per 20 s, off unless TREE_MAIL_KEYS is set (tree_mail.go)
 	go feedbackPurgeLoop()                               // glyph-trace records live 24 h (api_feedback.go)
-	go AddressesIndexWarm()                              // addresses_index.go: street index for the find box (BEV streets + OSM-only road names)
+	go func() {                                          // the two rebuildable disk caches of the counts are put in bounds once per start (age, size, a nearly full volume); afterwards their writes keep them there
+		time.Sleep(90 * time.Second)
+		neStatsDiskSweep()
+		neFidxDiskSweep()
+	}()
+	go AddressesIndexWarm() // addresses_index.go: street index for the find box (BEV streets + OSM-only road names)
 	go func() {
 		time.Sleep(20 * time.Second)
 		// change over time (the glyph's time strip, /ne/glyph/passes): the

@@ -135,6 +135,9 @@ func (p *neProg) finish() {
 // neProgRetry — when the page should ask again: soon for a short rest, never
 // slower than every 6 s (the estimate on screen is corrected by each answer).
 func neProgRetry(eta float64) int {
+	if eta > 120 { // a long count is not watched by the second: 6 s → 20 s as the rest grows to ten minutes
+		return int(math.Min(20000, 6000+(eta-120)*1000/35))
+	}
 	return int(math.Max(900, math.Min(6000, eta*1000/4)))
 }
 
@@ -261,14 +264,42 @@ const (
 	neStatsHugeQueue = 3    // waiting behind the one that runs
 	// a sample with this many matching rows is as good as the count (±2 %): no pass
 	neStatsHugeSampleEnough = 2000
-	neStatsHugeIDs          = 2 << 20 // matching cells a pass may list; beyond, the sample stands
+	// matching cells a pass lists for the peers; beyond, the list is thinned
+	// (every 2nd, 4th … cell by a hash of its id, the peers' figures scaled)
+	neStatsHugeIDs = 500_000
+	// with a key (ne_area_job.go neStatsExactWant): several Bezirke, a Land —
+	// its own lane, so a Bezirk never waits an hour behind a Land
+	neStatsGiantBins = 8000
+	neStatsGiantKGs  = 3200
 )
+
+// neStatsThinKeep — does id stay in a list thinned to 1 in s (s a power of two)?
+// Nested: what stays at 2s stayed at s.
+func neStatsThinKeep(id uint64, s int) bool {
+	return s <= 1 || (id*0x9E3779B97F4A7C15>>40)&uint64(s-1) == 0
+}
+
+// neStatsThin — hold the list under neStatsHugeIDs by doubling the scale.
+func neStatsThin(acc *neStatsAcc) {
+	for len(acc.ids) > neStatsHugeIDs && acc.scale < 128 {
+		acc.scale = max(acc.scale, 1) * 2
+		k := 0
+		for _, id := range acc.ids {
+			if neStatsThinKeep(id, acc.scale) {
+				acc.ids[k] = id
+				k++
+			}
+		}
+		acc.ids = acc.ids[:k]
+	}
+}
 
 var (
 	neHugeMu   sync.Mutex
 	neHugeBy   = map[string]string{} // identity → exact key of its running/queued pass
 	neHugeKeys = map[string]bool{}   // exact keys running or queued
 	neHugeSem  = make(chan struct{}, 1)
+	neGiantSem = make(chan struct{}, 1)
 	neHugeN    [4]int64 // admitted, busy, limit, full
 )
 
@@ -350,11 +381,28 @@ func (n *nopRW) Write(b []byte) (int, error) { return len(b), nil }
 func (n *nopRW) WriteHeader(int)             {}
 
 // ── answers that outlive a restart ───────────────────────────────────────────
+//
+// data/ne_stats/: one file per finished slow count, good for a day. Bounded
+// three ways — age (a day), files, bytes — and swept at start, after every
+// 32nd write and whenever a write takes it over a bound; a stale *.tmp of a
+// write that died goes too. Rebuildable: deleting the directory loses nothing.
+
+var neStatsDiskDir = "data/ne_stats" // var: tests point it at a temp dir
 
 const (
-	neStatsDiskDir = "data/ne_stats"
-	neStatsDiskTTL = 24 * time.Hour
-	neStatsDiskMax = 600 // files
+	neStatsDiskTTL   = 24 * time.Hour
+	neStatsDiskMax   = 600       // files
+	neStatsDiskBytes = 256 << 20 // all of them
+	neStatsDiskOne   = 8 << 20   // one answer (envelope + the peers' cell list)
+	neStatsDiskSlow  = 3 * time.Second
+)
+
+var (
+	neStatsDiskMu    sync.Mutex
+	neStatsDiskN     int   // files (after the last sweep + writes since)
+	neStatsDiskSz    int64 // bytes, likewise
+	neStatsDiskW     int
+	neStatsDiskSwept [2]int64 // sweeps, files removed
 )
 
 func neStatsDiskPath(key string) string {
@@ -363,37 +411,78 @@ func neStatsDiskPath(key string) string {
 }
 
 func neStatsDiskPut(key string, b []byte) {
-	if os.MkdirAll(neStatsDiskDir, 0o755) != nil {
+	if len(b) > neStatsDiskOne || os.MkdirAll(neStatsDiskDir, 0o755) != nil {
 		return
 	}
 	p := neStatsDiskPath(key)
 	if os.WriteFile(p+".tmp", b, 0o644) != nil || os.Rename(p+".tmp", p) != nil {
+		_ = os.Remove(p + ".tmp")
 		return
 	}
-	es, _ := os.ReadDir(neStatsDiskDir)
-	if len(es) <= neStatsDiskMax {
+	neStatsDiskMu.Lock()
+	neStatsDiskN++
+	neStatsDiskSz += int64(len(b))
+	neStatsDiskW++
+	sweep := neStatsDiskW%32 == 0 || neStatsDiskN > neStatsDiskMax || neStatsDiskSz > neStatsDiskBytes
+	neStatsDiskMu.Unlock()
+	if sweep {
+		neStatsDiskSweep()
+	}
+}
+
+// neStatsDiskSweep — drop what is past its day, then the oldest until files
+// and bytes are at 3/4 of their bounds. One directory read; called at start.
+func neStatsDiskSweep() {
+	neStatsDiskMu.Lock()
+	defer neStatsDiskMu.Unlock()
+	es, err := os.ReadDir(neStatsDiskDir)
+	if err != nil {
+		neStatsDiskN, neStatsDiskSz = 0, 0
 		return
 	}
 	type fi struct {
-		n string
-		t time.Time
+		n  string
+		t  time.Time
+		sz int64
 	}
 	var fs []fi
+	var sz int64
+	removed := int64(0)
+	now := time.Now()
 	for _, e := range es {
-		if i, err := e.Info(); err == nil {
-			fs = append(fs, fi{e.Name(), i.ModTime()})
+		i, err := e.Info()
+		if err != nil || e.IsDir() {
+			continue
+		}
+		age := now.Sub(i.ModTime())
+		if age > neStatsDiskTTL || (filepath.Ext(e.Name()) == ".tmp" && age > 10*time.Minute) {
+			if os.Remove(filepath.Join(neStatsDiskDir, e.Name())) == nil {
+				removed++
+			}
+			continue
+		}
+		fs = append(fs, fi{e.Name(), i.ModTime(), i.Size()})
+		sz += i.Size()
+	}
+	if len(fs) > neStatsDiskMax || sz > neStatsDiskBytes {
+		sort.Slice(fs, func(a, b int) bool { return fs[a].t.Before(fs[b].t) })
+		for len(fs) > neStatsDiskMax*3/4 || sz > neStatsDiskBytes*3/4 {
+			if os.Remove(filepath.Join(neStatsDiskDir, fs[0].n)) == nil {
+				removed++
+			}
+			sz -= fs[0].sz
+			fs = fs[1:]
 		}
 	}
-	sort.Slice(fs, func(a, b int) bool { return fs[a].t.Before(fs[b].t) })
-	for _, f := range fs[:len(fs)-neStatsDiskMax*3/4] {
-		_ = os.Remove(filepath.Join(neStatsDiskDir, f.n))
-	}
+	neStatsDiskN, neStatsDiskSz = len(fs), sz
+	neStatsDiskSwept[0]++
+	neStatsDiskSwept[1] += removed
 }
 
 func neStatsDiskGet(key string) []byte {
 	p := neStatsDiskPath(key)
 	st, err := os.Stat(p)
-	if err != nil || time.Since(st.ModTime()) > neStatsDiskTTL || st.Size() > 32<<20 {
+	if err != nil || time.Since(st.ModTime()) > neStatsDiskTTL || st.Size() > neStatsDiskOne {
 		return nil
 	}
 	b, _ := os.ReadFile(p)
@@ -413,8 +502,11 @@ func NEAreaJobStats() map[string]interface{} {
 	neStatsHoldMu.Lock()
 	m["kgset_held_bytes"], m["kgset_held_max_bytes"] = neStatsHoldBytes(), neStatsHoldMaxBytes
 	neStatsHoldMu.Unlock()
-	if es, err := os.ReadDir(neStatsDiskDir); err == nil {
-		m["disk_files"], m["disk_files_max"] = len(es), neStatsDiskMax
-	}
+	neStatsDiskMu.Lock()
+	m["disk_files"], m["disk_files_max"] = neStatsDiskN, neStatsDiskMax
+	m["disk_bytes"], m["disk_bytes_max"] = neStatsDiskSz, neStatsDiskBytes
+	m["disk_sweeps"], m["disk_removed"] = neStatsDiskSwept[0], neStatsDiskSwept[1]
+	neStatsDiskMu.Unlock()
+	m["giant_bins_max"], m["giant_view_bytes"], m["giant_view_bytes_max"] = neStatsGiantBins, neStatsWinBytes.Load(), neStatsWinMaxBytes
 	return m
 }

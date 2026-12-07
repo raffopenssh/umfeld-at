@@ -480,6 +480,37 @@ files) so a restart or a returning reader gets the figures at once (`age_s`, `pa
 `debug/inflight` → `ne_area_jobs`. A cold pass builds filter bins (~0.7 s each, peer blocks);
 `data/ne_fidx/` is capped at 8 GB so a second filter over the same Bezirk takes ~1 min.
 
+**With a key** (2026-12-07; any key — free, issued, a link token; `u.keyed`) the two bounds above
+lift, for FILTERED asks: a common match (≥ 2000 sample rows) gets its pass, and a unit beyond 2600
+bins or 300 KGs — several Bezirke, a Land — is a *giant*: up to `neStatsGiantBins` (8000) bins and
+`neStatsGiantKGs` (3200) KGs, in a lane of its own (`neGiantSem`: a Bezirk never waits an hour
+behind a Land), same admission (one per identity, one budget unit, ledger kind `area`). Without a
+key the answer carries `exact:"key"`: with figures (the sample's ≈) for a Bezirk-sized unit,
+`giant:true` and no figures for a giant — nothing of a giant is read without a key, not even its
+estimate. No filter → never a pass (the sample is as good; a pass would read every row of every
+cell). A keyed ask is its own flight and cache entry (`Vary: X-Export-Key`).
+- *Membership of a giant* (`ne_stats_kgwin.go`): not the held set (a Land would be GBs) but a
+  window — a 0.025° grid names the KGs whose box covers a position, a declared view is read when a
+  cell first asks for it, least recently asked views go beyond 192 MB. Same rows, same weights as
+  `neStatsKGSet.share`. The walks are local (bins KG box by KG box, sample rows in H3 order). The
+  estimate of a giant reads every view once (stage `unit`, N of M KGs; one at a time), is kept on
+  disk and is not made again while its pass runs.
+- *A large match* no longer ends a pass: the count is exact, the cell LIST for the peers is thinned
+  (1 in 2, 4, … by a hash of the id, ≤ 500 000 ids; `coverage.peer_cells_scale`).
+- *Only `/ne/glyph/area` makes giants* (`neStatsUnitsG`); exports, masks, tiles keep the 300-KG bound.
+- *Polls* of a long count slow down: 6 s → 20 s as the rest grows past 2 → 10 min (`neProgRetry`).
+
+**Kept counts / disk.** Every pass that took > 3 s (not only the huge ones) is written to
+`data/ne_stats/` — after a restart, or when the 16 MB memo dropped it, the answer is read back
+instead of counted again (≤ 640-bin units: served at once, recounted in the background after 2 h).
+The directory is bounded by age (24 h), files (600), bytes (256 MB; one answer ≤ 8 MB) —
+`neStatsDiskSweep` at start, every 32nd write and when a write crosses a bound; dead `*.tmp` go.
+`data/ne_fidx/` (`neFidxDiskSweep`: at start, every 64th write, one at a time): a bin's directory is
+named by its state, so a bin whose data changed is never read again — bins untouched for 14 days go
+(reads touch the mtime), dead `*.tmp` go, then oldest-first down to 9/10 of the 8 GB cap or until
+6 GB of the volume are free. Both lines on `debug/inflight` (`ne_area_jobs.disk_*`, `ne_fidx.disk_*`).
+A Land's pass writes ~1.5 GB of bins (≈ 330 KB each).
+
 **Page** — every area answer of the three asks (`setAreaGet`, `ivAsk`, `fltIv`) passes `jbSee`,
 which returns the ms until the next ask: the asks follow the server's pace and never give up
 while a job reports. `jbHTML` renders the estimate where `…` stood (hairline bar · stage · % ·
@@ -490,6 +521,15 @@ steady = finished unseen), and the list polls on while the reader looks elsewher
 returns within 2 h resumes. Done → the figures replace the ≈ ones and flash once; elsewhere on
 the page a one-line hint; a hidden tab gets a ✓ in its title. Tapping the row returns to the
 selection + filter, served from the 24 h store.
+- *A finished row that is counted again* (its day is over, the data moved) keeps its result and reads
+  *updating* (`w.rf`); the new figure replaces it only when it is a count, not an estimate.
+- *The filter in a row* is the server's wording (`words` in every area answer, pending ones too) — a
+  row made before the page's own wording had loaded no longer shows the raw expression.
+- *`exact:"key"`* (`jbKey`): a key in this browser → the tab starts sending it and asks again. None →
+  the result block gets one quiet line (*≈ an estimate … · count every cell with a free key*,
+  `F._ky`), a giant selection the note (*… is counted with a key*). Both open the export menu on its
+  key line (`jbKeyGo`: `lim.ask=2` → *large counts take a key · free, no sign-up, nothing stored*,
+  the button pulses twice); `xFree` → `jbKeyed` closes the menu and asks everything again.
 
 ## Take-along — an area for a walk without signal, `;offline` (`ne_glyph_offline.go`, 2026-11-30)
 
