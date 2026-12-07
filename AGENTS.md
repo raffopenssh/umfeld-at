@@ -48,6 +48,11 @@ The service does two things:
   Update them when API behaviour changes.
 - No host names, peer names, token names or machine paths anywhere in the repo.
 - Commit with descriptive messages before returning to the user.
+- Searching `ne_glyph*.go` / `*.js`: the page script has lines of 5–20 KB. Never `grep -o` with a bounded-repeat
+  context (`.\{0,300\}word.\{0,300\}`, `[^;]\{0,200\}…`) — GNU grep backtracks for minutes per file and the shell
+  hangs. Use `grep -n word f | cut -c1-300` for the line number, then a slice:
+  `python3 -c "import re,sys;s=open(sys.argv[1]).read();[print(m.start(),s[max(0,m.start()-200):m.end()+300]) for m in re.finditer(sys.argv[2],s)]" ne_glyph.go 'function place\('`
+  (or `rg -o` — its engine has no backtracking).
 
 ## Build · test · deploy
 
@@ -69,6 +74,10 @@ stages). Env: `/etc/umfeld-at.env` (0600; template in
 (`name:MB,…`), `UMFELD_PEER_OBS_NAME/_API/_WEB`, `UMFELD_PEER_SUB_NAME/_API/_TOKEN`,
 `UMFELD_PEER_MAP_NAME`, `TREE_MAIL_KEYS` (`key:name[:edits/day][:@mail.domain][:addr=N][:acct=id],…`), `EXPORT_KEYS` (`sha256:<hex>:name:rps:burst:daily[:noacct]`, edit with `scripts/acct`), `ACCT_SECRET` (never change), `ACCT_REVOKED` (`id.n,…`), `ACCT_LINK_EPOCH` (`id:n,…`, `scripts/acct void-links`), `FREE_KEYS`/`FREE_KEY_TIER`/`FREE_KEYS_NOT_BEFORE`/`FREE_KEYS_REVOKED` (free_key.go), `PUBLIC_GATE_KEY_X`; the unit sets `PORT=8000`, `GOMEMLIMIT`. Long passes (`-ne-train-dict`,
 `-osm-import`, `-toponyms-import`, `-kg-universe-build`) run as a separate process.
+**Never start a second instance** of the binary (another `PORT`, a `/tmp` build, tmux) to try a change: one instance
+holds ~3 GB and rebuilds its indexes at start — two of them plus a build starve this VM (7 GB) and the live service
+with it. Check the page script with `go test -tags fts5 -run TestGlyphScript .` (`node --check` of the rendered page), then
+`scripts/deploy.sh` and look at :8000 (it rolls back). One `go test` run at a time, never in a loop beside a build.
 Go build cache: this is ONE main package, so every edit adds ~40 MB of cache objects (build +
 test binary) that Go keeps 5 days → GBs under agent iteration. `go-cache-trim.timer` (daily,
 `scripts/go_cache_trim.sh`) deletes entries unused > 6 h; don't `go clean -cache` by hand (it

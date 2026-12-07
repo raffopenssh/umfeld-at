@@ -43,6 +43,7 @@ func TestFidxBlocksManifestGenMovesBinState(t *testing.T) {
 	pc := peers()
 	pc.ObsAPI = srv.URL
 	setPeersForTest(pc)
+	defer fidxPoolDrain(t) // runs first: no build of ours outlives the test's peer
 	defer setPeersForTest(peerConf{PublicURL: "https://umfeld.example", PrivatePrefix: "/k", ObsName: "obs-peer", ObsAPI: "https://obs.example:8100", ObsWeb: "https://obs.example", SubName: "sub-peer", SubAPI: "https://sub.example", MapName: "map-peer"})
 
 	if err := neFidxBlocksPoll(); err != nil {
@@ -159,6 +160,7 @@ func TestFidxBlockPreviousGenerationWhileRebuilding(t *testing.T) {
 	pc := peers()
 	pc.ObsAPI = srv.URL
 	setPeersForTest(pc)
+	defer fidxPoolDrain(t) // runs first: no build of ours outlives the test's peer
 	defer setPeersForTest(peerConf{PublicURL: "https://umfeld.example", PrivatePrefix: "/k", ObsName: "obs-peer", ObsAPI: "https://obs.example:8100", ObsWeb: "https://obs.example", SubName: "sub-peer", SubAPI: "https://sub.example", MapName: "map-peer"})
 
 	neFidxSrtmEpochStore("2026-10")
@@ -216,6 +218,7 @@ func TestFidxBlockPreviousGenerationWhileRebuilding(t *testing.T) {
 // gen moved, previous generation serves) moves nothing, a new served gen with the chash of our copy is taken over
 // without a pull, and only a new chash drops the parsed block.
 func TestFidxBlocksServedGenAndContentHash(t *testing.T) {
+	fidxPoolDrain(t)
 	dir := t.TempDir()
 	old, oldPin := neFidxDiskDir, neTreeHPinned
 	neFidxDiskDirSet(dir)
@@ -244,6 +247,10 @@ func TestFidxBlocksServedGenAndContentHash(t *testing.T) {
 	cur := row{"g1", "g1", "c1", nil}
 	var q atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/cells/blocks" {
+			http.NotFound(w, r) // only the manifest: anything else is not this test's request
+			return
+		}
 		q.Store(r.URL.RawQuery)
 		json.NewEncoder(w).Encode(map[string]interface{}{"epoch": "2026-10", "generation": cur.gen + cur.served, "fh": "ab12", "blocks": map[string]interface{}{
 			"bi": []int{116}, "bj": []int{468}, "gen": []string{cur.gen}, "served_gen": []string{cur.served}, "chash": []string{cur.ch}, "hold_until": []interface{}{cur.hold}}})
@@ -252,6 +259,7 @@ func TestFidxBlocksServedGenAndContentHash(t *testing.T) {
 	pc := peers()
 	pc.ObsAPI = srv.URL
 	setPeersForTest(pc)
+	defer fidxPoolDrain(t) // runs first: no build of ours outlives the test's peer
 	defer setPeersForTest(peerConf{PublicURL: "https://umfeld.example", PrivatePrefix: "/k", ObsName: "obs-peer", ObsAPI: "https://obs.example:8100", ObsWeb: "https://obs.example", SubName: "sub-peer", SubAPI: "https://sub.example", MapName: "map-peer"})
 	poll := func() {
 		t.Helper()
@@ -312,5 +320,25 @@ func TestFidxBlocksServedGenAndContentHash(t *testing.T) {
 	}
 	if d := neFidxRetryAfter("99999", true); d != neFidxHoldMax {
 		t.Fatalf("hold clamp: %s", d)
+	}
+}
+
+// fidxPoolDrain — wait until the build pool has nothing queued and nothing in hand. A poll that finds a changed
+// block queues its held bins for a refresh build; the worker runs after the test returned and asks whatever peer
+// the NEXT test configured (that was the flake of TestFidxBlocksServedGenAndContentHash: a cells request of the
+// bin 469/1878 landed on its manifest server). Deferred after setPeersForTest, so it runs before the peer goes.
+func fidxPoolDrain(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		neFidxPoolMu.Lock()
+		idle := len(neFidxPoolQ) == 0 && len(neFidxRefreshQ) == 0 && !neFidxRefreshBusy && neFidxPoolBusy == 0
+		neFidxPoolMu.Unlock()
+		if idle {
+			return
+		}
+		if time.Now().After(end) {
+			t.Log("fidx build pool still busy after 20 s")
+			return
+		}
 	}
 }
