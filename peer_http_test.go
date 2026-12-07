@@ -126,8 +126,24 @@ func TestPeerObsFriendToken(t *testing.T) {
 			t.Errorf("%s: caller's request modified or token in URL", u)
 		}
 	}
-	peerObsFriendToken = func() string { return "" }
+	// the peer's answer: friend is silent, anything else is counted
 	req, _ := http.NewRequest("GET", "https://obs.example/x", nil)
+	n0 := PeerHTTPStats()["obs_not_friend"].(int64)
+	for _, c := range []struct {
+		tier string
+		add  int64
+	}{{"friend", 0}, {"standard", 1}, {"", 2}} {
+		resp := &http.Response{StatusCode: 200, Header: http.Header{}}
+		if c.tier != "" {
+			resp.Header.Set(peerObsTierHdr, c.tier)
+		}
+		peerObsNoteTier(req, resp)
+		st := PeerHTTPStats()
+		if st["obs_not_friend"] != n0+c.add || st["obs_last_tier"] != c.tier {
+			t.Errorf("tier %q: not_friend=%v last=%v", c.tier, st["obs_not_friend"], st["obs_last_tier"])
+		}
+	}
+	peerObsFriendToken = func() string { return "" }
 	if peerObsFriend(req) != req {
 		t.Error("no token: request must pass untouched")
 	}

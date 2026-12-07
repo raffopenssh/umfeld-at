@@ -141,6 +141,37 @@ var peerObsHosts = sync.OnceValue(func() map[string]bool {
 
 var peerObsFriendSent atomic.Int64
 
+// The peer answers every request that carried the token with
+// X-Client-Tier: friend — or "standard" when it does not recognise the token.
+// The token is the ONLY thing giving us that tier (no address allow-list), so
+// anything else is counted, logged (at most once a minute) and shown on
+// debug/inflight → peer_http.obs_not_friend / obs_last_tier.
+const peerObsTierHdr, peerObsTierWant = "X-Client-Tier", "friend"
+
+var peerObsTier struct {
+	sync.Mutex
+	not      int64
+	last     string
+	lastWarn time.Time
+}
+
+func peerObsNoteTier(req *http.Request, resp *http.Response) {
+	tier := resp.Header.Get(peerObsTierHdr)
+	s := &peerObsTier
+	s.Lock()
+	defer s.Unlock()
+	s.last = tier
+	if tier == peerObsTierWant {
+		return
+	}
+	s.not++
+	if time.Since(s.lastWarn) > time.Minute {
+		s.lastWarn = time.Now()
+		log.Printf("peer_http: observed-layer peer answered %s=%q (want %q) status=%d path=%s",
+			peerObsTierHdr, tier, peerObsTierWant, resp.StatusCode, req.URL.Path)
+	}
+}
+
 // peerObsFriend — req itself, or a clone with the token when it goes to the
 // observed-layer peer over https.
 func peerObsFriend(req *http.Request) *http.Request {
@@ -157,7 +188,12 @@ func peerObsFriend(req *http.Request) *http.Request {
 func (t *peerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	host := peerHTTPHost()
 	if host == "" || req.URL.Host != host {
-		return t.next.RoundTrip(peerObsFriend(req))
+		out := peerObsFriend(req)
+		resp, err := t.next.RoundTrip(out)
+		if err == nil && out != req {
+			peerObsNoteTier(out, resp)
+		}
+		return resp, err
 	}
 	req = req.Clone(req.Context()) // a RoundTripper must not modify the caller's request
 	req.Header.Set("User-Agent", peerUserAgent(req.Header.Get("User-Agent")))
@@ -252,6 +288,9 @@ func PeerHTTPStats() map[string]interface{} {
 	}
 	m["obs_friend_token"] = peerObsFriendToken() != ""
 	m["obs_friend_sent"] = peerObsFriendSent.Load()
+	peerObsTier.Lock()
+	m["obs_not_friend"], m["obs_last_tier"] = peerObsTier.not, peerObsTier.last
+	peerObsTier.Unlock()
 	if d := time.Until(t.pauseUntil); d > 0 {
 		m["paused_s"] = int(d.Seconds()) + 1
 	}

@@ -162,7 +162,7 @@ Cross-cutting
     (`curl -A 'umfeld-at/probe (+$UMFELD_PUBLIC_URL)' -H "X-Peer-Token: $UMFELD_PEER_SUB_TOKEN"`) — library defaults (`Python-urllib`,
     `python-requests`) get rate-limited and show up in the peer's logs.
 15a. Server-side calls to the observed-layer peer carry `X-Friend-Token: $UMFELD_PEER_OBS_FRIEND_TOKEN` (automatic in the same
-    transport, https + the peer's host only; `debug/inflight` → `peer_http.obs_friend_sent`). Never to a browser, never in a URL or log.
+    transport, https + the peer's host only; `debug/inflight` → `peer_http.obs_friend_sent`; must come back `X-Client-Tier: friend` → `obs_not_friend` stays 0 — the token is the only thing giving the tier, no address allow-list). Never to a browser, never in a URL or log.
 16. Restarts (`docs/restart.md`): the listener comes from `startupListen` only; nothing slow and no
     network I/O before `startupServe` — request-critical loads go in `startupParallel`, warmers
     and loops in `startBackground`; no on-disk start-up caches.
