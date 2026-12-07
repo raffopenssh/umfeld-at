@@ -40,6 +40,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -784,6 +785,7 @@ func neStatsUnitsG(q url.Values, giant bool) ([]*neStatsUnit, string, int) {
 // ── the figures ──────────────────────────────────────────────────────────────
 
 type neStatsAcc struct {
+	failLog                                         int // bins logged as not building (bounded)
 	cells, match, declared, observed, bins, partial int
 	unitArea, area                                  float64
 	dec, obs                                        [10]float64 // 9 groups + undeclared/unknown
@@ -903,7 +905,11 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 	stamp := time.Now().UnixNano()
 	{
 		polite, last := maxBins > neStatsExactBins, time.Now()
-		for _, ij := range bins {
+		// a bin that would not build (a peer block late, a timeout) is asked again at
+		// the end, twice at most: one late block must not cost a quarter-hour pass
+		again := map[[2]int]int{}
+		for qi := 0; qi < len(bins); qi++ {
+			ij := bins[qi]
 			if polite { // a pass over a large unit takes half a core at most: a bin that had to be built is followed by a pause of its own length
 				if d := time.Since(last); d > 40*time.Millisecond {
 					time.Sleep(min(d, time.Second))
@@ -911,8 +917,10 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 				last = time.Now()
 			}
 			i, j := ij[0], ij[1]
-			acc.bins++
-			u.prog.tick(1)
+			if again[ij] == 0 {
+				acc.bins++
+				u.prog.tick(1)
+			}
 			neStatsThin(acc) // a large match: the peers' list is thinned, the count is not
 			var full []byte
 			var st string
@@ -927,6 +935,14 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 					continue
 				}
 			} else if full, st, err = neFidxGet(i, j); err != nil {
+				if again[ij] < 2 {
+					if again[ij]++; acc.failLog < 5 {
+						acc.failLog++
+						log.Printf("ne stats: bin %d_%d would not build (try %d): %v", i, j, again[ij], err)
+					}
+					bins = append(bins, ij)
+					continue
+				}
 				acc.partial++
 				continue
 			}
@@ -1650,7 +1666,9 @@ func neStatsExactAsk(key string, u *neStatsUnit, expr *neFiltExpr, lane int) boo
 	}
 	job := func() {
 		defer func() {
-			_ = recover()
+			if r := recover(); r != nil {
+				log.Printf("ne stats: pass lane=%d ended in a panic: %v\n%s", lane, r, debug.Stack())
+			}
 			prog.finish()
 			neStatsExactMu.Lock()
 			delete(neStatsExactWait, key)
@@ -1689,6 +1707,13 @@ func neStatsExactAsk(key string, u *neStatsUnit, expr *neFiltExpr, lane int) boo
 			uu.win.release()
 		}
 		if code != 0 || acc.partial > 0 {
+			if huge {
+				part := -1
+				if acc != nil {
+					part = acc.partial
+				}
+				log.Printf("ne stats: pass lane=%d gave no count after %.0f s: code=%d partial=%d", lane, time.Since(t0).Seconds(), code, part)
+			}
 			if code == 413 { // never fits: remember, so it is not asked again and again
 				neStatsLRU.put("xno/"+key, []byte{1})
 			} else if huge {

@@ -526,9 +526,9 @@ selection + filter, served from the 24 h store.
 - *The filter in a row* is the server's wording (`words` in every area answer, pending ones too) — a
   row made before the page's own wording had loaded no longer shows the raw expression.
 - *`exact:"key"`* (`jbKey`): a key in this browser → the tab starts sending it and asks again. None →
-  the result block gets one quiet line (*≈ an estimate … · count every cell with a free key*,
-  `F._ky`), a giant selection the note (*… is counted with a key*). Both open the export menu on its
-  key line (`jbKeyGo`: `lim.ask=2` → *large counts take a key · free, no sign-up, nothing stored*,
+  the result block gets one quiet line (*≈ 1-in-49 sample · count exactly*,
+  `F._ky`), a giant selection the note (*… · counted with a key*). Both open the export menu on its
+  key line (`jbKeyGo`: `lim.ask=2` → *exact count*,
   the button pulses twice); `xFree` → `jbKeyed` closes the menu and asks everything again.
 
 ## Take-along — an area for a walk without signal, `;offline` (`ne_glyph_offline.go`, 2026-11-30)

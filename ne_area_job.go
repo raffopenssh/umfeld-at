@@ -109,7 +109,9 @@ func (p *neProg) tick(n int) {
 		return
 	}
 	p.mu.Lock()
-	p.done += n
+	if p.done += n; p.total > 0 && p.done > p.total { // a view read a second time (the window let it go) is no progress
+		p.done = p.total
+	}
 	p.mu.Unlock()
 }
 
