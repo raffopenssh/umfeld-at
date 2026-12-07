@@ -1512,5 +1512,14 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   toponyms (`GET /api/v1/toponyms/view?bbox=`, `api_toponyms_view.go`: towns, summits with height, ranges,
   waters, Riede — depth by width, grid-thinned, ≤ 160). With a selection only names inside it are drawn;
   a name a spike label already says is skipped.
+- **Toponym or administrative name** (2026-12-07): italic = a toponym (every class: village, summit, Ried,
+  range, water), upright = Gemeinde (bold) / KG — on the names sheet and on the spike labels alike. Toponyms
+  lead: two (phone) or three administrative names say whose ground it is, the official names take the
+  sheet, the other Gemeinden/KGs fill what room is left; a KG called like its village gives way to the
+  village. Closer than `TN_MIN` = 0.03° the names box stays that wide, so a view of a few crowns still has
+  the nearest Ried or summit at hand; under `HOT_NEAR` frame units of width a spike is named by the nearest
+  toponym of ANY class within ≥ `HOT_RR` (~1 km) (far out a settlement wins at up to twice the distance).
+  The ONE headline label (the figure) says both: *Gstatterstein* · Weng — `hotAdmOf`: KG close in (plus the
+  Gemeinde on a wide map), Gemeinde far out, never the toponym's own word twice.
 - **Pan** (`clamp`, `PAN_M`): the view may leave the frame by 45 % of itself on every side, so any Land
   can be dragged to the middle at every zoom; veil rects and masks span 3 × the frame.
