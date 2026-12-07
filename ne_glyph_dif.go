@@ -43,11 +43,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"image"
 	"image/color"
 	"io"
 	"math"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 )
@@ -107,6 +109,7 @@ var neDifEpoch struct {
 	err      string
 	bytes    int
 	etag     string // srtm's ETag; sent back as If-None-Match, a 304 costs nothing
+	sum      int64  // content stamp of m (neDifSum) — the part of a tile key
 	n304     int
 }
 
@@ -149,7 +152,28 @@ func neDifFetch() {
 		e.n304++
 		return
 	}
-	e.m, e.at, e.bytes, e.etag = m, time.Now(), n, tag
+	e.m, e.at, e.bytes, e.etag, e.sum = m, time.Now(), n, tag, neDifSum(m)
+}
+
+// neDifSum — a stamp of the table's CONTENT (never 0). The tile key carried
+// the fetch time until 2026-12-07: every restart refetched the table, moved
+// the key and left every stored v=dif tile (data/ne_tiles/) unread — a KG at
+// z 20 with ;diff took 13–24 s after a deploy (15 tiles rendered again).
+func neDifSum(m map[string]neDifAls) int64 {
+	ks := make([]string, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	h := fnv.New64a()
+	for _, k := range ks {
+		a := m[k]
+		fmt.Fprintf(h, "%s:%d,%d,%d,%g,%s;", k, a.Newest, a.Oldest, a.Dominant, a.Share, a.Precision)
+	}
+	if v := int64(h.Sum64() >> 1); v != 0 {
+		return v
+	}
+	return 1
 }
 
 // neDifFetchOnce — GET with If-None-Match; (nil, 0, "", nil) on 304.
@@ -201,7 +225,7 @@ func neDifFetchOnce(etag string) (map[string]neDifAls, int, string, error) {
 	return m, len(b), resp.Header.Get("ETag"), nil
 }
 
-// neDifEpochStamp — the epoch table's data time (0 = not loaded yet), part of
+// neDifEpochStamp — the epoch table's content stamp (0 = not loaded yet), part of
 // every v=dif tile key, so tiles rendered before the table arrived are not
 // served without their year once it has. Triggers the fetch like neDifAlsOf.
 func neDifEpochStamp() int64 {
@@ -212,7 +236,7 @@ func neDifEpochStamp() int64 {
 	if e.at.IsZero() {
 		return 0
 	}
-	return e.at.Unix()
+	return e.sum
 }
 
 // NEGlyphDifStats — the /debug/inflight line (invariant 10): one bounded table.

@@ -499,7 +499,8 @@ behind a Land), same admission (one per identity, one budget unit, ledger kind `
 key the answer carries `exact:"key"`: with figures (the sample's ≈) for a Bezirk-sized unit,
 `giant:true` and no figures for a giant — nothing of a giant is read without a key, not even its
 estimate. No filter → never a pass (the sample is as good; a pass would read every row of every
-cell). A keyed ask is its own flight and cache entry (`Vary: X-Export-Key`).
+cell). A FINISHED count in the 24 h store is served to every asker, key or not (nothing is read
+for it; the soak's Land check accepts it as *kept*). A keyed ask is its own flight and cache entry (`Vary: X-Export-Key`).
 - *The corner count* (`troChip`): with a selection AND a filter it says the card's own figure (`ivWhole().trees_n`,
   "N trees in <selection>": ≈ while the pass runs, exact when done) — not the view's sample estimate.
 - *Membership of a giant* (`ne_stats_kgwin.go`): not the held set (a Land would be GBs) but a
