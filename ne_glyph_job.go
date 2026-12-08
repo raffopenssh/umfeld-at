@@ -50,9 +50,9 @@ function jbHTML(k,m){var e=jb&&jb.m[k];if(!e||Date.now()-e.at>40000)return'';var
  if(m===2)return'<div class="jbc'+q+'"'+a+'><div class="jbl"><span class="jbs" data-jb="s">'+jbSteps(e)+'</span><span class="jbe" data-jb="e">'+esc(jbLeft(e))+'</span></div><span class="jbb"><i></i></span>'+(e.fg?'':'<span class="jbk" aria-hidden="true"><i></i><i></i><i></i></span>')+'<div class="jbn" data-jb="n">'+jbNote(e)+'</div></div>';
  return'<span class="jb'+(m?' s':'')+q+'"'+a+' title="'+esc(jbTxt(e,false))+'"><span class="jbb"><i></i></span><span class="jbt" data-jb="t">'+esc(jbTxt(e,m))+'</span></span>'}
 /* every area answer: d = the parsed body (or null). → ms until the next ask, 0 = no job reports */
-function jbSee(tok,f,cl,d){var S=jbS(),k=jbK(tok,f,cl),j=d&&d.pending&&d.job,e=S.m[k];if(d&&d.exact==='limit')jbLim(d);if(d&&d.exact==='key'&&!cl)jbKey(d,tok,f);
+function jbSee(tok,f,cl,d){var S=jbS(),k=jbK(tok,f,cl),j=d&&d.pending&&d.job,e=S.m[k];if(d&&d.exact==='limit')jbLim(d);if(d&&d.exact==='key'&&!cl)jbKey(d,tok,f);if(d&&!cl){/* a giant without a key: nothing is counted — the result block says so (ivRes), not 'counting…' */S.kg=S.kg||{};if(d.exact==='key'&&d.giant&&!d.figures)S.kg[k]=1;else delete S.kg[k]}
  if(!j){if(e)delete S.m[k];if(d&&d.figures&&!d.pending&&!cl)jbDone(k,e,d);return 0}
- var ms=Math.max(600,+j.retry_ms||2000);if(e&&Date.now()-e.at<9000&&(JB_RK[j.stage]||0)<(JB_RK[e.st]||0))return ms;/* the page's asks are separate jobs on the server (light readout, full figures): the one that is furthest speaks */
+ var ms=Math.max(600,+j.retry_ms||2000);if(e&&(Date.now()-e.at<9000||e.fg&&!d.figures&&Date.now()-e.at<45000)&&(JB_RK[j.stage]||0)<(JB_RK[e.st]||0))return ms;/* the page's asks are separate jobs on the server (light readout, full figures): the one that is furthest speaks */
  if(!e)e=S.m[k]={t0:Date.now()-(+j.elapsed_s||0)*1000};e.st=j.stage;e.dn=+j.done||0;e.tot=+j.total||0;e.eta=+j.eta_s||0;e.ah=+j.ahead||0;e.at=Date.now();e.fg=!!d.figures;
  if(!cl)jbWatch(k,tok,f,e,d);jbTickOn();return ms}
 function jbCur(tok,f){return tok===ivTok()&&(f||'')===ivFlt()}

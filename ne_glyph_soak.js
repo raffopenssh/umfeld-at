@@ -691,7 +691,7 @@ export async function ux(o) {
   /* ── 1. one result: selection × filter ── */
   let s = await go(`#${A};full;f=${TF}`), F = await fw();
   let ar; for (let t = Date.now() + 60000; ;) { ar = await J(`/api/v1/ne/glyph/area?u=${enc(A)}&f=${enc(TF)}`); if (!(ar.j && ar.j.pending) || Date.now() > t) break; await sleep(Math.min(3000, ar.j.job && ar.j.job.retry_ms || 1000)); }
-  F = await fw(); const un = await J(`/api/v1/ne/stats/unit?${A}&f=${enc(TF)}`);
+  F = await fw(); /* the view's own count (cold filter bins: fw waits for the selection's part only) */ await until(() => !/\u2026/.test(G.filter().readout), 45000); F = G.filter(); const un = await J(`/api/v1/ne/stats/unit?${A}&f=${enc(TF)}`);
   const nA = ar.j && ar.j.figures ? ar.j.figures.cells_n : null, nU = un.j && un.j.unit ? un.j.unit.cells_n : null, nP = lead(F.readout);
   want(P + 'result block: one set of figures, no “…” left', !!q('.lg12 .rsb') && /of .* cells/.test(F.readout) && !/\u2026/.test(F.readout) && !/counting/.test(G.legend()), { readout: F.readout, legend: G.legend().slice(0, 120) });
   want(P + 'count: /glyph/area = /stats/unit (same cells, invariant 7b)', ar.s === 200 && un.s === 200 && ar.j.pending === false && nA > 0 && nA === nU && ar.j.figures.unit_cells_n > nA, { area: ar.j && ar.j.figures, unit: un.j && un.j.unit && un.j.unit.cells_n });

@@ -2765,7 +2765,10 @@ func neGlyphAreaAnswer(q url.Values, prog *neProg, admit func(string) string, ke
 	}
 	wait := time.Duration(0)
 	if full {
-		wait = 2500 * time.Millisecond
+		// below neAreaWait: a flight that outlasts the handler's wait is answered as
+		// {pending, job: the FLIGHT's stage, no figures} — with 2.5 s here every ask
+		// during a running pass fell back from "every cell · 65 %" to "selection"
+		wait = neAreaWait * 2 / 3
 	}
 	e, code, _ := neStatsOwnWait(units[0], expr, wait)
 	if e == nil && units[0].exact == "key" {
