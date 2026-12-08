@@ -1634,3 +1634,14 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   Gemeinde on a wide map), Gemeinde far out, never the toponym's own word twice.
 - **Pan** (`clamp`, `PAN_M`): the view may leave the frame by 45 % of itself on every side, so any Land
   can be dragged to the middle at every zoom; veil rects and masks span 3 × the frame.
+
+## Large pieces of change (`;spikes`)
+
+Opt-in switch in the head of the change strip (after the scope; `large` · `labels`), state in the share link:
+`;spikes` (with names) / `;spikes=plain` (no labels); it implies `;change`. A spike stands over every connected
+piece of confirmed change ≥ 50 res-12 cells (≈ 1.5 ha) whose cells went mostly to something other than forest
+(gain ≥ 10 % of the cell; structure counts as built) — big land conversion projects, visible from the national
+view. Height = cells of the piece inside the strip's window, so spikes grow while the strip plays. Labels reuse
+the spots' naming (`hotName`/`hotAdm`/toponyms): place, then area `→ group`. Zoomed in, a spike stays until the
+piece is far wider than it (`CS_OUT`); the label stays over the piece. Data: ~1.7 KB in the page (`data-cs` on
+the figure, built in `neGlyphBuild`) — no request, no disk. Code: `ne_glyph_chgspike.go`, `TestGlyphChgSpike`.
