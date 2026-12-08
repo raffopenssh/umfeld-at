@@ -506,7 +506,7 @@ cell (16 424 cells whose centre lies inside the GADM outline, interior slivers f
 digested 2, 3, 4× simply gets darker; cells with a report younger than 6 h carry a light blue tint (α ≤ 0.42, fading by age —
 never stronger than the ink, so depth stays the dominant signal); cells nobody digested yet are a hairline. Two more
 **views** of the same cells — observed layer posted by {OBS_NAME} (teal) and **confirmed**
-change (vermilion, darker = more res-12 cells changed: 1 · 2–4 · 5–9 · 10+) — are overlays
+change (vermilion; dot size = res-12 cells changed: 1–2 · 3–9 · 10–29 · 30–99 · 100+, candidate-only cells as hollow rings; zoomed-in faces carry the classes as depth) — are overlays
 inside the one picture, switched by the `declared · observed · change` control under the
 figure (key `v` cycles); the ink steps back to 10 % while a view is on. Never a second figure.
 Colour-blind safe: ink depth and panel carry the meaning,
@@ -532,7 +532,7 @@ below the glyph; `prefers-reduced-motion` drops the transitions.
 
 Interaction: the glyph is zoomable *before* a tap — pinch, double-tap
 (keeps zooming through the overview's cap into auto full resolution like the pinch; resets only when the cap is final — full res on, overview opted, or no projection), ctrl/⌘ + scroll (plain scroll zooms once the figure was clicked; otherwise
-a transient hint), drag to pan when zoomed, `+`/`−`/`0`/Escape on the keyboard; all on the
+a transient hint), drag to pan (mouse/pen at every zoom, inside `PAN_M`; a finger once the view is zoomed or off home — `vz()`), `+`/`−`/`0`/Escape on the keyboard; all on the
 SVG viewBox, no controls on the figure. `touch-action: pan-y` at 1× keeps page scrolling,
 `none` once zoomed. The card floats beside the dot on desktop and docks under the figure on
 narrow / coarse-pointer screens (height shift animated). No stats caption — the chart below

@@ -401,7 +401,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     "declared" (ink depth) or "observed" (observed > 0 → teal, same depth ramp; layer {OBS_NAME} posts) — a
     radio pair under the figure, the active word takes its colour, a dot-loader trails it while its tiles load,
     key v flips. Overlays (marks on top, each independent, any combination, on either profile): "change"
-    (change_cells > 0 → vermilion, darker = more cells, soft halo at country scale; pulse icon, key c), subsidy
+    (change_cells > 0 → vermilion dot, larger = more cells; candidate-only cells are hollow rings; pulse icon, key c), subsidy
     (tractor, key s), trees (key t), relief (key r), photo (lucide earth, key o) — five same-sized icons after the pair, pressed = coloured + underlined, pulsing
     while their tiles load; a toggle never changes the profile and never moves the view. Every layer holds at
     every level of detail it has (dots, hex faces, full-resolution tiles with &v=obs|chg|sub|subc); z-order
