@@ -76,7 +76,7 @@ stages). Env: `/etc/umfeld-at.env` (0600; template in
 `-osm-import`, `-toponyms-import`, `-kg-universe-build`) run as a separate process.
 **Never start a second instance** of the binary (another `PORT`, a `/tmp` build, tmux) to try a change: one instance
 holds ~3 GB and rebuilds its indexes at start — two of them plus a build starve this VM (7 GB) and the live service
-with it. Check the page script with `go test -tags fts5 -run TestGlyphScript .` (`node --check` of the rendered page), then
+with it. After editing `ne_glyph_soak.js`: `scripts/soak_lint.sh` (undefined names; seconds). Check the page script with `go test -tags fts5 -run TestGlyphScript .` (`node --check` of the rendered page), then
 `scripts/deploy.sh` and look at :8000 (it rolls back). One `go test` run at a time, never in a loop beside a build.
 Go build cache: this is ONE main package, so every edit adds ~40 MB of cache objects (build +
 test binary) that Go keeps 5 days → GBs under agent iteration. `go-cache-trim.timer` (daily,

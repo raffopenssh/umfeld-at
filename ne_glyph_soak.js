@@ -459,7 +459,7 @@ export async function jump(kg, o) {
     mo.observe(svg, { attributes: true, attributeFilter: ['class'] }); await G.go(to); await sleep(0); mo.disconnect();
     want(P + name + ': the scale change switched the fades off (.jmp set, no animation running in the map)', inv.jmp && !inv.run.length, inv);
     const n = await framesIn(1500); seen.push(n);
-    if (!want(P + name + ': frames keep coming', n >= 5, { frames_in_1500ms: n, z_from: z0, z_to: G.state().z })) { const w = await framesBack(240000); R.lines.push('  frames ' + (w < 0 ? 'still gone after 240 s' : 'back after ' + w + ' ms')); }
+    if (!want(P + name + ': frames keep coming', n >= 5, { frames_in_1500ms: n, z_from: z0, z_to: G.state().z, /* what to bisect: every animation running anywhere + the classes of the moment (docs/ne-glyph.md §No frames: scripts/glyph_stall_rate.sh) */ svg: svg.getAttribute('class'), main: svg.parentNode.className, running: document.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.target).map(a => (a.transitionProperty || a.animationName || '?') + ' ' + a.effect.target.tagName.toLowerCase() + '.' + String(a.effect.target.getAttribute('class') || '').split(' ')[0]).slice(0, 12), repro: "go('" + pre[pre.length - 1].replace(/^!/, '') + "') → G.go('" + to + "')" })) { const w = await framesBack(240000); R.lines.push('  frames ' + (w < 0 ? 'still gone after 240 s' : 'back after ' + w + ' ms')); }
     await G.settled(SET); await sleep(100);
     want(P + name + ': the jump class is gone once it has landed', !svg.classList.contains('jmp'), svg.getAttribute('class'));
   }
@@ -815,7 +815,7 @@ export async function ux(o) {
     if (fl) {
       await G.go('#v=obs;full;info;z=2600'); const seen = [], nt = q('.gt-n'); let under = 0, t1 = Date.now() + 9000, quiet = 0;
       while (Date.now() < t1 && quiet < 12) { await new Promise(r => requestAnimationFrame(r)); if (!(tipE.classList.contains('on') && tipE.classList.contains('iv'))) continue;
-        const r = tipE.getBoundingClientRect(), b = Math.round(r.bottom); if (!seen.length || seen[seen.length - 1] !== b) seen.push(b);
+        /* where the card is PLACED (its transform's target + its height), not where its 5-frame ease-in has got to */ const r = tipE.getBoundingClientRect(), ty = /,\s*(-?[\d.]+)px\)/.exec(tipE.style.transform || ''), b = ty ? Math.round(+ty[1] + tipE.offsetHeight) : Math.round(r.bottom); if (!seen.length || seen[seen.length - 1] !== b) seen.push(b);
         if (nt && nt.classList.contains('n') && !nt.classList.contains('iv')) { const n = nt.getBoundingClientRect(); if (n.top >= r.bottom - 1) under++; }
         const st = G.state(); quiet = st.left === 0 && !(nt && nt.classList.contains('n')) ? quiet + 1 : 0; }
       if (seen.length) { want(P + 'card: the in-view card keeps its bottom edge through the load', seen.length === 1, seen);
@@ -824,7 +824,7 @@ export async function ux(o) {
       /* (e) focus leaves the map at the press (Safari does not focus a pressed button: the map blurs, hide() ran, the card lost its × class and with it
          pointer-events and the fold — it slid from under the pointer and the click went to the map; second field trace 2026-12-08). (f) the tree-height
          scale keeps the lower-left baseline while the note stands over the card (it read the lifted note as its baseline and rode up with it). */
-      await G.go('#v=obs;full;trees;info;z=2600'); await settle(600); const mainE = q('.glyph-main');
+      await go('#v=obs;full;trees;info;z=2600'); await sleep(600); /* ux has no settle() — that is run()'s */ const mainE = q('.glyph-main');
       if (tipE.classList.contains('on') && tipE.classList.contains('iv')) {
         const r0 = tipE.getBoundingClientRect(), x0 = tipE.classList.contains('x'); mainE.focus({ preventScroll: true }); await sleep(60); mainE.blur(); await sleep(400);
         const r1 = tipE.getBoundingClientRect(), xb = tipE.querySelector('.glyph-x'), xr = xb && xb.getBoundingClientRect(), hit = xr && document.elementFromPoint(xr.left + xr.width / 2, xr.top + xr.height / 2);

@@ -1110,6 +1110,25 @@ step saw `relief:144` on a busy tab (2026-12-03; measured 230–330 ms between t
 
 ### No frames — when a soak fails by the dozen (`scripts/glyph_soak_probe.js`)
 
+**Shortest path:** (1) `git log <last passing soak>..` — is the failing
+path in the page diff at all? If not, it is an old flake at a new rate, not a regression. (2) Take the `repro` pair
+from the soak's `frames keep coming` line (it also lists every running animation and the classes of the moment),
+loop it 5× in a scenario file. (3) `scripts/glyph_stall_rate.sh 4 sc.js` for the base rate, then the same with
+`KX=tr`, `KX=wc` and `CSS='<selector>{transition:none!important}'` per element in the `running` list — one
+background job, read the rates.
+**State 2026-12-08 (OPEN, cause not found):** the street-level → KG-card jump (`#kg=40137;full;trees=h;z=4000` →
+`#kg=40137;open`, looped 5×) lost its frames 5 in 6 in the ~10 min after a deploy (server warming at 50–70 % CPU) and
+while a forgotten headless tab burned a core; 0 in 3 later on the same build. It is not in the page diff since the
+last passing soak. In the bad window `KX=tr` and `KX=wc` gave 0 in 6. Removing the tree canvas's fade + `will-change`
+did NOT help (5/6, reverted), nor did scoping rules to the `.jmp` frames. Plain CPU load does not reproduce it
+(`LOAD=2`: 0 in 3) — the suspect is slow tile answers from a warming server, untested.
+**Rates lie when the machine state changes under them:** before measuring, `ps aux --sort=-%cpu | head -4` (kill the
+browser tool's leftover renderer), interleave a control run in EVERY round, and do not run a soak in the first
+~10 min after a deploy. `LOAD=n` adds n busy loops beside the probe.
+**Before any soak:** `scripts/soak_lint.sh` (undefined names in the soak module: seconds instead of a run that
+throws at minute 8). A soak check that measures a position reads the *placed* target (style transform), not a
+rect mid-ease.
+
 **Read this first when a soak prints a block of `not stuck` / `decode drained` / `tiles complete` FAILs in
 one section.** Twenty tile failures in a row are almost never twenty tile bugs: the page stopped getting
 animation frames, and image decodes and the tile queue stand still behind them (timers keep running, so the
