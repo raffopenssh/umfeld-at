@@ -176,6 +176,11 @@ func neGlyphAdminLoad() error {
 			if a.err = json.Unmarshal(v, &us); a.err != nil {
 				return
 			}
+			if k == "at" {
+				for i := range us {
+					us[i].R = neGlyphATLake(us[i].R) // Lake Constance: the outline follows the cells
+				}
+			}
 			f[k] = us
 		}
 		for i := range neGlyphAdminKinds {
