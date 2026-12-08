@@ -1559,6 +1559,18 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   where the legend line is not, the tag is how the frame is seen whole (tap), moved (↻) or removed (×); a hint says
   so once per frame when the view first leaves it. The legend's
   filter line wears the tool bar's funnel (`svg.fi`).
+- **The frame is a unit like a named area** (2026-12-08): with a filter and a counted frame (`resFr()`), the in-view
+  legend opens with the SAME result block a selection × filter gets (`ivRes`: matching of all cells, area + share,
+  job progress / sample ≈ / *count exactly* with a key, observed · declared · change · trees, the line *where* with
+  the frame's signs — `hotFrB`). At every zoom: far out the block heads the far legend (`hiLegendHTML1`, `sheetRest`).
+  **Far-out in-view card** (`ivFar`): where there is no in-view note (not full resolution), the corner count is the
+  way in — a tap opens the in-view card in that corner (`troChip`: `.glyph-trn.tap` → `ivToggle`), `;info` holds it,
+  the count steps away under the card. Without a frame the card carries the switch (*show on map* makes the view the
+  frame, unless `hotWide`).
+  **Name** (`hot.fn`, `;fn=<name>` beside `;spots=w,s,e,n`): tap the block's title or its pencil (`hotFnHTML`,
+  `hotEdit` — the upload title's manners: Enter / leaving saves, Esc cancels, empty = the size again). Nothing is
+  stored — the link carries it; the find box's frame tag says it; it goes when the frame moves or is left. While
+  the field is open the legend is not repainted (`hotEdOn` in `hiLegendNow` / `ivShow`).
 - **Stands, not hexagons** (`neHotStands`): matching cells that touch (res-11 parents, one ring) are one
   stand. Levels res 5…9 group WHOLE stands by the hexagon of their key and put the mark at the centroid;
   a cell-exact list (≤ `neHotStandMax` ids) ends in the stands themselves (`stand:true`). A sample keeps a
