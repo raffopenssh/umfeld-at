@@ -1639,8 +1639,9 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
 
 Opt-in switch in the head of the change strip (after the scope; `large` · `labels`), state in the share link:
 `;spikes` (with names) / `;spikes=plain` (no labels); it implies `;change`. A spike stands over every connected
-piece of confirmed change ≥ 50 res-12 cells (≈ 1.5 ha) whose cells went mostly to something other than forest
-(gain ≥ 10 % of the cell; structure counts as built) — big land conversion projects, visible from the national
+piece of confirmed change ≥ 50 res-12 cells (≈ 1.5 ha) whose cells went to a man-made use: structure, built, road or other (pits, landfills)
+(their gain ≥ 10 % of the cell and the cell's largest; structure counts as built; forest, grassland, alpine,
+water and arable never spike). The label's area is the m² that changed use, not cells × cell size — big land conversion projects, visible from the national
 view. Height = cells of the piece inside the strip's window, so spikes grow while the strip plays. Labels reuse
 the spots' naming (`hotName`/`hotAdm`/toponyms): place, then area `→ group`. The spike is screen-constant at every
 zoom: close in it stands on the piece it names (a tap zooms only while the piece is narrower than `CS_OUT` px).

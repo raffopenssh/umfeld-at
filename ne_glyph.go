@@ -396,7 +396,7 @@ func neGlyphBuild(agg *neGlyphAgg, obsKGs []string, now time.Time) *neGlyph {
 	// confirmed / candidate change cells → res-7 parents (only the few KGs
 	// that have any; a cell with a confirmed row counts as confirmed only)
 	chg, cand := map[uint64]int{}, map[uint64]int{}
-	bigCells := map[h3.Cell]neGlyphBigCell{} // confirmed, not to forest: the clusters' spikes (ne_glyph_chgspike.go)
+	bigCells := map[h3.Cell]neGlyphBigCell{} // confirmed, to man-made use: the clusters' spikes (ne_glyph_chgspike.go)
 	for _, kg := range neChangeKGs() {
 		if s, ok := neChangeSummaryOf(kg); !ok || (s.Confirmed.Cells == 0 && s.Candidate.Cells == 0) {
 			continue
@@ -429,10 +429,10 @@ func neGlyphBuild(agg *neGlyphAgg, obsKGs []string, now time.Time) *neGlyph {
 			}
 			if isConf {
 				conf[row.Cell] = true
-				if k, ok := neChunkKey(row.Cell); ok && len(row.To.At) >= 10 && true {
-					if g, ok := neGlyphBigQualifies(row.DLU, neCellAreaM2(k)); ok {
+				if k, ok := neChunkKey(row.Cell); ok && len(row.To.At) >= 10 {
+					if g, m2, ok := neGlyphBigQualifies(row.DLU, neCellAreaM2(k)); ok {
 						if day := row.To.At[:10]; day >= bigCells[h3.Cell(k)].Day {
-							bigCells[h3.Cell(k)] = neGlyphBigCell{Pass: row.Pass, Day: day, G: g}
+							bigCells[h3.Cell(k)] = neGlyphBigCell{Pass: row.Pass, Day: day, G: g, M2: m2}
 						}
 					}
 				}
