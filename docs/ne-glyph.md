@@ -1116,12 +1116,31 @@ from the soak's `frames keep coming` line (it also lists every running animation
 loop it 5× in a scenario file. (3) `scripts/glyph_stall_rate.sh 4 sc.js` for the base rate, then the same with
 `KX=tr`, `KX=wc` and `CSS='<selector>{transition:none!important}'` per element in the `running` list — one
 background job, read the rates.
-**State 2026-12-08 (OPEN, cause not found):** the street-level → KG-card jump (`#kg=40137;full;trees=h;z=4000` →
-`#kg=40137;open`, looped 5×) lost its frames 5 in 6 in the ~10 min after a deploy (server warming at 50–70 % CPU) and
-while a forgotten headless tab burned a core; 0 in 3 later on the same build. It is not in the page diff since the
-last passing soak. In the bad window `KX=tr` and `KX=wc` gave 0 in 6. Removing the tree canvas's fade + `will-change`
-did NOT help (5/6, reverted), nor did scoping rules to the `.jmp` frames. Plain CPU load does not reproduce it
-(`LOAD=2`: 0 in 3) — the suspect is slow tile answers from a warming server, untested.
+**State 2026-12-08 (CLOSED — the depth rule).** The stall was never one element. Chromium runs every transition or
+animation of `opacity` / `transform` on the compositor: the element becomes a layer in **user units** rastered at the
+scale of the moment, and *everything painted above it* a second layer (reason `Overlap`) with the extent of the whole
+map. Measured with `LAYERS=1` (below), on every visit, stall or not: the selection veil fading in at z 4000 =
+two layers of 7 988 417 × 4 116 187 px; one tile fading in = an Overlap layer of 2 643 672 × 1 354 523 px; overlays
+toggled at z 250 = 499 276 × 257 262 px. Now and then the compositor spins on one of them (1 run in 3 … 1 in 12,
+more on a busy machine) — the "open" stall of the morning, the marker-toggle stall of the afternoon, and both
+stalls of 2026-11-30 are this one fault, each time cured for one element.
+**THE DEPTH RULE** (CSS beside `svg.glyph.jmp` in `ne_glyph.go`): (1) at full resolution (`svg.hi`, `svg.z-nr`)
+only `fill-opacity`, `stroke-opacity` and `--ga` may transition — every `transition:opacity` of a group, overlay or
+outline snaps there; without full resolution the zoom ends at ZMAX and the fades stay. (2) What has to move at
+depth — tile fade-in, tree rings (`trin`/`trwv`/`trbr`), ping, placeholder pulse — animates the **registered
+number** `--ga` (`--gs` for scale) and reads it as `opacity:var(--ga)`: style → paint on the main thread, no layer.
+**A new fade inside the map writes `--ga`, never `opacity`.** After the fix the largest layer inside the map is the
+view itself (≈ 660 × 340 px) in all four scenarios. Guard: `m.jump` check *deep: nothing in the map animates
+opacity/transform at full resolution* — every frame through marker toggles at z 4000 and overlay toggles at z 250,
+`getAnimations()` must hold no running opacity/transform effect. It is deterministic; the frame counts beside it are not.
+**`LAYERS=1`** (probe): watches the CDP layer tree through the whole scenario and prints the largest extent each
+layer ever had, in px on screen, with its compositing reason. **Use this before any rate**: a layer of 100 000s of
+px IS the fault whether or not this run stalled, one run answers, and a fix is proven by the layer being gone —
+no base rate, no contended machine needed. Rates (`glyph_stall_rate.sh`) only for what leaves no layer behind.
+**The probe used to poison its own measurements:** it killed the browser process alone; the renderer of a
+*stalled* page survived and burned a core, so every run after a stall was measured on a contended machine (the
+"forgotten tab" of the morning, 5 in 6 → 0 in 3). It now kills the process group. `pgrep -x headless-shell` (not
+`-f`: that matches the shell that runs it) must be empty before measuring.
 **Rates lie when the machine state changes under them:** before measuring, `ps aux --sort=-%cpu | head -4` (kill the
 browser tool's leftover renderer), interleave a control run in EVERY round, and do not run a soak in the first
 ~10 min after a deploy. `LOAD=n` adds n busy loops beside the probe.
@@ -1156,7 +1175,7 @@ and settles again. The order that works, each step seconds, never a second full 
    millions of px, or one whose tilings sit far from its ideal scale, is the culprit.
 5. **Guard** — the scenario that stalled becomes a case of `m.jump` (or a new soak step) before the fix goes in.
 
-Probe env in one line: `URL VIEW DESKTOP FLAGS KX PARAMS STALL ONSTALL=exit|wait TRACE MAXS CPU CHROME PORT QUIET`.
+Probe env in one line: `URL VIEW DESKTOP FLAGS KX PARAMS STALL ONSTALL=exit|wait TRACE LAYERS MAXS CPU CHROME PORT QUIET`.
 Timeline output = one digit per second (9 = ≥ 54 fps, 0 = none) + the hash, so a half-dead page shows too.
 
 **The stall of 2026-11-30 (scale jump with a fade running) — a page bug, fixed.** Full soak on a phone

@@ -84,8 +84,9 @@ const PRE=`(async()=>{const G=window.neGlyph,sl=ms=>new Promise(r=>setTimeout(r,
 
 (async()=>{
  const prof=fs.mkdtempSync(path.join(os.tmpdir(),'glyph-soak-'));
- const ch=spawn(CHROME,BASE.concat((E.FLAGS||'').split(/\s+/).filter(Boolean),['--remote-debugging-port='+PORT,'--user-data-dir='+prof,'about:blank']),{stdio:'ignore'});
- let code=1;const bye=()=>{try{ch.kill('SIGKILL')}catch(e){}try{fs.rmSync(prof,{recursive:true,force:true})}catch(e){}process.exit(code)};
+ /* detached = its own process group, killed as a group: SIGKILL on the browser process alone leaves a renderer whose compositor spins (a stalled run!) behind at 100 % of a core — and every later run on this machine is measured beside it */
+ const ch=spawn(CHROME,BASE.concat((E.FLAGS||'').split(/\s+/).filter(Boolean),['--remote-debugging-port='+PORT,'--user-data-dir='+prof,'about:blank']),{stdio:'ignore',detached:true});
+ let code=1;const bye=()=>{try{process.kill(-ch.pid,'SIGKILL')}catch(e){}try{ch.kill('SIGKILL')}catch(e){}try{fs.rmSync(prof,{recursive:true,force:true})}catch(e){}process.exit(code)};
  process.on('SIGINT',bye);process.on('SIGTERM',bye);
  try{
   let t;for(let i=0;i<60&&!t;i++){try{t=(await(await fetch('http://127.0.0.1:'+PORT+'/json')).json()).find(x=>x.type==='page')}catch(e){}if(!t)await sleep(250)}
@@ -116,6 +117,9 @@ const PRE=`(async()=>{const G=window.neGlyph,sl=ms=>new Promise(r=>setTimeout(r,
    return'   '+L.length+' layers, '+(px*V[3]*V[3]*4/1048576).toFixed(0)+' MB if all were rastered at device scale\n'+out.join('\n')};
   const threads=()=>{try{const kids={};execSync('ps -eo pid=,ppid=').toString().split('\n').forEach(l=>{const m=l.trim().split(/\s+/);if(m[1])(kids[m[1]]=kids[m[1]]||[]).push(m[0])});const all=[],walk=p=>{all.push(p);(kids[p]||[]).forEach(walk)};walk(String(ch.pid));
     const o=execSync('top -H -b -n 2 -d 1 -p '+all.slice(0,20).join(',')+' | awk \'/^top/{n++} n==2 && $1 ~ /^[0-9]+$/ && $9+0>15 {print "   " $9 "% cpu  " $12 " " $13 "  (tid " $1 ")"}\'').toString().trimEnd();return o||'   (no thread above 15 % cpu)'}catch(e){return'   (top failed: '+e.message.split('\n')[0]+')'}};
+  /* LAYERS=1: the layer tree watched through the whole scenario — the largest extent each node's layer ever had, in CSS px on screen. Deterministic where a stall is a rate: a layer of 100 000s of px IS the fault, whether or not this run stalled on it */
+  const lmax={};if(E.LAYERS){evs['LayerTree.layerTreeDidChange']=p=>{for(const l of p.layers||[]){const a=l.transform?Math.abs(+l.transform[0])||1:1,w=l.width*a,h=l.height*(l.transform?Math.abs(+l.transform[5])||1:1),k=(l.backendNodeId||0)+'/'+l.layerId;if(!lmax[k]){lmax[k]={w,h,a,why:''};if(w*h>4e6)send('LayerTree.compositingReasons',{layerId:l.layerId},2000).then(r=>{if(r.result)lmax[k].why=(r.result.compositingReasonIds||r.result.compositingReasons||[]).join(',')})}else if(w*h>lmax[k].w*lmax[k].h){lmax[k].w=w;lmax[k].h=h;lmax[k].a=a}}};await send('LayerTree.enable',{},3000)}
+  const layersSeen=async()=>{const ks=Object.keys(lmax).sort((x,y)=>lmax[y].w*lmax[y].h-lmax[x].w*lmax[x].h).slice(0,10),out=[];for(const k of ks){let who='(no node)';if(parseInt(k)){const d=await send('DOM.describeNode',{backendNodeId:parseInt(k)},2000);const n=d.result&&d.result.node;if(n){const at=n.attributes||[],ci=at.indexOf('class');who=n.nodeName.toLowerCase()+(ci>=0?'.'+at[ci+1].replace(/ /g,'.'):'')}else who='(node gone)'}out.push('   '+String(Math.round(lmax[k].w)).padStart(9)+' × '+String(Math.round(lmax[k].h)).padEnd(9)+' px  scale '+lmax[k].a.toFixed(1)+'  '+who+(lmax[k].why?'  ['+lmax[k].why+']':''))}return out.join('\n')};
   let seen=0,line='',lineHash='',zero=0,stalls=[],inStall=false,t0=Date.now(),sec=0;
   const flush=()=>{if(line&&!QUIET)console.log(String(sec-line.length).padStart(4)+'s '+line.padEnd(10)+' '+lineHash.slice(0,90));line=''};
   for(;;){
@@ -136,6 +140,7 @@ const PRE=`(async()=>{const G=window.neGlyph,sl=ms=>new Promise(r=>setTimeout(r,
    if((Date.now()-t0)/1000>MAXS){flush();console.log('MAXS '+MAXS+' s reached');break}
   }
   await traceEnd();
+  if(E.LAYERS&&code!==2)console.log(' layers seen (largest extent per node over the run):\n'+await layersSeen());
   const out=await ev("(function(){var o=window.__probe.out;return typeof o==='string'?o:JSON.stringify(o)})()",5000);
   if(code!==2||out)console.log('\n'+(out==null?'(no result yet)':out));
   if(stalls.length)console.log('\nstalls: '+stalls.map(s=>s.at+' s'+(s.s?' for '+s.s+' s':' (still on)')+' at '+s.hash.slice(0,60)).join(' · '));

@@ -82,7 +82,7 @@ export async function run(o) {
   wantDom('dom.dots held=json', dHeld === held, [dHeld, held]);
   const agedOut = C.filter(c => c[2] > 0 && c[5] >= D.fresh_hours && c[5] < D.fresh_hours + 0.5).length; /* the page's SVG was built up to a memo lifetime before the JSON: cells that crossed the fresh window in between are still fresh dots on the page (a peer burst 6 h ago ages out in one go) */
   wantDom('dom.dots fresh≈json', dFresh >= freshN - Math.max(3, freshN * 0.05) && dFresh <= freshN + Math.max(3, freshN * 0.05) + agedOut, [dFresh, freshN, agedOut]); /* age_h is rounded in the JSON */
-  wantDom('dom.dots halo=confirmed change', dHalo === chgCells, [dHalo, chgCells]); /* the halo lifts confirmed cells only; a candidate stands on its pale dot */
+  wantDom('dom.dots no halo', dHalo === 0, dHalo); /* 06f50b6: size carries the amount, the halo under confirmed cells is gone — and stays gone */
   wantDom('dom.dots empty=json', dEmpty === unheld, [dEmpty, unheld]);
   wantDom('dom.dots observed=json', dObs === obsN, [dObs, obsN]);
   wantDom('dom.dots change cells=json', dChg === chgCells, [dChg, chgCells]);
@@ -467,7 +467,12 @@ export async function jump(kg, o) {
   { const ll = G.locate().center || [16.24589, 48.00721], hp = '#pt=' + ll[0].toFixed(5) + ',' + ll[1].toFixed(5) + ';pn=soak;full;trees=h;z=4000';
     await G.go(hp); await G.settled(SET); const g = svg.querySelector('g.pt'), cs = g ? getComputedStyle(g) : null, tp = cs ? cs.transitionProperty + ' ' + cs.transitionDuration + ' opacity ' + cs.opacity : ''; /* the default 'all 0s' is no fade */
     want(P + 'marker: its group does not fade as a layer (no timed transition, opacity 1 on g.pt)', !!cs && !/[1-9]/.test(cs.transitionDuration) && cs.opacity === '1', tp);
+    /* THE DEPTH RULE, checked itself (deterministic — the stall it causes is a rate, 1 run in 3 to 1 in 12): at street level nothing inside the map runs a transition or animation of opacity / transform (compositor layers in user units; --ga / paint properties instead). Sampled every frame through the toggles: selection veil, tile fade-in, ping, marker, tree rings all pass by here */
+    const bad = {}, deepSee = () => { if (!svg.classList.contains('z-nr') && !svg.classList.contains('hi')) return; for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (!t || a.playState !== 'running' || !(t === svg || svg.contains(t))) continue; const ps = a.transitionProperty ? [a.transitionProperty] : Object.keys((a.effect.getKeyframes()[0]) || {}); for (const q of ps) if (/^(opacity|transform|scale|rotate|translate|filter)$/.test(q)) bad[q + ' ' + t.tagName.toLowerCase() + '.' + String(t.getAttribute('class') || '').replace(/ /g, '.')] = 1; } };
+    let seeOn = true; (async () => { while (seeOn) { deepSee(); await new Promise(r => requestAnimationFrame(r)); } })();
     let lo = 99; for (let i = 0; i < 3; i++) { G.go('#kg=' + kg + ';full;trees=h;z=4000'); await sleep(120); G.go(hp); const n = await framesIn(1000); lo = Math.min(lo, n); }
+    /* the same at mid depth: overlays switched on and off at z 250 (before the rule: an Overlap layer of 500 000 px) */ G.go('#kg=' + kg + ';v=obs;full;relief;ortho;trees;z=250'); await sleep(900); G.go('#kg=' + kg + ';v=chg;full;z=250'); await sleep(700); G.go(hp); await sleep(300);
+    seeOn = false; want(P + 'deep: nothing in the map animates opacity/transform at full resolution', !Object.keys(bad).length, Object.keys(bad).slice(0, 8));
     seen.push(lo); if (!want(P + 'marker toggled at street level: frames keep coming', lo >= 4, { frames_in_1000ms: lo })) { const w = await framesBack(240000); R.lines.push('  frames ' + (w < 0 ? 'still gone after 240 s' : 'back after ' + w + ' ms')); } await G.settled(SET); }
   await G.go(h0 || '#'); await G.settled(SET);
   if (o._want) return null;
