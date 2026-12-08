@@ -142,7 +142,7 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   open, bins, pending, cells, match, ext, ignored, readout}`.
 - **Overview**: `faceD(i)` hex path · `buildHex` · `cull` · `blend` (dots ↔ faces by zoom) ·
   `card(c)` res-7 card · `kgCard()` · `kgAgg()` · `cellsInBox` · `near` · `hexAt`.
-- **Full res**: `hiLOD()` (z ≥ 300 → 1, ≥ 110 → 0, else 2) · `hiWant(lod)` tiles for the view
+- **Full res**: `hiLOD()` (z ≥ 300 → 1, ≥ 110 → 0, else 2 — but 0 already below 110× when `hiFine()`: one LOD-2 tile px would be stretched over ≥ `HI_PX` = 2 device px, i.e. the near end of LOD 2 on a wide 2× screen, where cells were blocks and the filter's edge a staircase; a phone stays on 2. What the TREES are drawn as does not follow the tile LOD: `hiSheet()` = z < 110 → cell sheet, else crowns; the card stays where it was put as a FRACTION of the figure — `movedFit()` — and `ivLift()` lifts the loading note only when the card stands in its corner; relief spikes carry a shine, `.sh` halo + `.sl` lit flank, so one reads on ground of its own colour) · `hiWant(lod)` tiles for the view
   · `hiTile(t,v)` fetch + `<image>` (meta from `X-NE-Tile` into `e.m`; 204 → `e.ok` with no
   image, except `down=1` (subsidy peer) = a failed tile; `HI_KEEP` eviction) · `hiCull` (also hides a sub tile of another LOD once covered) · `hiView(now)` (debounced: base + view + overlays) ·
   `hiSum(v)` legend sums · `hiLegendHTML0/hiLegendHTML/hiLegend` (`.lg12`; relief and subsidy

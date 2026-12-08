@@ -409,7 +409,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     relief → trees. The card reorders its sources: change first when on, then the profile's source.
   2a Full resolution ("full" button, ;full in the link): the declared product at native res 12 as PNG tiles
     from /ne/glyph/tile — enabled only once the view is zoomed ≥ 8× (the button never moves the view);
-    LOD by zoom: lod=2 (0.1° tiles) from 8×, lod=0 (0.025°) from 110×, lod=1 (0.01°) from 300×, up to 900×;
+    LOD by zoom: lod=2 (0.1° tiles) from 8×, lod=0 (0.025°) from 110× (earlier on a screen so wide or dense that a lod=2 pixel would show), lod=1 (0.01°) from 300×, up to 900×;
     the res-7 dots/faces step back under it and the pointer picks the res-12 cell via /ne/glyph/cell?lon=&lat=.
     Under full res the selected KG / pinned res-7 cell shows as a white veil (55 %) over everything else
     instead of an outline; for a KG the veil follows its exact res-12 outline (/ne/glyph/kg), not the res-7 hexagons.

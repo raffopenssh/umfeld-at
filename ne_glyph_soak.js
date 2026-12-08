@@ -306,7 +306,7 @@ async function layersOf(X, P, s, e) {
     if (e.time) { want(P + ' time loaded', !!s.timeLoaded, s.timeLoaded); const strip = document.querySelector('.glyph-time'); want(P + ' time strip', !!strip && !strip.hidden && strip.classList.contains('on') && !!strip.querySelector('.tl-b.in'), strip && strip.className); if (s.change && s.lod != null) { const ct = s.tiles.filter(t => t.on && t.v === 'chg'); want(P + ' time tiles', ct.every(t => t.k.indexOf('~' + e.time) > 0), ct.map(t => t.k)); } }
     const fullExp = e.full === undefined ? true : e.full;
     want(P + ' full', fullExp == null || s.full === fullExp, s.full);
-    want(P + ' lod', e.lod == null || s.lod === e.lod, s.lod);
+    want(P + ' lod', e.lod == null || s.lod === e.lod || (e.lod === 2 && s.lod === 0 && s.sheet) /* a screen that would show the wide tile's pixels draws LOD 0 below 110× too (hiFine); the trees stay the cell sheet there */, s.lod);
     want(P + ' not stuck', !s.loading && !s.applying && s.left === 0 && s.reliefLeft === 0 && !(s.orthoLeft > 0) && !s.refits, { loading: s.loading, applying: s.applying, left: s.left, reliefLeft: s.reliefLeft, orthoLeft: s.orthoLeft, refits: s.refits, animating: s.animating });
     if (s.animating) X.warn.push(P + ' fly animation still running after settle ' + str({ fly: s.fly, tour: s.tour, z: Math.round(s.z), hash: s.hash }));
     const on = s.full ? s.tiles.filter(t => t.on && t.k.split('/')[1] === String(s.lod)) : [];
@@ -322,8 +322,8 @@ async function layersOf(X, P, s, e) {
     want(P + ' roads', !!s.roads === !!e.roads, s.roads);
     if (e.roads && s.full) want(P + ' roads tiles = base', rd.length === base.length && rd.every(t => t.ok), { rd: rd.length, base: base.length });
     want(P + ' trees', !!s.trees === !!e.trees, s.trees);
-    if (e.trees && s.full && s.lod !== 2) want(P + ' apex tiles = base', ap.length === base.length && ap.every(t => t.ok), { ap: ap.length, base: base.length });
-    if (e.trees && s.full && s.lod === 2) { const tt = on.filter(t => t.v === 'tree'), far = !!document.querySelector('svg.glyph .tro path') /* all of LOD 2 is the cell sheet (v=tree tiles, ne_glyph_trs.go, 2026-11-26); the stand sheet is the overview's */; want(P + ' cell sheet at lod 2 (tree tiles), no stand sheet', !far && tt.length > 0 && !!document.querySelector('svg.glyph .hi .ov-trs image'), { tree: tt.length, sheet: far }); }
+    if (e.trees && s.full && !s.sheet) want(P + ' apex tiles = base', ap.length === base.length && ap.every(t => t.ok), { ap: ap.length, base: base.length });
+    if (e.trees && s.full && s.sheet) { const tt = on.filter(t => t.v === 'tree'), far = !!document.querySelector('svg.glyph .tro path') /* all of LOD 2 is the cell sheet (v=tree tiles, ne_glyph_trs.go, 2026-11-26); the stand sheet is the overview's */; want(P + ' cell sheet at lod 2 (tree tiles), no stand sheet', !far && tt.length > 0 && !!document.querySelector('svg.glyph .hi .ov-trs image'), { tree: tt.length, sheet: far }); }
     want(P + ' relief', !!s.relief === !!e.relief, s.relief);
     want(P + ' ortho', !!s.ortho === !!e.ortho, s.ortho);
     if (e.ortho && s.full) want(P + ' ortho tiles on screen', document.querySelectorAll('svg.glyph .hi .ov-ortho image').length > 0, s.orthoZ);
