@@ -1551,8 +1551,12 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   slot), so one frame = one kept count however often the link is opened. A selection, when made, takes over (`hotSel`).
   **The frame is shown like a named area**: outside it the map is whitened (`hotFr`: `.hotfr`, a rounded window, same
   wash as `.veil`), and the find box holds a tag *frame · W × H km* (`tagList`, `TAG_I.fr`) whose × — or the box's × —
-  leaves it (`hotLeave`). The line starts with the frame sign (tap = show all of it) and, once the view has left the
-  frame, ends with *reframe ›* (`hotMoved`: count this view instead; the link token follows).
+  leaves it (`hotLeave`). The line starts with the frame sign (lucide *scan*) — a button that never moves the
+  map; it brings the count to the view, the "search this area" pattern (`hotFSt`): view inside the frame → the sign
+  alone, tap = count just this view; uncounted ground on screen → accent + the words *count this view*; frame =
+  view → lit, tap takes the frame off (`hotLeave`; not within 0.7 s of a recount). Seeing all of the frame is a tap
+  on its tag in the find box (`hotFit`, tag field `go`). The legend's
+  filter line wears the tool bar's funnel (`svg.fi`).
 - **Stands, not hexagons** (`neHotStands`): matching cells that touch (res-11 parents, one ring) are one
   stand. Levels res 5…9 group WHOLE stands by the hexagon of their key and put the mark at the centroid;
   a cell-exact list (≤ `neHotStandMax` ids) ends in the stands themselves (`stand:true`). A sample keeps a
