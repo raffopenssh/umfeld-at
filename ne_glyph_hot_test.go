@@ -108,6 +108,10 @@ assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9).map(function(p){return p.n}
 assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9,null,function(p){return p.n!=='C'}).map(function(p){return p.n}),['A','B'],'outside the selection: no name, and no room taken');
 var big={edge:17,x:[],y:[],n:[]},fine={edge:6.4,x:[],y:[],n:[]};for(var i=0;i<HOT_N+5;i++){fine.x.push(i%50);fine.y.push(i/50|0);fine.n.push(1)}big.x=[1];big.y=[1];big.n=[HOT_N+5];
 assert.strictEqual(hotPlan([big,fine],3,0,0,100,100).li,0,'too many marks: the coarser level');
+var NM={'80301':'Dornbirn','80207':'Bregenz','803':'Dornbirn','802':'Bregenz','8':'Vorarlberg','7':'Tirol'},nf=function(k){return NM[k]||''},rep=function(c,n){var o=[];while(n--)o.push(c);return o};
+assert.deepStrictEqual(hotAutoOf(rep('80301',9).concat(rep('80207',1)),nf),['Dornbirn',5]);assert.deepStrictEqual(hotAutoOf(rep('80301',6).concat(rep('80207',4)),nf),['Dornbirn \u2013 Bregenz',5]);
+assert.deepStrictEqual(hotAutoOf(rep('80301',3).concat(rep('80302',3),rep('80303',3),rep('80207',1)),nf),['Dornbirn',3],'three Gemeinden: their Bezirk');
+assert.deepStrictEqual(hotAutoOf(rep('80301',3).concat(rep('80401',3),rep('80101',2),rep('70801',2)),nf),['Vorarlberg \u2013 Tirol',1]);assert.deepStrictEqual(hotAutoOf([],nf),['',0]);assert.deepStrictEqual(hotAutoOf(rep('10101',3).concat(rep('30101',3),rep('60101',3)),nf),['\u00d6sterreich',0]);
 `
 	if err := os.WriteFile(p, []byte(neGlyphHotCoreJS+h), 0o644); err != nil {
 		t.Fatal(err)

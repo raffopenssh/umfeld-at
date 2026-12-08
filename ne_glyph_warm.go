@@ -217,7 +217,7 @@ func neWarmCanonHash(h string) string {
 				ownPos = true
 			}
 			continue
-		case "q", "dbg", "trace", "export", "info", "min":
+		case "q", "dbg", "trace", "export", "info", "min", "fold":
 			continue // a search term, the operator's tokens, the state of the card: none of them moves a picture
 		}
 		out = append(out, t)

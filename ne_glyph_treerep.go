@@ -54,7 +54,6 @@ const neGlyphTreeRepCSS = `
 .glyph-tip .tr .mz .stp{margin:0}.glyph-tip .tr .mz .stp button.n{min-width:5.2em}.glyph-tip .tr .mz.ed input{width:4.2em;margin:0}.glyph-tip .tr .mz.ed>span{margin:0;color:var(--mut)}.glyph-tip .tr .mz.ed button.go{margin-left:.6em}
 .glyph-tip .tr .rw .vl.mv>span.mm{display:flex;flex-wrap:wrap;flex:1 1 100%;gap:.2em .3em;margin:0;font-size:var(--fz2)}
 .glyph-tip .hd.th b{flex:0 0 auto}.glyph-tip .hd.th .age{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.glyph-tip.x.min .glyph-x{display:none}.glyph-tip.x.min .glyph-mn{right:.15em}
 .glyph-tip .tr button.u{position:relative}.glyph-tip .tr button.u .cd{position:absolute;left:.3em;right:.3em;bottom:1px;height:1.5px;border-radius:1px;background:currentColor;opacity:.55;transform:scaleX(0);transform-origin:0 50%;pointer-events:none}
 @media(max-width:640px),(hover:none) and (pointer:coarse){figure.glyph.fs .glyph-tip.x:not(.min):has(.tr){max-height:min(50%,24em)}}
 @media(hover:none) and (pointer:coarse){.glyph-tip .tr button{min-height:2.2em;padding-left:.6em;padding-right:.6em}.glyph-tip .tr .stp button{min-width:2.6em}.glyph-tip .tr input{min-height:2em;font-size:16px}}

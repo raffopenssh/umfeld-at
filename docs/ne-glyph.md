@@ -357,6 +357,17 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   approach; `zoomTo` (find, reset, links, ⤢) drops it — programmatic moves never meet it. Rubber stays
   ≥ `HI_MIN`, so `hiOff` cannot fire inside the band. Haptic tick (`navigator.vibrate(6)`) on pinch
   contact where the browser has it. `neGlyph.hump()` → `{z,arm,v,n}`.
+- **Two folds, every card the same** (`ne_glyph_hot.go`: `ivcDeco`, `ivcSet`, `mnDeco`; legend sheet, cell, KG, area, frame):
+  (1) the **in-view part** — the first heading that is not a title (`.ivc-h`, "in view · …") opens with a disclosure chevron on its
+  LEFT (down = open, right = folded; the whole heading is the target, 2 em on touch); class `ivc` on the card, so redraws keep it;
+  the reader's choice sticks (`neg-ivc`), a link carries it as `;fold`. (2) the **window chevron** `.glyph-mn` (`;min`) folds the
+  card to ONE line: name · what it is (the sub line without the name repeated; gives way first — under 5 em it leaves whole
+  instead of standing as two letters) · funnel + `N of M` of the result block (`.mnx`, written by `mnDeco` after every redraw).
+  **Nothing that stays moves**: ×, chevron and dock keep their place folded or not (one row, one make: svg, same box and stroke),
+  and the floating in-view / frame card holds its TOP once folded by hand (`ivHold` → `iv.hy`; it grows and shrinks at the lower
+  edge, back to the corner only when it no longer fits). A frame's card has a title row like a named area's (`.sh.rs.fh` +
+  `.sub.fhs`), so it folds to the same line; its name is the reader's (`;fn=`) or automatic (`hotAuto`: Gemeinde / Bezirk / Land
+  holding 85 % of the frame, a toponym for a narrow one — never in the link).
 - **Card buttons** (`.glyph-tip`, right of the header): dock toggle `.glyph-dk` (desktop; `;below`), minimiser
   `.glyph-mn` (phones/touch, docked desktop cards and every full-screen card; `;min`; folds to the header line, header or chevron unfolds,
   undocking unfolds), × `.glyph-x` (`dismiss` — **always a close, in full screen too**; the way back is the ⓘ in-view note in the
@@ -981,7 +992,7 @@ so the first reader of a copied link waited for every tile to render again. Now:
     tree tiles, 2026-12-03): lists from an older page warmed keys nobody asks;
   - **veils to the end** — a `v=flt` tile answered over bins still building (`pend` / `late` in `X-NE-Tile`) is not kept
     by the server; the replay asks it again with `ow=<pend>.<late>` (below) every 15 s, ≤ 20 rounds, until it is.
-  One link = one entry: `neWarmCanonHash` unescapes tokens (`sl%3E=26.6` = `sl>=26.6`) and drops `info` / `min`; the
+  One link = one entry: `neWarmCanonHash` unescapes tokens (`sl%3E=26.6` = `sl>=26.6`) and drops `info` / `min` / `fold`; the
   store folds older duplicates on load (`merged`). The log line appears when something was rendered; `debug/inflight` →
   `ne_warm` has `runs`, `last_held`, `last_rendered`, `last_over_budget`, `last_veils_building`. A device class never
   seen for a link is synthesised from the other

@@ -698,6 +698,21 @@ export async function ux(o) {
   if (nP != null) want(P + 'count: the page says the server figure', nP === nA, { page: F.readout, api: nA });
   want(P + 'where line offers the map (“show on map”, off)', !!hb('t') && /show on map/.test(hb('t').textContent) && hb('t').getAttribute('aria-pressed') === 'false' && !/where\s*where/i.test(hwT()), hwT());
 
+  /* the in-view part folds under the result block (every card the same handle); the link carries ;fold */
+  { const tp = q('.glyph-tip'), ib = () => q('.glyph-tip .lg12 > .ivc-h .ivc-b'), was = tp.classList.contains('ivc');
+    if (ib()) { if (was) { ib().click(); await sleep(400); }
+      const rows = () => [...tp.querySelectorAll('.lg12 > .ivc-h ~ *')].filter(e => e.offsetParent).length, n0 = rows(); ib().click(); await sleep(400);
+      want(P + 'in view folds: rows gone, result block stays, ;fold in the link', tp.classList.contains('ivc') && rows() === 0 && n0 > 0 && !!q('.lg12 .rsb') && ib().getAttribute('aria-expanded') === 'false' && /;fold(;|$)/.test(location.hash), { n0, rows: rows(), hash: location.hash });
+      ib().click(); await sleep(400); want(P + 'in view unfolds again', !tp.classList.contains('ivc') && rows() === n0 && !/;fold/.test(location.hash) && ib().getAttribute('aria-expanded') === 'true', { rows: rows(), hash: location.hash });
+      if (was) { ib().click(); await sleep(300); }
+      /* the window chevron: one line (name · kind · funnel count), and the controls that stay do not move */
+      const mnB = q('.glyph-mn'), xB = q('.glyph-x'), at = e => { const r = e.getBoundingClientRect(); return e.offsetParent ? Math.round(r.left) + ',' + Math.round(r.top) : ''; };
+      if (mnB && mnB.offsetParent && !tp.classList.contains('min')) { const p0 = [at(mnB), at(xB), at(tp).split(',')[1]]; mnB.click(); await sleep(600);
+        const mc = q('.glyph-tip .mnx .mc'), p1 = [at(mnB), at(xB), at(tp).split(',')[1]];
+        want(P + 'folded card: one line with the count, × and chevron where they were', tp.classList.contains('min') && !!mc && /\d.* of \d/.test(mc.textContent) && tp.offsetHeight < 60 && p0.join() === p1.join() && /;min(;|$)/.test(location.hash), { p0, p1, h: tp.offsetHeight, line: mc && mc.textContent, hash: location.hash });
+        mnB.click(); await sleep(600); want(P + 'folded card unfolds in place', !tp.classList.contains('min') && [at(mnB), at(xB)].join() === p0.slice(0, 2).join(), { p0, now: [at(mnB), at(xB)] }); } }
+    else want(P + 'in view heading carries the fold handle', false, G.legend().slice(0, 120)); }
+
   /* ── 2. ;spots — the spike map of the finished count ── */
   const tree0 = G.state().trees; if (hb('t')) hb('t').click(); F = await fw(true); await sleep(500); let sp = G.spots(); s = G.state();
   const hov = q('svg.glyph-hov'), spk = () => hov ? hov.querySelectorAll('g.hot path').length : 0, lv = sp.levels, nSt = lv.length ? lv[lv.length - 1][1] : 0;
