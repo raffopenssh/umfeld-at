@@ -666,7 +666,7 @@ export async function offline(hash, o) {
    scenario: a Gemeinde × a tree-height filter. One result for selection × filter (page = /glyph/area = /stats/unit, cell for cell), the where
    line and the spike map (;spots: floor, levels, walk, order, labels, hand-over to the veil), place names (;names on the roads button), a long
    count that says how long it takes instead of “…” (a Bezirk; {long:false} skips), a giant that asks for a key, the export menu (links carry
-   the selection × filter, never a key) and full screen (× reachable, height scale clear of the card). run() includes it unless {ux:false}.
+   the selection × filter, never a key), the first press on a card control + the card's corner ({press:false} skips) and full screen (× reachable, height scale clear of the card). run() includes it unless {ux:false}.
    o.adm (61630), o.bezirk (616), o.land (6), o.f ('ht>=50') pick other units. */
 export async function ux(o) {
   o = o || {}; const G = window.neGlyph; if (!G) return 'FAIL no window.neGlyph — run on the landing page /';
@@ -781,6 +781,47 @@ export async function ux(o) {
       want(P + 'full screen: the scale is inside the picture and not under the card', a.width > 60 && a.top >= fr.top - 1 && a.bottom <= fr.bottom + 1 && a.left >= fr.left - 1 && !hit, { scale: [a.left, a.top, a.right, a.bottom], card: b && [b.left, b.top, b.right, b.bottom], fig: [fr.top, fr.bottom] }); }
     fx.click(); await until(() => !fig.classList.contains('fs'), 4000); await sleep(300);
     want(P + 'full screen × leaves it: no fs, no ;screen', !fig.classList.contains('fs') && !/;screen/.test(hNow()), { cls: fig.className, hash: hNow() });
+  }
+
+  /* ── press: a control of the card answers the FIRST press, and the card holds still (2026-12-08) ──
+     A field trace (Safari) showed pointerdown + pointerup on “show on map” and no click: the card had been redrawn in between. (a) a press whose
+     control is replaced mid-press is carried out on its twin, once; (b) a press that does get its click is not carried out twice; (c) a drag off
+     the control, a long hold and a pointercancel do nothing; (d) the floating in-view card keeps its bottom edge while the view loads and after
+     (the status note stands over it, never under it). Synthetic pointer events: the net reads pointerdown/up of any origin, clicks only trusted. */
+  if (o.press !== false) {
+    await go(`#${A};full;f=${TF}`); await fw();
+    const tipE = q('.glyph-tip'), inr = tipE.firstElementChild, on = () => G.spots().on;
+    const pe = (t, el, x, y) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0, clientX: x, clientY: y }));
+    const ctr = () => { const b = hb('t'); if (!b) return null; b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { b, x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 }; };
+    const redraw = () => { inr.innerHTML = inr.innerHTML; }; /* what a legend pass does: same markup, new nodes */
+    if (want(P + 'press: the switch is there and off', !!ctr() && !on(), { btn: !!hb('t'), on: on() })) {
+      let c = ctr(), o0 = on(); pe('pointerdown', c.b, c.x, c.y); redraw(); const twin = hb('t'); pe('pointerup', document.body, c.x, c.y); await sleep(350);
+      const hit = document.elementFromPoint(c.x, c.y);
+      want(P + 'press: control replaced mid-press → carried out on its twin, once', twin !== c.b && !c.b.isConnected && on() === !o0, { on: on(), was: o0, under: hit && (hit.className.baseVal || hit.className || hit.tagName) });
+      await fw(true); await sleep(400);
+      c = ctr(); o0 = on(); if (c) { pe('pointerdown', c.b, c.x, c.y); pe('pointerup', c.b, c.x, c.y); c.b.click(); await sleep(350); }
+      want(P + 'press: an ordinary press + click acts once (the net adds no second one)', !!c && on() === !o0, { on: on(), was: o0 });
+      await fw(); await sleep(400);
+      c = ctr(); o0 = on(); if (c) { pe('pointerdown', c.b, c.x, c.y); redraw(); pe('pointerup', document.body, c.x + 40, c.y + 30); await sleep(350); }
+      want(P + 'press: dragged off the control → nothing', !!c && on() === o0, { on: on(), was: o0 });
+      c = ctr(); if (c) { pe('pointerdown', c.b, c.x, c.y); redraw(); pe('pointercancel', document.body, c.x, c.y); pe('pointerup', document.body, c.x, c.y); await sleep(350); }
+      want(P + 'press: cancelled (the page scrolled) → nothing', !!c && on() === o0, { on: on(), was: o0 });
+      c = ctr(); if (c) { pe('pointerdown', c.b, c.x, c.y); redraw(); await sleep(1000); pe('pointerup', document.body, c.x, c.y); await sleep(350); }
+      want(P + 'press: held a second → nothing', !!c && on() === o0, { on: on(), was: o0 });
+      if (on()) { G.spots(false); await sleep(300); }
+    }
+    /* (d) the card's corner, floating cards only (a docked sheet has no corner to lose) */
+    const fl = getComputedStyle(tipE).getPropertyValue('--float').trim() !== '0';
+    if (fl) {
+      await G.go('#v=obs;full;info;z=2600'); const seen = [], nt = q('.gt-n'); let under = 0, t1 = Date.now() + 9000, quiet = 0;
+      while (Date.now() < t1 && quiet < 12) { await new Promise(r => requestAnimationFrame(r)); if (!(tipE.classList.contains('on') && tipE.classList.contains('iv'))) continue;
+        const r = tipE.getBoundingClientRect(), b = Math.round(r.bottom); if (!seen.length || seen[seen.length - 1] !== b) seen.push(b);
+        if (nt && nt.classList.contains('n') && !nt.classList.contains('iv')) { const n = nt.getBoundingClientRect(); if (n.top >= r.bottom - 1) under++; }
+        const st = G.state(); quiet = st.left === 0 && !(nt && nt.classList.contains('n')) ? quiet + 1 : 0; }
+      if (seen.length) { want(P + 'card: the in-view card keeps its bottom edge through the load', seen.length === 1, seen);
+        want(P + 'card: the status note never sits under the card', under === 0, under); }
+      else warn.push('press: no in-view card at ;info (nothing in view?) — corner check skipped');
+    } else warn.push('press: docked sheet — the corner check needs a floating card (viewport ≥ desktop width)');
   }
 
   /* ── the page stayed whole ── */

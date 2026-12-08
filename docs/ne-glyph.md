@@ -1083,6 +1083,15 @@ Options: `rounds` (1), `spots` KGs per round (2), `kgs:[…]` explicit codes, `s
 to skip the fail-soft step (~30 s per round, three fault modes). `jump:false` skips the zoom-out jump step (§No frames), `matrix|stress|locate|filter|pack:false` the sections of those names. Full result
 object in `window.neGlyphSoak.last`. ~30 s per KG warm, ~60 s cold (lod-2 tiles render in 3–12 s).
 
+**Press step (`ux`, `{press:false}` skips; 2026-12-08).** A control of the card answers the first press and the card holds still.
+Page side (`ne_glyph.go`, beside `ivShow`): `tipHeld` — while a pointer is down on a card control the in-view sheet and the legend wait
+and run after the click; the net `prs` — a short still press (≤ 10 px, ≤ 0.9 s) that brought no click is carried out on the control, or
+on its redrawn twin (same place, tag, class, `data-*`), and a late native click on the twin is swallowed (`?trace` mark `press rescued`);
+`ivLift` — the status note stands over the floating in-view card instead of lifting it; a `ResizeObserver` re-places the card before paint.
+The step presses *show on map* with synthetic pointer events: replaced mid-press → toggled once; press + click → once; dragged off,
+cancelled, held 1 s → nothing; then (floating cards only — run at desktop width too) the in-view card's bottom edge is sampled per frame
+through a load: one value, note never under the card. A phone-sized run warns that the corner check was skipped.
+
 **Three soak traps (2026-11-30).** (1) Chromium reports the `<` `>` of a filter in the link as `%3C` `%3E`, `curHash()`
 writes them bare: compare through `hNow()`, never `location.hash` raw — with a filter (or a parked `f=off:`) in the link the
 page took its own link for a foreign one, rewrote it on every `setHash` and re-applied it, which switched the finder's photo
