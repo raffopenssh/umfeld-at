@@ -184,7 +184,7 @@ func TestNEFidxBlockParseRagged(t *testing.T) {
 		n := r % 3
 		cnt = binary.LittleEndian.AppendUint16(cnt, uint16(n))
 		for q := 0; q < n; q++ {
-			th = append(th, byte(r%200+q))
+			th = append(th, byte(r%100+q))
 		}
 	}
 	hdr := map[string]interface{}{"v": 2, "ids": "bitmap", "present_bytes": len(bm),
@@ -208,9 +208,9 @@ func TestNEFidxBlockParseRagged(t *testing.T) {
 	if v1.th == nil || v2.th == nil || len(v1.th.Off) != specs[0].np+1 || len(v2.th.Off) != specs[1].np+1 {
 		t.Fatal("lists missing")
 	}
-	// row r of the block has r%3 apices starting at r%200
+	// row r of the block has r%3 apices starting at r%100
 	r0 := specs[0].np
-	if v2.th.n(0) != r0%3 || v2.th.n(1) != (r0+1)%3 || (v2.th.n(1) > 0 && v2.th.H[v2.th.Off[1]] != byte((r0+1)%200)) {
+	if v2.th.n(0) != r0%3 || v2.th.n(1) != (r0+1)%3 || (v2.th.n(1) > 0 && v2.th.H[v2.th.Off[1]] != byte((r0+1)%100)) {
 		t.Fatalf("second bin's lists do not start at row %d", r0)
 	}
 	if int(v1.th.Off[specs[0].np])+int(v2.th.Off[specs[1].np]) != len(th) {
@@ -314,4 +314,21 @@ func TestNETreeHGateAsync(t *testing.T) {
 		t.Fatal("a fast answer should restore the hedge")
 	}
 	time.Sleep(200 * time.Millisecond) // let the detached fetches drain
+}
+
+// TestNETreeHReal — every list comes in without the saturated bin (> 60 m): what the map cannot show is not counted, ranked or banded.
+func TestNETreeHReal(t *testing.T) {
+	// cells: [28 36 128], [128 128], [110 120], []
+	th := neTreeHFromCounts([]byte{3, 0, 2, 0, 2, 0, 0, 0}, []byte{28, 36, 128, 128, 128, 110, 120})
+	if th == nil || len(th.Off) != 5 || th.n(0) != 2 || th.n(1) != 0 || th.n(2) != 2 || th.n(3) != 0 || string(th.H) != string([]byte{28, 36, 110, 120}) {
+		t.Fatalf("real: %+v", th)
+	}
+	c := &neTreeCounter{th: th, lo: 80, hi: 255, rng: true}
+	if c.top(0, nil) != 0 || c.top(1, nil) != 0 || c.top(2, nil) != 120 {
+		t.Fatal("top over a cleaned list")
+	}
+	clean := neTreeHFromCounts([]byte{1, 0}, []byte{120})
+	if clean.n(0) != 1 {
+		t.Fatal("60 m itself stays")
+	}
 }

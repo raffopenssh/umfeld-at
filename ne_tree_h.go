@@ -56,7 +56,43 @@ func neTreeHFromCounts(counts []byte, h []byte) *neTreeH {
 	if int(acc) != len(h) {
 		return nil
 	}
-	return &neTreeH{Off: off, H: h}
+	return (&neTreeH{Off: off, H: h}).real()
+}
+
+// neTreeHMax — the tallest apex a list may hold, 0.5 m units (60 m). The trees layer of the
+// observed-layer peer (what the map draws, what its tree_n / tree_h_max count) leaves out the
+// saturated bin of the surface model — everything above 60 m, ceiling 63.75 m = 128: masts,
+// cranes, cliff edges — but its apex lists still carried it (2026-12-08): a cell [55 m, 64 m]
+// matched on its 55 m tree and then ranked, counted and banded with a 64 m tree nobody can find
+// on the map. One rule at the one door every list comes through.
+const neTreeHMax = 120
+
+// neTreeHDropped — apices left out by neTreeHMax since start (debug/inflight → ne_tree_h).
+var neTreeHDropped atomic.Int64
+
+// real — the lists without apices above neTreeHMax; t itself when there is none (no copy).
+func (t *neTreeH) real() *neTreeH {
+	bad := 0
+	for _, v := range t.H {
+		if v > neTreeHMax {
+			bad++
+		}
+	}
+	if bad == 0 {
+		return t
+	}
+	neTreeHDropped.Add(int64(bad))
+	n := len(t.Off) - 1
+	out := &neTreeH{Off: make([]uint32, 1, n+1), H: make([]byte, 0, len(t.H)-bad)}
+	for k := 0; k < n; k++ {
+		for _, v := range t.H[t.Off[k]:t.Off[k+1]] {
+			if v <= neTreeHMax {
+				out.H = append(out.H, v)
+			}
+		}
+		out.Off = append(out.Off, uint32(len(out.H)))
+	}
+	return out
 }
 
 // counts — u16 LE per cell (the stored form: 3× smaller than offsets under zstd).
@@ -570,5 +606,5 @@ func NETreeHStats() map[string]interface{} {
 	neTreeHMu.Unlock()
 	return map[string]interface{}{"on": neTreeHMode(), "pinned": neTreeHPinned, "probes": neTreeHProbes.Load(), "probe_ok": neTreeHProbeOK.Load(), "off_until": neTreeHOffUntil.get().Format(time.RFC3339),
 		"hedge_ms": neTreeHHedgeNow().Milliseconds(), "lost_streak": neTreeHLost.Load(), "won": neTreeHWon.Load(), "hedged": neTreeHHedged.Load(), "late_landed": neTreeHLanded.Load(), "late_failed": neTreeHFailed.Load(),
-		"in_flight": fly, "in_flight_cap": neTreeHLateMax, "blocks_parked": parked, "bins_owed": want, "map_cap": neTreeHMapMax}
+		"dropped_over_60m": neTreeHDropped.Load(), "in_flight": fly, "in_flight_cap": neTreeHLateMax, "blocks_parked": parked, "bins_owed": want, "map_cap": neTreeHMapMax}
 }

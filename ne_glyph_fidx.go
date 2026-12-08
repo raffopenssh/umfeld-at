@@ -454,7 +454,8 @@ func neFidxStateBlk(i, j int, th, blk string) string {
 // neFidxTHSfx — the state suffix of a bin that holds its apex lists. ";th2" since 2026-11-22: under ";th" the
 // old gate also filed bins built from the prebuilt set (no lists), and nothing told them apart — a height term
 // then had no tree figure over them for good. Only complete bins are filed under this suffix now (bin.noTH).
-const neFidxTHSfx = ";th2"
+// ";th3" since 2026-12-08: the lists end at neTreeHMax (the stored bins held the peer's saturated bin).
+const neFidxTHSfx = ";th3"
 
 // neFidxStateTH — the suffix once the apex lists are asked for, so bins built without them rebuild on their next use.
 func neFidxStateTH() string {

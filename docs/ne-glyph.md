@@ -1639,6 +1639,14 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   of one or two bars (keeps the range) and the legend's *in view · trees* block stays away unless the
   finder or tree signs have something to say. Counts kept before the deploy have no heights → plain
   walk by size until recounted (`data/ne_stats` may be deleted).
+- **No tree above 60 m** (2026-12-08): the peer's trees layer — what the map draws, what its `tree_n` /
+  `tree_h_max` count — leaves out the saturated bin of the surface model (> 60 m, ceiling 63.75 m: masts,
+  cranes, cliff edges), but its per-cell apex lists (`tree_h`) still carried it as 128. A cell [55 m, 64 m]
+  matched on its 55 m tree and was then ranked, counted and banded with a 64 m tree: *tallest ›* led to a
+  stand whose "64 m" tree is not on the map, `trees.tallest_m` said 64. Every list now comes in through
+  `neTreeHFromCounts` → `real()` (`neTreeHMax` = 120; `TestNETreeHReal`), stored bins rebuild under `;th3`,
+  debug/inflight `tree_h.dropped_over_60m` counts what the peer still sends. Walk, strip, result block,
+  in-view legend, exports and the crowns on the map show the same tallest tree.
 - **Place names** (`;names`): roads → roads + names → off on the roads button, whose icon is lucide
   *route* for roads and lucide *signpost* for roads with names (`tnIcon`); the title says what is on and what the
   next tap does (`rdTitle`), and `hiBtn` re-syncs icon and names when the button comes into reach. Names follow the roads' zooms:
