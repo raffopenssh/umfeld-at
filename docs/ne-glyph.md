@@ -1642,6 +1642,8 @@ Opt-in switch in the head of the change strip (after the scope; `large` · `labe
 piece of confirmed change ≥ 50 res-12 cells (≈ 1.5 ha) whose cells went mostly to something other than forest
 (gain ≥ 10 % of the cell; structure counts as built) — big land conversion projects, visible from the national
 view. Height = cells of the piece inside the strip's window, so spikes grow while the strip plays. Labels reuse
-the spots' naming (`hotName`/`hotAdm`/toponyms): place, then area `→ group`. Zoomed in, a spike stays until the
-piece is far wider than it (`CS_OUT`); the label stays over the piece. Data: ~1.7 KB in the page (`data-cs` on
+the spots' naming (`hotName`/`hotAdm`/toponyms): place, then area `→ group`. The spike is screen-constant at every
+zoom: close in it stands on the piece it names (a tap zooms only while the piece is narrower than `CS_OUT` px).
+Over the photo and closer than LOD 1 (`.z-nr`) the change sheet steps back (.77 at the default photo opacity,
+.55 at 1) so the ground under a piece shows. A KG and Gemeinde that differ only in spelling are named once (`hotAdmOf`). Data: ~1.7 KB in the page (`data-cs` on
 the figure, built in `neGlyphBuild`) — no request, no disk. Code: `ne_glyph_chgspike.go`, `TestGlyphChgSpike`.
