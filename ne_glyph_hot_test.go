@@ -15,7 +15,7 @@ import (
 // TestGlyphHot — the places of a result: the fold keeps every cell at every level, the page's planner
 // picks the level by the zoom, never draws a mark narrower than HOT_MIN, steps away where the veil shows cells.
 func TestGlyphHot(t *testing.T) {
-	for _, w := range []string{"hotRow(Wh)", "hotTap(p)", "hotSet(spots,true)", "tnSet(names,true)", "rdCycle(", "p.push('names')", "p.push(hotHashTok())", "function hotVRow()", "hotVRow():''", "function hotFrame()", "function hotFSt()", "function hotFit()", "function hotFr()", "function hotLeave()", "&ow=", "function hiEp(on)", "hotTrees(HA)", "function rdZ()", "rdTitle()", "function hotTH(h,lo)"} {
+	for _, w := range []string{"hotRow(Wh)", "hotTap(p)", "hotSet(spots,true)", "tnSet(names,true)", "rdCycle(", "p.push('names')", "p.push(hotHashTok())", "function hotVRow()", "hotVRow():''", "function hotFrame(any)", "function hotFSt()", "function hotMvB(c)", "function hotFit()", "function hotFr()", "function hotLeave()", "&ow=", "function hiEp(on)", "hotTrees(HA)", "function rdZ()", "rdTitle()", "function hotTH(h,lo)"} {
 		if !strings.Contains(neGlyphScript, w) {
 			t.Errorf("page wiring lost: %s", w)
 		}

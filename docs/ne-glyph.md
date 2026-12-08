@@ -1551,11 +1551,13 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   slot), so one frame = one kept count however often the link is opened. A selection, when made, takes over (`hotSel`).
   **The frame is shown like a named area**: outside it the map is whitened (`hotFr`: `.hotfr`, a rounded window, same
   wash as `.veil`), and the find box holds a tag *frame · W × H km* (`tagList`, `TAG_I.fr`) whose × — or the box's × —
-  leaves it (`hotLeave`). The line starts with the frame sign (lucide *scan*) — a button that never moves the
-  map; it brings the count to the view, the "search this area" pattern (`hotFSt`): view inside the frame → the sign
-  alone, tap = count just this view; uncounted ground on screen → accent + the words *count this view*; frame =
-  view → lit, tap takes the frame off (`hotLeave`; not within 0.7 s of a recount). Seeing all of the frame is a tap
-  on its tag in the find box (`hotFit`, tag field `go`). The legend's
+  leaves it (`hotLeave`). The line starts with the frame sign (lucide *frame*; tap = show all of it, `hotFit`,
+  either window shape, never past full resolution) and, while frame and view differ (`hotFSt`), the sign *move the
+  frame here* (lucide *refresh-cw*, `hotMvB`, `data-hot="a"`): accent when uncounted ground is on screen, dim when
+  the view is more than a count takes (`hotWide`: > `HOT_BINS` = 2600 bins — the tap says "zoom in"). The SAME
+  button sits in the frame's tag of the find box (tag fields `b`, `q`, `go`), which is there at every zoom — far out,
+  where the legend line is not, the tag is how the frame is seen whole (tap), moved (↻) or removed (×); a hint says
+  so once per frame when the view first leaves it. The legend's
   filter line wears the tool bar's funnel (`svg.fi`).
 - **Stands, not hexagons** (`neHotStands`): matching cells that touch (res-11 parents, one ring) are one
   stand. Levels res 5…9 group WHOLE stands by the hexagon of their key and put the mark at the centroid;
