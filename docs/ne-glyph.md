@@ -963,9 +963,10 @@ so the first reader of a copied link waited for every tile to render again. Now:
   `<private>/api/v1/debug/inflight` (entries, shared_entries, urls, beacons, shared_beacons, rejected, state, replayed,
   failed, synth, delay).
 - **Replay.** `neWarmLoop`: 30 min after start (`NE_WARM_DELAY`, Go duration; `NE_WARM=0` = off, beacons still stored),
-  then **every 2 h** (`NE_WARM_EVERY`). A picture's key carries the state of the KGs under it and peers upload all day:
-  one replay after a start was stale by the next morning (2026-12-08: a shared link opened 11 h after the replay rendered
-  for a minute). Every shared entry's URLs (≤ `neWarmPlanMax`) go through the in-process mux as `ua=umfeld-warm`:
+  then **every 2 h** (`NE_WARM_EVERY`). The store itself hardly moves (night of 2026-12-08: 61 chunk posts and one
+  observed upload, 61 of 7 850 KGs), so a later replay is a `stat` per URL and renders only under those KGs; what left
+  a shared link cold for a minute that morning was the replay warming keys of an older page (`rg=2`, below) and veils
+  it never finished. Every shared entry's URLs (≤ `neWarmPlanMax`) go through the in-process mux as `ua=umfeld-warm`:
   - **probe first** — the request carries a context value (`neWarmProbeKey`); the tile routes answer `204` +
     `X-Warm: hit|miss` from `neGlyphTileHeld` (LRU `has`, else a `stat`; no picture read, the RAM LRU is not stirred,
     a held file's mtime is refreshed so the disk sweep keeps what a link will ask). A warm store costs a stat per URL;
@@ -1514,6 +1515,10 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   the switch was tapped, snapped outward to the filter bins (`hotFrame`, 0.025°): `u=bbox=w,s,e,n`, in the link as
   `;spots=w,s,e,n`. It stays put while the walk zooms in; the count is the area ask's (`hotWhole` → `ivAsk` in its own
   slot), so one frame = one kept count however often the link is opened. A selection, when made, takes over (`hotSel`).
+  **The frame is shown like a named area**: outside it the map is whitened (`hotFr`: `.hotfr`, a rounded window, same
+  wash as `.veil`), and the find box holds a tag *frame · W × H km* (`tagList`, `TAG_I.fr`) whose × — or the box's × —
+  leaves it (`hotLeave`). The line starts with the frame sign (tap = show all of it) and, once the view has left the
+  frame, ends with *reframe ›* (`hotMoved`: count this view instead; the link token follows).
 - **Stands, not hexagons** (`neHotStands`): matching cells that touch (res-11 parents, one ring) are one
   stand. Levels res 5…9 group WHOLE stands by the hexagon of their key and put the mark at the centroid;
   a cell-exact list (≤ `neHotStandMax` ids) ends in the stands themselves (`stand:true`). A sample keeps a
