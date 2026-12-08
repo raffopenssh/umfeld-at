@@ -821,6 +821,20 @@ export async function ux(o) {
       if (seen.length) { want(P + 'card: the in-view card keeps its bottom edge through the load', seen.length === 1, seen);
         want(P + 'card: the status note never sits under the card', under === 0, under); }
       else warn.push('press: no in-view card at ;info (nothing in view?) — corner check skipped');
+      /* (e) focus leaves the map at the press (Safari does not focus a pressed button: the map blurs, hide() ran, the card lost its × class and with it
+         pointer-events and the fold — it slid from under the pointer and the click went to the map; second field trace 2026-12-08). (f) the tree-height
+         scale keeps the lower-left baseline while the note stands over the card (it read the lifted note as its baseline and rode up with it). */
+      await G.go('#v=obs;full;trees;info;z=2600'); await settle(600); const mainE = q('.glyph-main');
+      if (tipE.classList.contains('on') && tipE.classList.contains('iv')) {
+        const r0 = tipE.getBoundingClientRect(), x0 = tipE.classList.contains('x'); mainE.focus({ preventScroll: true }); await sleep(60); mainE.blur(); await sleep(400);
+        const r1 = tipE.getBoundingClientRect(), xb = tipE.querySelector('.glyph-x'), xr = xb && xb.getBoundingClientRect(), hit = xr && document.elementFromPoint(xr.left + xr.width / 2, xr.top + xr.height / 2);
+        want(P + 'card: the map losing focus leaves the in-view card as it is (×, size, place)', x0 && tipE.classList.contains('x') && Math.abs(r1.top - r0.top) < 1 && Math.abs(r1.bottom - r0.bottom) < 1 && getComputedStyle(tipE).pointerEvents !== 'none', { x0, cls: tipE.className, r0: [Math.round(r0.top), Math.round(r0.bottom)], r1: [Math.round(r1.top), Math.round(r1.bottom)] });
+        want(P + 'card: its controls still take the pointer after the blur', !!hit && tipE.contains(hit), hit && (hit.className.baseVal || hit.className || hit.tagName));
+        const tsE = q('.glyph-ts'), mr = mainE.getBoundingClientRect();
+        if (tsE && tsE.classList.contains('on')) { const seenT = []; for (let i = 0; i < 20; i++) { await sleep(150); seenT.push(Math.round(mr.bottom - tsE.getBoundingClientRect().bottom)); }
+          want(P + 'card: the tree-height scale stays on the lower-left baseline beside the in-view card', Math.max.apply(null, seenT) <= 40 && Math.min.apply(null, seenT) >= 0, seenT); }
+        else warn.push('press: no tree-height scale at ;trees;info — baseline check skipped');
+      } else warn.push('press: no in-view card at ;trees;info — blur check skipped');
     } else warn.push('press: docked sheet — the corner check needs a floating card (viewport ≥ desktop width)');
   }
 

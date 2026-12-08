@@ -1091,6 +1091,12 @@ on its redrawn twin (same place, tag, class, `data-*`), and a late native click 
 The step presses *show on map* with synthetic pointer events: replaced mid-press → toggled once; press + click → once; dragged off,
 cancelled, held 1 s → nothing; then (floating cards only — run at desktop width too) the in-view card's bottom edge is sampled per frame
 through a load: one value, note never under the card. A phone-sized run warns that the corner check was skipped.
+Second field trace (same day): the click still missed. Safari does not focus a pressed button — the map blurred, `main`'s blur ran
+`hide()`, which took the card's `x` class (= its `pointer-events` and its fold): the sheet unfolded, slid, and the pointer-up fell
+through to the map. `hide()` now leaves an in-view card that is up alone (`ivUp`); the net counts only a click *on the control* as the
+press's click; the tree-height scale subtracts the note's lift (`tN._lift`) from its baseline. The step blurs the map under the card
+(×, size, place, hit-test unchanged) and samples the scale's distance from the map's bottom edge (≤ 40 px). Repro without Safari:
+blur the active element in a capture `mousedown` listener and press with real mouse events (CDP `Input.dispatchMouseEvent`).
 
 **Three soak traps (2026-11-30).** (1) Chromium reports the `<` `>` of a filter in the link as `%3C` `%3E`, `curHash()`
 writes them bare: compare through `hNow()`, never `location.hash` raw — with a filter (or a parked `f=off:`) in the link the
