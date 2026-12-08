@@ -668,6 +668,11 @@ status still "loading…". Three things made the paint heavy and unbounded; each
   `relief_version` + `relief_alpha_binary` on the `ne_mvt.layers` inflight line. Relayed tiles live in RAM only (the 64 MB
   layer LRU), nothing on disk; the baked tile is 8-bit **grey** when fully opaque, else **paletted** (index = grey, 255 = transparent), best
   compression — ~⅔ of the peer's RGBA bytes inland, ~½ at the border.
+- **Lake Constance** (2026-12-08): the outline we serve for `AT` follows the cells — the two open-water vertices of the
+  OSM relation (a triangle of empty "Austria" beyond the last cell, a sliver of lake cells cut off) are dropped at load
+  (`ne_glyph_admin_lake.go`, `TestGlyphATLake`); the border on the lake is the straight shore-to-shore line where the
+  cadastre ends. The peer's relief alpha is cut on the outline it fetched: until its next rebuild a strip of hillshade
+  (the Rhine dam's tip) may show beyond that line with no filter on.
 - **Relief border = tile alpha** (2026-11-21, tileset 5.x): alpha is binary at the source, 255 = inside Austria AND terrain,
   cut on the outline we serve (`/glyph/admin/outline?c=AT`). The page does **not** clip; `relClip` (the `#relclip` path)
   is the fallback `relVer` switches on only when the TileJSON `alpha` no longer starts with `binary`. No blur, no despike:
@@ -1370,7 +1375,9 @@ token `;trees=h` (`;trees` unchanged); `neGlyph.trees(on, heights)`, `neGlyph.tr
   `thSkin`): "stands out more = taller" in both modes — bright yellow on dark, deep violet on light. Over the photo
   the dark ramp is used whatever the page (`figure.th-dk`). `prefers-color-scheme` changes repaint live.
 - **Ground veil** `path.thg` = the res-7 faces in the page colour at .8 (nothing outside Austria): inside `g.tro` in
-  the overview; with tiles on, ONE path in `hi.g` right before `.ov-rd` (`thPlace`), and the sheet joins it there
+  the overview; with tiles on, ONE path in `hi.g` right before `.ov-rd` (`thPlace`) whose shape is the **state outline**
+  as the filter's border draws it (`thBd` → `fltBdFit`, one fitted path for both; the faces only until it has loaded —
+  their hexagon edge left teeth of unveiled cells along the border, 2026-12-08), and the sheet joins it there
   (`troPlace`) — so **roads stay on top** and the **photo** shows through (under `v-ortho` the veil is a thin dark .22 and the sheet turns into
   **dots**: each hexagon shrinks to .35–.5 R by density (a quarter of the ground at most) at full ink, no cores, no group opacity — `PH` in `troPaint`). No CSS filter anywhere (phone repaint cost).
 - **Legend keeps its shape**: swatches `g-th0…4` instead of `g-tr0…4`, the height scale's gradient, the icon's
