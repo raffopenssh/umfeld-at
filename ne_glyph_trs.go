@@ -548,6 +548,9 @@ func neTrsServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j 
 		_, _ = w.Write(pngb)
 	}
 	if keyed {
+		if neGlyphTileWarmProbe(w, r, key) {
+			return
+		}
 		if b, ok := neGlyphTileGet(key); ok {
 			send(b)
 			return

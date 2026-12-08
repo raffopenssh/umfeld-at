@@ -34,6 +34,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -55,10 +56,13 @@ const (
 	neWarmMaxURLs    = 500
 	neWarmKeepDays   = 30
 	neWarmBodyMax    = 96 << 10
-	neWarmBudget     = 6000 // URLs per replay
-	neWarmEntriesMax = 60   // entries per replay (newest first)
+	neWarmBudget     = 6000             // pictures RENDERED per replay (held ones cost a stat and do not count)
+	neWarmPlanMax    = 40000            // URLs probed per replay
+	neWarmEntriesMax = neWarmMaxEntries // entries per replay (newest first)
 	neWarmHashMax    = 400
 	neWarmUA         = "umfeld-warm"
+	neWarmVeilRounds = 20
+	neWarmVeilWait   = 15 * time.Second
 )
 
 // aspect ratios (height / width) of a `;screen` view: the desktop frame and a
@@ -83,9 +87,10 @@ var (
 	neWarmLoaded  bool
 	neWarmDirty   bool
 	neWarmStat    = struct {
-		beacons, shared, rejected, replayed, failed, synth int
-		startedAt, doneAt                                  time.Time
-		state                                              string
+		beacons, shared, rejected, replayed, failed, synth            int
+		runs, lastHeld, lastRendered, lastOver, lastVeilsLeft, merged int
+		startedAt, doneAt                                             time.Time
+		state                                                         string
 	}{state: "idle"}
 )
 
@@ -109,6 +114,32 @@ func neWarmLoad() {
 	cut := time.Now().UTC().AddDate(0, 0, -neWarmKeepDays).Format("2006-01-02")
 	for _, e := range list {
 		if e == nil || e.Hash == "" || e.Last < cut {
+			continue
+		}
+		// entries written under an older canonical form fold into one (the newest list wins)
+		if h := neWarmCanonHash(e.Hash); h == "" {
+			continue
+		} else if h != e.Hash {
+			e.Hash = h
+			neWarmStat.merged++
+		}
+		if o := neWarmEntries[e.Hash]; o != nil {
+			o.N, o.S = o.N+e.N, o.S+e.S
+			if e.Last > o.Last {
+				o.Last = e.Last
+				if e.D != nil {
+					o.D = e.D
+				}
+				if e.M != nil {
+					o.M = e.M
+				}
+			}
+			if o.D == nil {
+				o.D = e.D
+			}
+			if o.M == nil {
+				o.M = e.M
+			}
 			continue
 		}
 		neWarmEntries[e.Hash] = e
@@ -165,6 +196,12 @@ func neWarmCanonHash(h string) string {
 	hasPt, ownPos := false, false
 	for _, t := range strings.Split(h, ";") {
 		t = strings.TrimSpace(t)
+		if strings.Contains(t, "%") {
+			// one link, one entry: `sl%3E=26.6` (a pasted link) and `sl>=26.6` (the address bar) are the same view
+			if u, err := url.PathUnescape(t); err == nil && !strings.ContainsAny(u, ";\n\r") && !strings.HasPrefix(strings.ToLower(t), "pn=") {
+				t = u
+			}
+		}
 		if t == "" {
 			continue
 		}
@@ -180,8 +217,8 @@ func neWarmCanonHash(h string) string {
 				ownPos = true
 			}
 			continue
-		case "q", "dbg", "trace", "export":
-			continue
+		case "q", "dbg", "trace", "export", "info", "min":
+			continue // a search term, the operator's tokens, the state of the card: none of them moves a picture
 		}
 		out = append(out, t)
 	}
@@ -470,7 +507,20 @@ func neWarmDelay() time.Duration {
 	return 30 * time.Minute
 }
 
-// neWarmLoop — started from main; sleeps the delay, then replays once.
+// neWarmEvery — the pause between replays. The pictures' keys carry the state
+// of the KGs under them and peers upload all day, so ONE replay after a start
+// went stale within hours (a shared link opened the next morning rendered for
+// a minute). A replay of a warm store costs a stat per URL (neWarmProbe).
+func neWarmEvery() time.Duration {
+	if v := os.Getenv("NE_WARM_EVERY"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d >= time.Minute {
+			return d
+		}
+	}
+	return 2 * time.Hour
+}
+
+// neWarmLoop — started from main; sleeps the delay, then replays every neWarmEvery.
 func neWarmLoop() {
 	if os.Getenv("NE_WARM") == "0" {
 		neWarmMu.Lock()
@@ -482,7 +532,51 @@ func neWarmLoop() {
 	neWarmStat.state = "waiting"
 	neWarmMu.Unlock()
 	time.Sleep(neWarmDelay())
-	neWarmReplay()
+	for {
+		neWarmReplay()
+		time.Sleep(neWarmEvery())
+	}
+}
+
+// neWarmToday — a recorded URL in the shape today's page asks. A list recorded
+// by an older page names pictures nobody asks any more (base / observed / tree
+// tiles without rg=2, 2026-12-03): replayed as they were they warmed dead keys.
+func neWarmToday(u string) string {
+	t, ok := neWarmParseTile(u)
+	if !ok {
+		return u
+	}
+	v, rg := "", false
+	for _, kv := range strings.Split(t.rest, "&") {
+		k, val, _ := strings.Cut(kv, "=")
+		if k == "v" {
+			v = val
+		} else if k == "rg" {
+			rg = true
+		}
+	}
+	if !rg && (v == "" || v == "obs" || v == "tree") {
+		if t.rest != "" {
+			t.rest += "&"
+		}
+		t.rest += "rg=2"
+		return t.url()
+	}
+	return u
+}
+
+// neWarmProbe — a replay asks first WHETHER a picture is held: the tile routes
+// answer 204 + X-Warm: hit|miss for a request that carries this context value,
+// without reading the picture, without touching the LRU, without the gate.
+type neWarmProbeKey struct{}
+
+func neGlyphTileWarmProbe(w http.ResponseWriter, r *http.Request, key string) bool {
+	if r.Context().Value(neWarmProbeKey{}) == nil {
+		return false
+	}
+	w.Header().Set("X-Warm", map[bool]string{true: "hit", false: "miss"}[neGlyphTileHeld(key)])
+	w.WriteHeader(http.StatusNoContent)
+	return true
 }
 
 // neWarmPlan — the URL list of one replay: shared entries only, newest first,
@@ -495,14 +589,14 @@ func neWarmPlan() (urls []string, entries, synth int) {
 	seen := map[string]bool{}
 	add := func(us []string) {
 		for _, u := range us {
-			if !seen[u] && len(urls) < neWarmBudget {
+			if u = neWarmToday(u); !seen[u] && len(urls) < neWarmPlanMax {
 				seen[u] = true
 				urls = append(urls, u)
 			}
 		}
 	}
 	for _, e := range list {
-		if entries >= neWarmEntriesMax || len(urls) >= neWarmBudget {
+		if entries >= neWarmEntriesMax || len(urls) >= neWarmPlanMax {
 			break
 		}
 		if e.S == 0 || (len(e.D) == 0 && len(e.M) == 0) {
@@ -523,6 +617,38 @@ func neWarmPlan() (urls []string, entries, synth int) {
 	return
 }
 
+type neWarmAns struct {
+	code       int
+	warm       string // "hit" | "miss" | "" (a route without a probe: the ask was the real one)
+	pend, late int    // a veil tile's owed bins (X-NE-Tile)
+}
+
+func neWarmAsk(u string, probe bool) neWarmAns {
+	req := httptest.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("User-Agent", neWarmUA)
+	req.RemoteAddr = "127.0.0.1:0"
+	if probe {
+		req = req.WithContext(context.WithValue(req.Context(), neWarmProbeKey{}, true))
+	}
+	rec := httptest.NewRecorder()
+	rec.Body = nil // the bytes are the cache's business, not ours
+	neWarmHandler.ServeHTTP(rec, req)
+	a := neWarmAns{code: rec.Code, warm: rec.Header().Get("X-Warm")}
+	for _, kv := range strings.Split(rec.Header().Get("X-NE-Tile"), ";") {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == "pend" {
+			a.pend, _ = strconv.Atoi(v)
+		} else if ok && k == "late" {
+			a.late, _ = strconv.Atoi(v)
+		}
+	}
+	return a
+}
+
+// neWarmReplay — every URL of the plan is probed (a stat); only the pictures
+// that are NOT held are rendered, readers first, 40 ms apart, at most
+// neWarmBudget of them. A veil tile answered over bins that were still
+// building is not kept by the server: it is asked again (the cheap `ow=` ask)
+// until its bins are in, so the link opens on finished veils.
 func neWarmReplay() {
 	if neWarmHandler == nil {
 		return
@@ -533,31 +659,64 @@ func neWarmReplay() {
 	neWarmStat.startedAt = time.Now()
 	neWarmStat.synth = synth
 	neWarmMu.Unlock()
-	log.Printf("🔥 warm: replaying %d shared links, %d URLs (%d device classes synthesised)", entries, len(urls), synth)
 	t0 := time.Now()
-	ok, bad := 0, 0
+	ok, bad, held, over := 0, 0, 0, 0
+	type owe struct {
+		u          string
+		pend, late int
+	}
+	var owed []owe
 	for _, u := range urls {
-		neRenderYield() // readers first
-		req := httptest.NewRequest(http.MethodGet, u, nil)
-		req.Header.Set("User-Agent", neWarmUA)
-		req.RemoteAddr = "127.0.0.1:0"
-		rec := httptest.NewRecorder()
-		rec.Body = nil // the bytes are the cache's business, not ours
-		neWarmHandler.ServeHTTP(rec, req)
-		if rec.Code < 400 {
+		a := neWarmAsk(u, true)
+		if a.warm == "hit" {
+			held++
+			continue
+		}
+		if a.warm == "miss" {
+			if ok+bad >= neWarmBudget {
+				over++
+				continue
+			}
+			neRenderYield() // readers first
+			a = neWarmAsk(u, false)
+		}
+		if a.code < 400 {
 			ok++
 		} else {
 			bad++
 		}
+		if a.pend+a.late > 0 && strings.Contains(u, "v=flt") {
+			owed = append(owed, owe{u, a.pend, a.late})
+		}
 		time.Sleep(40 * time.Millisecond)
 	}
+	veils, left := len(owed), 0
+	for round := 0; round < neWarmVeilRounds && len(owed) > 0; round++ {
+		time.Sleep(neWarmVeilWait)
+		var next []owe
+		for _, o := range owed {
+			neRenderYield()
+			a := neWarmAsk(o.u+"&ow="+strconv.Itoa(o.pend)+"."+strconv.Itoa(o.late), false)
+			if a.code == http.StatusNoContent {
+				next = append(next, o) // the same bins are owed: nothing was rendered
+			} else if a.pend+a.late > 0 {
+				next = append(next, owe{o.u, a.pend, a.late})
+			}
+		}
+		owed = next
+	}
+	left = len(owed)
 	neWarmMu.Lock()
 	neWarmStat.state = "done"
 	neWarmStat.doneAt = time.Now()
 	neWarmStat.replayed += ok
 	neWarmStat.failed += bad
+	neWarmStat.runs++
+	neWarmStat.lastHeld, neWarmStat.lastRendered, neWarmStat.lastOver, neWarmStat.lastVeilsLeft = held, ok, over, left
 	neWarmMu.Unlock()
-	log.Printf("🔥 warm: done, %d ok / %d failed in %s", ok, bad, time.Since(t0).Round(time.Second))
+	if ok+bad+over > 0 || neWarmStat.runs == 1 {
+		log.Printf("🔥 warm: %d shared links, %d URLs: %d held, %d rendered, %d failed, %d over budget, veils re-asked %d (%d still building) in %s", entries, len(urls), held, ok, bad, over, veils, left, time.Since(t0).Round(time.Second))
+	}
 }
 
 // NEWarmStats — the `ne_warm` line of /debug/inflight (memory contract).
@@ -576,7 +735,8 @@ func NEWarmStats() map[string]interface{} {
 		"entries": len(neWarmEntries), "shared_entries": shared, "max_entries": neWarmMaxEntries, "urls": urls, "max_urls": neWarmMaxEntries * neWarmMaxURLs * 2,
 		"beacons": neWarmStat.beacons, "shared_beacons": neWarmStat.shared, "rejected": neWarmStat.rejected, "state": neWarmStat.state,
 		"replayed": neWarmStat.replayed, "failed": neWarmStat.failed, "synth": neWarmStat.synth,
-		"delay": neWarmDelay().String(),
+		"delay": neWarmDelay().String(), "every": neWarmEvery().String(), "runs": neWarmStat.runs,
+		"last_held": neWarmStat.lastHeld, "last_rendered": neWarmStat.lastRendered, "last_over_budget": neWarmStat.lastOver, "last_veils_building": neWarmStat.lastVeilsLeft, "merged": neWarmStat.merged,
 	}
 	if !neWarmStat.startedAt.IsZero() {
 		m["started_at"] = neWarmStat.startedAt.UTC().Format(time.RFC3339)

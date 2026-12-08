@@ -215,6 +215,31 @@ func neLineIdx(img *image.Paletted, xa, ya, xb, yb float64, ci uint8) {
 
 // neGlyphFltRender — the veil tile for one LOD box and expression.
 // hl: the client's downscale factor (screen px per tile px, 1..16) — sizes the minimum hole (neFltMinR).
+// neGlyphFltOwed — the bins of a veil tile that are still building (pend) or
+// whose apex lists are owed under a height term (late): the same walk as the
+// render's (it keeps the builds queued), without painting anything.
+func neGlyphFltOwed(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr) (pend, late int) {
+	px := g.lod.px
+	mg := neGlyphFltBleed(g.lod)/px + 0.15
+	ring := (neGlyphFltBleed(g.lod)/px + mg) * 0.00115
+	bi0, bi1 := int(math.Floor((w-ring)/neFidxBinDeg+1e-9)), int(math.Floor((e+ring)/neFidxBinDeg-1e-9))
+	bj0, bj1 := int(math.Floor((s-ring)/neFidxBinDeg+1e-9)), int(math.Floor((n+ring)/neFidxBinDeg-1e-9))
+	stamp := time.Now().UnixNano()
+	_, _, lists := neFiltApexRange(expr)
+	for bi := bi0; bi <= bi1; bi++ {
+		for bj := bj0; bj <= bj1; bj++ {
+			_, _, ok, l := neFidxPeekL(bi, bj, stamp)
+			if l && lists {
+				late++
+			}
+			if !ok {
+				pend++
+			}
+		}
+	}
+	return
+}
+
 func neGlyphFltRender(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, dark bool, hl int, m *neGlyphFltMeta) []byte {
 	img := neGlyphFltImage(g, w, s, e, n, expr, dark, hl, m)
 	var buf bytes.Buffer

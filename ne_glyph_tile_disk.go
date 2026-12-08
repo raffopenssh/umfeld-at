@@ -103,6 +103,29 @@ func neGlyphTileGet(key string) ([]byte, bool) {
 	return b, true
 }
 
+// neGlyphTileHeld — is the tile on hand (LRU or disk)? Reads no picture and
+// moves nothing in the LRU; a file found is marked used (hour-grained), so the
+// sweep keeps what a shared link will ask.
+func neGlyphTileHeld(key string) bool {
+	if neGlyphTileLRU.has(key) {
+		return true
+	}
+	neGlyphTileDiskInit()
+	if !neGlyphTileDiskOn {
+		return false
+	}
+	p := neGlyphTileDiskPath(neGlyphTileHash(key))
+	fi, err := os.Stat(p)
+	if err != nil || fi.Size() < 4 {
+		return false
+	}
+	if time.Since(fi.ModTime()) > time.Hour {
+		now := time.Now()
+		_ = os.Chtimes(p, now, now)
+	}
+	return true
+}
+
 // neGlyphTilePut — a complete tile: LRU + queued for disk (dropped when the
 // writer is behind; the next render of it queues again).
 func neGlyphTilePut(key string, joined []byte) {

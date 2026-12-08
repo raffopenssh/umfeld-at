@@ -210,6 +210,14 @@ func (c *neLRU) get(key string) ([]byte, bool) {
 	return nil, false
 }
 
+// has — held, without moving it to the front or counting a hit.
+func (c *neLRU) has(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.items[key]
+	return ok
+}
+
 func (c *neLRU) put(key string, val []byte) {
 	if int64(len(val)) > c.max/4 {
 		return

@@ -412,7 +412,16 @@ function tnPick(list,x0,y0,x1,y1,fs,max,taken,ok){var bx=(taken||[]).slice(),o=[
 const neGlyphHotJS = neGlyphHotCoreJS + `
 var hot={ap:null,as:'',on:false,nm:false,gl:null,k:'',d:null,ld:'',g:null,pk:'',t:0,i:-1,by:'n',rk:null,pl:null,tr:0,rt:0,key:false,tf:0,ot:0,li:-1};
 var HOTI='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>'/* lucide: mountain */;
-function hotTok(){return typeof ivTok==='function'?ivTok():''}function hotF(){return typeof ivFlt==='function'?ivFlt():''}
+/* a filter WITHOUT a selection has its places too: the unit is then the view as it stood when the spikes were switched on, snapped outward to the filter's bins (0.025°) — a frame that stays put while the walk zooms into it, rides the link as ;spots=w,s,e,n, and is one count however often the link is opened. A selection, when there is one, is the unit as before */
+function hotSel(){return typeof ivTok==='function'?ivTok():''}
+function hotTok(){return hotSel()||(hot.vf&&typeof fltActive==='function'&&fltActive()?hot.vf:'')}
+function hotFrame(){if(!proj||!hi.on)return'';var p=lonlat(vb.x,vb.y+vb.h),q=lonlat(vb.x+vb.w,vb.y),Q=0.025,r=function(v){return(Math.round(v*1000)/1000).toString()};return'bbox='+[r(Math.floor(p[0]/Q+1e-6)*Q),r(Math.floor(p[1]/Q+1e-6)*Q),r(Math.ceil(q[0]/Q-1e-6)*Q),r(Math.ceil(q[1]/Q-1e-6)*Q)].join(',')}
+function hotFrameOK(s){var m=/^bbox=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(s||'');return!!m&&+m[1]<+m[3]&&+m[2]<+m[4]&&+m[1]>=9&&+m[3]<=17.5&&+m[2]>=46&&+m[4]<=49.5}
+/* the count behind the places: the result block's own with a selection, the frame's otherwise (the same ask, the same cache, its own slot) */
+function hotWhole(){if(hotSel())return typeof ivWhole==='function'?ivWhole():null;var f=hotF();if(!hot.vf||!f||typeof ivAsk!=='function')return null;return ivAsk(hot.vf+'|||'+f,hot.S||(hot.S={t:0,a:null,ask:'',last:null}))||null}
+/* the switch in the in-view legend's filter line (no selection): the same line of controls as the result block's */
+function hotVRow(){if(hotSel()||!hi.on||!proj||typeof fltActive!=='function'||!fltActive())return'';var s=hotInl(hot.on?hotWhole()||{cells_n:1}:{cells_n:1});return s?'<div class="nt mut flt hw hwv" translate="no">'+s+'</div>':''}
+function hotHashTok(){return hot.vf&&!hotSel()?'spots='+hot.vf.slice(5):'spots'}function hotF(){return typeof ivFlt==='function'?ivFlt():''}
 function hotAct(){return hot.on}
 /* the sheet over the crowns is sized by hand: a resized window sizes it again */addEventListener('resize',function(){setTimeout(function(){if(hot.on&&hot.ov)hotSync(true)},140)});
 /* apDraw's list of the trees that pass (x,y,h …; null = no crowns on screen) */
@@ -437,12 +446,12 @@ function hotTreeF(){return /(^|[^a-z_])(ht|tn)/.test(hotF())}
 function hotRow(Wh){var s=hotInl(Wh);if(!s)return'';return'<div class="rw hw"><span class="lb">where</span><span class="vl">'+s+'</span></div>'}
 function hotSet(on,quiet){on=!!on;if(on===hot.on)return;hot.on=on;hot.nm=on;hot.i=-1;hot.pk=hot.pk?'x':'';dbgLog('places '+(on?'on':'off'));/* a result about trees stands on the tree sheet: the floor comes with the marks, and goes with them if they brought it */if(!quiet&&typeof setTree==='function'){if(on&&hotTreeF()&&!hi.tree){setTree(true);hot.tf=hi.tree?1:0}else if(!on&&hot.tf){hot.tf=0;if(hi.tree)setTree(false)}}hotSync(true);if(!quiet){setHash();hotRe()}}
 function hotRe(){if(typeof hiLegend==='function')hiLegend();if(picked&&pk&&typeof recard==='function')recard(true)}
-function hotSync(now){clearTimeout(hot.t);var k=hotAct()?hotTok()+'|'+hotF():'';if(!k||k==='|'||!hotTok()||!hotF()){hot.k='';hot.d=null;hot.key=false;clearTimeout(hot.rt);hotClear();return}if(hot.k!==k){hot.k=k;hot.d=null;hot.i=-1;hot.rk=null;hot.by='n';hot.tr=0;hot.key=false;clearTimeout(hot.rt);hotClear();hotAsk()}/* while the view moves the marks keep their size on screen: a paint every 90 ms, not one at the end */var dt=Date.now()-(hot.pt||0);hot.t=setTimeout(hotPaint,now?0:dt>90?16:90-dt)}
+function hotSync(now){clearTimeout(hot.t);if(!hot.on||hotSel())hot.vf='';else if(!hot.vf&&hotF()){hot.vf=hotFrame();if(hot.vf)setTimeout(setHash,0)}var k=hotAct()?hotTok()+'|'+hotF():'';if(!k||k==='|'||!hotTok()||!hotF()){hot.k='';hot.d=null;hot.key=false;clearTimeout(hot.rt);hotClear();return}if(hot.k!==k){hot.k=k;hot.d=null;hot.i=-1;hot.rk=null;hot.by='n';hot.tr=0;hot.key=false;clearTimeout(hot.rt);hotClear();hotAsk()}/* while the view moves the marks keep their size on screen: a paint every 90 ms, not one at the end */var dt=Date.now()-(hot.pt||0);hot.t=setTimeout(hotPaint,now?0:dt>90?16:90-dt)}
 function hotAsk(){var k=hot.k;if(!k||hot.ld===k||document.hidden)return;hot.ld=k;var tok=hotTok(),f=hotF();
  fetch('/api/v1/ne/glyph/spots?l=5&u='+encodeURIComponent(tok)+'&f='+encodeURIComponent(f),{credentials:'omit'}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){if(hot.ld===k)hot.ld='';if(hot.k!==k)return;var again=0;
   if(d.exact==='key'){hot.key=true;hotRe();return}
-  if(d.pending){/* no list yet: the count that makes it is the result block's own ask */if(typeof ivWhole==='function')ivWhole();again=hot.tr++<60?3000:0}
-  else{var was=hot.d;hot.d=d;hot.rk=null;if(!d.exact)again=hot.tr++<60?(typeof ivWhole==='function'&&ivWhole()&&ivWhole()._pe?8000:30000):0;hot.pk='';hotPaint();if(!was||was.exact!==d.exact)hotRe()}
+  if(d.pending){/* no list yet: the count that makes it is the result block's own ask */hotWhole();again=hot.tr++<60?3000:0}
+  else{var was=hot.d;hot.d=d;hot.rk=null;if(!d.exact)again=hot.tr++<60?(hotWhole()&&hotWhole()._pe?8000:30000):0;hot.pk='';hotPaint();if(!was||was.exact!==d.exact)hotRe()}
   if(again){clearTimeout(hot.rt);hot.rt=setTimeout(function(){if(hotAct()&&hot.k===k)hotAsk()},again)}}).catch(function(e){if(hot.ld===k)hot.ld='';dbgLog('places: '+e);if(hot.k===k&&hot.tr++<8){clearTimeout(hot.rt);hot.rt=setTimeout(function(){if(hotAct()&&hot.k===k)hotAsk()},5000)}})}
 function hotCol(x,y){/* heights in colour: the mark is its hexagon of the sheet, lit — the tallest tree of the res-7 hexagon it lies in */if(!thOn()||typeof tro!=='object'||!tro.d||!tro.d.tallest_m||!cells.length)return -1;var j=near(x,y);return j>=0&&tro.d.tallest_m[j]>0?thIdx(tro.d.tallest_m[j]):TH_N-1}
 var HOT_NEAR=40/* frame units of view width under which a mark is named by the nearest toponym of any class */,HOT_RR=14/* and the least reach of that search, frame units (~1 km) */;

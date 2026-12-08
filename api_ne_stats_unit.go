@@ -554,7 +554,7 @@ func neStatsParseShare(h string) (unitKey, unitVal, f string) {
 			continue
 		}
 		switch k {
-		case "kg", "h3", "adm", "pt", "sel":
+		case "kg", "h3", "adm", "pt", "sel", "bbox": // bbox: the frame of the page's spikes without a selection (`;spots=w,s,e,n` asks u=bbox=…)
 			if unitKey == "" {
 				unitKey, unitVal = k, v
 			}

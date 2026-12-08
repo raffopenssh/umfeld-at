@@ -962,13 +962,34 @@ so the first reader of a copied link waited for every tile to render again. Now:
   from before the share trigger (`s` absent) stay until they age out but are never replayed. Size line: `ne_warm` on
   `<private>/api/v1/debug/inflight` (entries, shared_entries, urls, beacons, shared_beacons, rejected, state, replayed,
   failed, synth, delay).
-- **Replay.** `neWarmLoop`: 30 min after start (`NE_WARM_DELAY`, Go duration; `NE_WARM=0` = off, beacons still stored)
-  the newest ≤ 60 shared entries with a URL list (≤ 6000 URLs) go through the in-process mux one at a time,
-  `neRenderYield()` before each, 40 ms apart, as `ua=umfeld-warm` (grep the journal for it). The 30 min keep development
-  restarts from re-rendering the country. A device class never seen for a link is synthesised from the other
+- **Replay.** `neWarmLoop`: 30 min after start (`NE_WARM_DELAY`, Go duration; `NE_WARM=0` = off, beacons still stored),
+  then **every 2 h** (`NE_WARM_EVERY`). A picture's key carries the state of the KGs under it and peers upload all day:
+  one replay after a start was stale by the next morning (2026-12-08: a shared link opened 11 h after the replay rendered
+  for a minute). Every shared entry's URLs (≤ `neWarmPlanMax`) go through the in-process mux as `ua=umfeld-warm`:
+  - **probe first** — the request carries a context value (`neWarmProbeKey`); the tile routes answer `204` +
+    `X-Warm: hit|miss` from `neGlyphTileHeld` (LRU `has`, else a `stat`; no picture read, the RAM LRU is not stirred,
+    a held file's mtime is refreshed so the disk sweep keeps what a link will ask). A warm store costs a stat per URL;
+  - **render the misses only** — `neRenderYield()` first, 40 ms apart, ≤ `neWarmBudget` renders per replay (the rest is
+    `last_over_budget`, newest links first);
+  - **today's shape** — `neWarmToday` rewrites a recorded URL to what the page asks now (`rg=2` on base / observed /
+    tree tiles, 2026-12-03): lists from an older page warmed keys nobody asks;
+  - **veils to the end** — a `v=flt` tile answered over bins still building (`pend` / `late` in `X-NE-Tile`) is not kept
+    by the server; the replay asks it again with `ow=<pend>.<late>` (below) every 15 s, ≤ 20 rounds, until it is.
+  One link = one entry: `neWarmCanonHash` unescapes tokens (`sl%3E=26.6` = `sl>=26.6`) and drops `info` / `min`; the
+  store folds older duplicates on load (`merged`). The log line appears when something was rendered; `debug/inflight` →
+  `ne_warm` has `runs`, `last_held`, `last_rendered`, `last_over_budget`, `last_veils_building`. A device class never
+  seen for a link is synthesised from the other
   (`neWarmCounterpart`): the same URLs when the link is not `;screen` (the frame has one aspect ratio everywhere); for
   `;screen` the tile window of each LOD/variant group is re-shaped around the same centre by AR 0.62 (desktop) ↔ 2.0
   (phone), centre-first, capped like the client's `hiCap`.
+- **Veil re-poll is cheap** (`ow=`, 2026-12-08). The page re-asks a veil tile whose bins were building (`fltRepoll`); the
+  ask now carries `ds=` (it used to fetch the full-size picture) and `ow=<pend>.<late>` = what its picture was drawn on.
+  While the same bins are owed the server answers `204` before the render gate (`neGlyphFltOwed`: the render's bin walk
+  without the paint, ~30 ms instead of 0.3–1.2 s of a core and a picture nobody needs — a cold wide view re-rendered its
+  49 veil tiles 8 times over).
+- **The load time is the whole load** (`hiEp`, `hiTook`). One load = first ask → nothing owed (tiles, retries, filter
+  index, height lists); waves ≤ 1.5 s apart (base → tree sheet → retries) are one load, a direct open counts from the
+  navigation. The settled note read `4.3 s` after a minute (the last wave's time, `t0` reset per wave, index wait not in it).
 - **Seed by hand** (a link that is out there but was copied before the trigger existed): the share beacon with an empty
   list, `curl -X POST localhost:8000/api/v1/ne/glyph/opened -d '{"hash":"#kg=63330;v=obs","dev":"d","shared":true,"urls":[]}'`,
   then open the link once on a desktop and once on a phone (or emulate one; no `?trace`) so both tile lists fill —
@@ -1488,6 +1509,11 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   list the area count keeps for the peers (`ids/<key>` in the stats memo: cell-exact, else plain, else the
   sample × 49) into levels (`neHotFold`). It reads, it never counts: no list → `{pending:true}` and the
   page's own count ask makes one; a giant with nothing held and no key → `{exact:"key"}`.
+- **Without a selection** (2026-12-08): a filter alone has the switch too — a line under the in-view legend's filter
+  line (`hotVRow`, same controls: strip, walk *largest › / tallest ›*, labels, ×). The unit is the view as it stood when
+  the switch was tapped, snapped outward to the filter bins (`hotFrame`, 0.025°): `u=bbox=w,s,e,n`, in the link as
+  `;spots=w,s,e,n`. It stays put while the walk zooms in; the count is the area ask's (`hotWhole` → `ivAsk` in its own
+  slot), so one frame = one kept count however often the link is opened. A selection, when made, takes over (`hotSel`).
 - **Stands, not hexagons** (`neHotStands`): matching cells that touch (res-11 parents, one ring) are one
   stand. Levels res 5…9 group WHOLE stands by the hexagon of their key and put the mark at the centroid;
   a cell-exact list (≤ `neHotStandMax` ids) ends in the stands themselves (`stand:true`). A sample keeps a

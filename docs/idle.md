@@ -14,6 +14,7 @@ network. Measured 2026-11-18 (atop + a 5 min CPU profile on the private tier's
 | KG universe / `ne_ready` recheck (`kgUniversePeerLoop`) | 20 min | ~1 kB | one-row probe of the peer envelope; the full list (0.8 MB gz) only when hash / total / served / cells generation moved, or every 6 h. |
 | re-flown gate (`neAlsGateLoop`, `ne_als_gate.go`) | 1 h (10 min while the peer's year-range fix spreads) | two conditional GETs | the sample body (≈ 1.2 MB zstd) only when its generation moved; kept on disk as zstd, parsed once per start. |
 | fidx block manifest, peer samples | 10 min / 1 h | 304s | `If-None-Match`. |
+| shared-link replay (`neWarmLoop`, `ne_glyph_warm.go`) | 2 h | a `stat` per URL | probe before render (`neGlyphTileHeld`); only pictures whose KGs moved are rendered, ≤ `neWarmBudget`, readers first. |
 | trees by email (`treeMailLoop`, `tree_mail.go`) | 20 s | one `stat` | `Maildir/new` is listed only when its mtime moved or a mail waits in the queue; off entirely without `TREE_MAIL_KEYS`. |
 
 Adding a loop: it must be O(changed) when nothing changed, and its row belongs here.

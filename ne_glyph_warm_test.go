@@ -119,3 +119,25 @@ func TestNEWarmRecordStore(t *testing.T) {
 		t.Fatalf("entry %+v", e)
 	}
 }
+
+// TestNEWarmToday — one link, one entry; a list recorded by an older page is
+// replayed in the shape today's page asks; a veil's owed bins are read.
+func TestNEWarmToday(t *testing.T) {
+	a := neWarmCanonHash("#v=obs;full;f=ht=40..55,sl%3E=26.6,as=s;screen;info;at=741,2406,9.3")
+	b := neWarmCanonHash("v=obs;full;f=ht=40..55,sl>=26.6,as=s;screen;min;at=741,2406,9.3")
+	if a != b || strings.Contains(a, "info") || !strings.Contains(a, "sl>=26.6") {
+		t.Fatalf("canon: %q vs %q", a, b)
+	}
+	for in, want := range map[string]string{
+		"/api/v1/ne/glyph/tile?lod=2&i=105&j=471&ds=2":            "/api/v1/ne/glyph/tile?lod=2&i=105&j=471&ds=2&rg=2",
+		"/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=obs":           "/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=obs&rg=2",
+		"/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=tree&x=l&ds=4": "/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=tree&x=l&ds=4&rg=2",
+		"/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=obs&rg=2&ds=2": "/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=obs&rg=2&ds=2",
+		"/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=rd":            "/api/v1/ne/glyph/tile?lod=2&i=105&j=471&v=rd",
+		"/api/v1/ne/glyph/kg?kg=63349":                            "/api/v1/ne/glyph/kg?kg=63349",
+	} {
+		if got := neWarmToday(in); got != want {
+			t.Errorf("neWarmToday(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

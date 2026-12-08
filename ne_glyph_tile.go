@@ -1226,6 +1226,9 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
+	if neGlyphTileWarmProbe(w, r, key) {
+		return // the replay asks whether, not what (ne_glyph_warm.go)
+	}
 	if b, ok := neGlyphTileGet(key); ok {
 		// cached: n + ms + pending ride in a tiny trailer header
 		meta, pngb := neGlyphTileSplit(b)
@@ -1237,6 +1240,20 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(pngb)))
 		_, _ = w.Write(pngb)
 		return
+	}
+	if ow := q.Get("ow"); view == "flt" && ow != "" {
+		// a re-poll of a veil whose bins were building ("ow=<pend>.<late>" = what the
+		// reader's picture was drawn on): while the same bins are owed there is nothing
+		// new to draw — 204 without a render or a byte of picture (a cold wide view
+		// re-rendered its 49 veil tiles 8 times over, each 0.3–1.2 s of a core)
+		if g, tw, ts, te, tn, ok := neGlyphTileGeomBleed(L, i, j, neGlyphFltBleed(L)); ok {
+			if pend, late := neGlyphFltOwed(&g, tw, ts, te, tn, fltExpr); pend+late > 0 && ow == strconv.Itoa(pend)+"."+strconv.Itoa(late) {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-NE-Tile", "same=1;pend="+strconv.Itoa(pend)+";late="+strconv.Itoa(late))
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
 	}
 	// render gate: at most NumCPU tiles render at once, the rest wait in request
 	// order (channel waiters are FIFO). The page asks centre-first, so the
