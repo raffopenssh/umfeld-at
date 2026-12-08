@@ -365,7 +365,8 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   instead of standing as two letters) · funnel + `N of M` of the result block (`.mnx`, written by `mnDeco` after every redraw).
   **Nothing that stays moves**: ×, chevron and dock keep their place folded or not (one row, one make: svg, same box and stroke),
   and the floating in-view / frame card holds its TOP once folded by hand (`ivHold` → `iv.hy`; it grows and shrinks at the lower
-  edge, back to the corner only when it no longer fits). A frame's card has a title row like a named area's (`.sh.rs.fh` +
+  edge, back to the corner only when it no longer fits). It is dragged like every card (grip, header; `moved`, `;card=`;
+  double-click on the grip = back to the corner) — `ivPlace` never takes a dragged card back. A frame's card has a title row like a named area's (`.sh.rs.fh` +
   `.sub.fhs`), so it folds to the same line; its name is the reader's (`;fn=`) or automatic (`hotAuto`: Gemeinde / Bezirk / Land
   holding 85 % of the frame, a toponym for a narrow one — never in the link).
 - **Card buttons** (`.glyph-tip`, right of the header): dock toggle `.glyph-dk` (desktop; `;below`), minimiser
