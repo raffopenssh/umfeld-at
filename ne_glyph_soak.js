@@ -687,6 +687,8 @@ export async function ux(o) {
   const hw = () => q('.lg12 .rw.hw'), hwT = () => { const e = hw(); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, hb = k => { const e = hw(); return e ? e.querySelector('button[data-hot="' + k + '"]') : null; };
   const lead = s => { const m = /^\s*([\d\u202f\u00a0 ]+) of /.exec(s || ''); return m ? +m[1].replace(/\D/g, '') : null; }; /* “31 of 272 k cells …” → 31; a rounded “5.8 k” → null */
   if (G.logReset) G.logReset(); G.filter('');
+  /* the finder of an earlier section (pack ends pinned) folds every card it shows (sgFold): the fold checks below start from a card that is the reader's */
+  try { if (G.locate && G.locate().on) { G.locate(false); await sleep(300); } } catch (e) { }
 
   /* ── 1. one result: selection × filter ── */
   let s = await go(`#${A};full;f=${TF}`), F = await fw();
@@ -700,7 +702,7 @@ export async function ux(o) {
 
   /* the in-view part folds under the result block (every card the same handle); the link carries ;fold */
   { const tp = q('.glyph-tip'), ib = () => q('.glyph-tip .lg12 > .ivc-h .ivc-b'), was = tp.classList.contains('ivc');
-    if (ib()) { if (was) { ib().click(); await sleep(400); }
+    if (ib()) { if (tp.classList.contains('min')) { q('.glyph-mn').click(); await sleep(500); } if (was) { ib().click(); await sleep(400); }
       const rows = () => [...tp.querySelectorAll('.lg12 > .ivc-h ~ *')].filter(e => e.offsetParent).length, n0 = rows(); ib().click(); await sleep(400);
       want(P + 'in view folds: rows gone, result block stays, ;fold in the link', tp.classList.contains('ivc') && rows() === 0 && n0 > 0 && !!q('.lg12 .rsb') && ib().getAttribute('aria-expanded') === 'false' && /;fold(;|$)/.test(location.hash), { n0, rows: rows(), hash: location.hash });
       ib().click(); await sleep(400); want(P + 'in view unfolds again', !tp.classList.contains('ivc') && rows() === n0 && !/;fold/.test(location.hash) && ib().getAttribute('aria-expanded') === 'true', { rows: rows(), hash: location.hash });
@@ -854,6 +856,21 @@ export async function ux(o) {
         if (tsE && tsE.classList.contains('on')) { const seenT = []; for (let i = 0; i < 20; i++) { await sleep(150); seenT.push(Math.round(mr.bottom - tsE.getBoundingClientRect().bottom)); }
           want(P + 'card: the tree-height scale stays on the lower-left baseline beside the in-view card', Math.max.apply(null, seenT) <= 40 && Math.min.apply(null, seenT) >= 0, seenT); }
         else warn.push('press: no tree-height scale at ;trees;info — baseline check skipped');
+        /* (g) fold, dock, float, dock again — third field trace 2026-12-08: the folded in-view card sprang open at the next redraw (the blur's),
+           the undocked one stood at the map's top left and flew to its corner, the resting sheet lost its dock button with its × */
+        { const mnE = q('.glyph-mn'), dkE = q('.glyph-dk'), shown = e => { const c = getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden' && +c.opacity > 0.3 && e.getBoundingClientRect().width > 0; }, rc = () => { const r = tipE.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; };
+          { const mnV = shown(mnE);
+            if (mnV || mnE) { mnE.click(); await sleep(80); mainE.focus({ preventScroll: true }); mainE.blur(); await sleep(700);
+              want(P + 'card: the folded in-view card stays folded through a redraw', tipE.classList.contains('min') && tipE.classList.contains('iv') && tipE.offsetHeight < 60 && /;min/.test(location.hash), { cls: tipE.className, h: tipE.offsetHeight, hash: location.hash });
+              mnE.click(); await sleep(500); want(P + 'card: … and unfolds by the same chevron', !tipE.classList.contains('min') && tipE.offsetHeight > 60, tipE.className); } }
+          const c0 = rc(); dkE.click(); await sleep(500);
+          want(P + 'dock: the in-view card rests as the sheet — no ×, dock button and chevron shown', tipE.classList.contains('dock') && !tipE.classList.contains('x') && !tipE.classList.contains('iv') && shown(dkE) && shown(mnE) && !!q('.glyph-tip .lg12') && !/;info/.test(location.hash), { cls: tipE.className, dk: shown(dkE), mn: shown(mnE) });
+          mainE.focus({ preventScroll: true }); mainE.blur(); await sleep(500); want(P + 'dock: the dock button stays after the map lost focus', shown(dkE) && dkE.getBoundingClientRect().right <= mnE.getBoundingClientRect().left + 1, tipE.className);
+          dkE.click(); await sleep(40); const c1 = rc(); await sleep(700); const c2 = rc();
+          want(P + 'float: the in-view card is back in its corner at once (no flight)', tipE.classList.contains('iv') && tipE.classList.contains('x') && !tipE.classList.contains('dock') && c1.join() === c2.join() && c2.join() === c0.join(), { c0, c1, c2, cls: tipE.className });
+          dkE.click(); await sleep(500); want(P + 'dock again: same sheet, dock button shown', tipE.classList.contains('dock') && !tipE.classList.contains('x') && shown(dkE), tipE.className);
+          mnE.click(); await sleep(500); want(P + 'docked sheet folds to its header, dock button stays', tipE.classList.contains('min') && shown(dkE) && tipE.offsetHeight < 60, { cls: tipE.className, h: tipE.offsetHeight });
+          dkE.click(); await sleep(700); want(P + 'float from the folded sheet: the in-view card, unfolded, in its corner', tipE.classList.contains('iv') && !tipE.classList.contains('min') && rc().join() === c0.join(), { c0, now: rc(), cls: tipE.className }); }
       } else warn.push('press: no in-view card at ;trees;info — blur check skipped');
     } else warn.push('press: docked sheet — the corner check needs a floating card (viewport ≥ desktop width)');
   }

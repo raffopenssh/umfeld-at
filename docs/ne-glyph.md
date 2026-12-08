@@ -369,6 +369,14 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   double-click on the grip = back to the corner) — `ivPlace` never takes a dragged card back. A frame's card has a title row like a named area's (`.sh.rs.fh` +
   `.sub.fhs`), so it folds to the same line; its name is the reader's (`;fn=`) or automatic (`hotAuto`: Gemeinde / Bezirk / Land
   holding 85 % of the frame, a toponym for a narrow one — never in the link).
+- **Fold · dock · float, one behaviour for every card** (cell / KG / Gemeinde, frame, bare in-view; field trace 2026-12-08):
+  the window fold is the reader's — `ivShow` keeps `min` on the card that is up (Safari blurs the map at a press on the chevron →
+  `hide()` → `ivShow`, 120 ms later: the card folded and sprang open) and drops it only when the in-view card takes over from another
+  subject. **Docked without a card** (the in-view / frame card docked, or nothing picked) the sheet is the resting sheet: never `.x`,
+  so no ×; dock button + chevron always shown (`.dock:not(.x) .glyph-dk`; the hint line and the folded header clear them). **Float
+  again** puts the card where it stood (`dkAt`: anchor / dragged spot of the same subject; the in-view card straight to its corner,
+  transition off, no wait for the press to end — it stood at the map's top left for 120 ms and flew across). Floating from a folded
+  sheet unfolds. Soak: `ux` press (g).
 - **Card buttons** (`.glyph-tip`, right of the header): dock toggle `.glyph-dk` (desktop; `;below`), minimiser
   `.glyph-mn` (phones/touch, docked desktop cards and every full-screen card; `;min`; folds to the header line, header or chevron unfolds,
   undocking unfolds), × `.glyph-x` (`dismiss` — **always a close, in full screen too**; the way back is the ⓘ in-view note in the
