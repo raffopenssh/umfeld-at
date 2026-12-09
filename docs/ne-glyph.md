@@ -39,7 +39,7 @@ collapse into the finished one, prefix rule in `pushHist`); a tap on a filter ro
 but `hidden`: full resolution is automatic (`hiAuto`), the status slot took its room.
 **In-view note / card** (`iv`, `ivNote/ivShow/ivPlace/ivClose/ivToggle`): with a **floating** card
 (desktop) nothing picked meant no legend at all. Once the tiles are in, the loading note in `.gt-n`
-settles into `ⓘ in view · observed · 9 706 k cells` (`.gt-n.iv`, lucide info, a button); tapping it
+settles into `ⓘ in view · 9 706 k cells` (`.gt-n.iv`, lucide info, a button; the bar's switch says declared / observed; under a filter it is `ⓘ in view` alone — *One home per figure* below; away while a unit's card is open, `ivCardUp`); tapping it
 opens the in-view legend as the floating card in that corner (`.glyph-tip.iv`, no grip, dock + × kept)
 and the note steps away while the card is up; ×, Esc, dismiss close it and the note returns. Nothing
 shows before the picture is complete (`hi.left || hiLeftBy()`); once up it stays through pans. Hover
@@ -1526,6 +1526,15 @@ H3 res-10 hexagon holding ≥ 1 LiDAR apex ≥ 3 m, rolled up exactly to coarser
   once when the legend first asks, part of the snapshot) weighted with its count — the very cells `troSum` counts.
   Async but steady: until the shares land the slot stands at full width with a baseline, so the line never moves.
   The legend's opening block has one rule, not two (`.lg12>.sh.ovh:first-child`).
+  **One home per figure** (filter on): the filter ROW says every filtered figure, on a row of its own under the chips
+  (`.gf-n.two`, `fltReadout0`) — one line per scope, the same shape: `21 k of 345 k cells selected · 626 ha of 103 km² ·
+  40 k of ≈ 334 k trees` (or `… in frame`), then `715 k of 9.0 M cells in view · 219 km² of 2 767 km² · 1.4 M of 10 M
+  trees` (`fltViewS`; filter only = the view line alone). The view's tree pair comes from `troViewS` (the tree layer's
+  own sums), the unit's tree total from `/ne/glyph/trees?u=` (`fltTreeTot`, lands by itself). The corner then repeats
+  nothing: near `ⓘ in view`, far out `ⓘ in view` (`troChip` → `rw`), neither while a unit's card is open (the note is
+  the way back to a closed card). The card's in-view trees block stays away when the result is all in view (= the
+  result block's trees row). Phone: `fltTight` (`21k/345k selected · 626ha/103km² · …`); a line the width still cuts
+  unfolds on a tap (`.cut` → `.xp`).
   Corner count: `🌲 ≈ 162 M trees in view` (icon = bullet, figure in ink, no dot); with a unit's card up it reads
   `in the whole view` (`troUnitOn`) so the card's unit count and the screen's count are never taken for one figure.
   A legend that has nothing to say is removed, not swapped (`hiLegendNow`); `sheetRest` brings it back far out too.

@@ -203,14 +203,14 @@ export async function run(o) {
         want(P + 'filter bins complete', F.bins > 0 && F.pending === 0 && F.cells > 0 && F.match >= 0 && F.match <= F.cells, { bins: F.bins, pending: F.pending, cells: F.cells, match: F.match });
         const fg = document.querySelector('svg.glyph .hi .ov-flt'), fi = fg ? fg.querySelectorAll('image.in[href]').length : 0, onBase = s.tiles.filter(t => t.on && t.v === '' && t.k.split('/')[1] === String(s.lod)).length;
         want(P + 'filter veil shown', !!fg && getComputedStyle(fg).display !== 'none' && fi > 0 && fi <= onBase, { fi, onBase, disp: fg && getComputedStyle(fg).display });
-        want(P + 'filter chips + readout', document.querySelectorAll('.glyph-filt .gf-c').length === 2 && /of .* cells/.test(F.readout) && !!document.querySelector('.lg12 .nt.flt, .lg12 .rsb') /* under a selection the result block stands in for the filter's line */, { chips: document.querySelectorAll('.glyph-filt .gf-c').length, readout: F.readout });
+        want(P + 'filter chips + readout', document.querySelectorAll('.glyph-filt .gf-c').length === 2 && /(of |\/).* cells/.test(F.readout) && !!document.querySelector('.lg12 .nt.flt, .lg12 .rsb') /* under a selection the result block stands in for the filter's line */, { chips: document.querySelectorAll('.glyph-filt .gf-c').length, readout: F.readout });
         const fb = F.bbox, c0 = (fb[2] - fb[0] <= 0.1 && fb[3] - fb[1] <= 0.1) ? await (await fetch(`/api/v1/ne/filter?bbox=${fb.join(',')}&f=d=geb%2Bbau,sl>=3`)).json().catch(() => null) : null;
         if (c0 && c0.cells) want(P + 'filter agent endpoint agrees', Math.abs(c0.match / c0.cells - F.match / F.cells) < 0.15, { api: [c0.match, c0.cells], page: [F.match, F.cells] });
         s = await go(`#kg=${kg};full;z=200;f=chg=confirmed|bogus`); F = await fw();
         want(P + 'filter labels + ignored', F.f === 'chg=conf' && F.ignored.length === 1 && document.querySelector('.gf-in').value.indexOf('bogus') >= 0, { f: F.f, ignored: F.ignored, input: document.querySelector('.gf-in').value });
         /* LOD 2 (z=20): the veil is a server tile like any layer — cell-exact at every LOD since the §8 harmonisation */
         s = await go(`#kg=${kg};full;z=20;f=steep`); F = await fw(); await layers(P + 'filter/20 (coarse: veil tile)', s, { view: '', lod: 2 });
-        want(P + 'filter coarse readout', F.f === 'sl>=20' && /of .* cells/.test(F.readout) && F.bins > 0 && !/zoom in/.test(F.readout), { f: F.f, readout: F.readout, bins: F.bins });
+        want(P + 'filter coarse readout', F.f === 'sl>=20' && /(of |\/).* cells/.test(F.readout) && F.bins > 0 && !/zoom in/.test(F.readout), { f: F.f, readout: F.readout, bins: F.bins });
         /* §8 national sample: at z=1 every term folds (sample:49), the funnel stays lit, the readout says sample; k>= alone dims it */
         s = await go(`#z=1;f=d=forest,hb>=10`); await settle(); { const until = Date.now() + 8000; while (Date.now() < until && !(window.__fv && __fv(13.5, 47.5).d && __fv(13.5, 47.5).d.sample)) await sleep(150); }
         if (window.__fv) { const v = __fv(13.5, 47.5); want(P + 'filter national sample at z=1', !!(v.d && v.d.sample === 49 && v.far && v.veil && !/zoom in/.test(G.filter().readout) && /1-in-49/.test(G.filter().readout) && !document.querySelector('.gt-flt.off')), { d: v.d, readout: G.filter().readout, veil: v.veil });
@@ -682,10 +682,10 @@ export async function ux(o) {
   const until = async (fn, ms) => { const t = Date.now() + (ms || 8000); let v; while (!(v = fn()) && Date.now() < t) await sleep(150); return v; };
   const go = async h => { await G.go(h); await sleep(200); return G.settled(SET); };
   /* the selection's own count has landed: no bin pending, no “…” at the end of the readout */
-  const fw = async (spots) => { await until(() => { const f = G.filter(); return !(f.pending > 0 || (f.bins === 0 && f.f) || /\u2026/.test(f.readout.split(' \u00b7 view')[0])) && (!spots || G.spots().loaded); }, 60000); await sleep(300); return G.filter(); };
+  const fw = async (spots) => { await until(() => { const f = G.filter(); return !(f.pending > 0 || (f.bins === 0 && f.f) || /\u2026/.test(f.readout.split(/ \u00b7 (?=[^\u00b7]*\bin view\b)/)[0] /* the selection's / frame's line; the view's follows as “… cells in view · …” */)) && (!spots || G.spots().loaded); }, 60000); await sleep(300); return G.filter(); };
   const J = async u => { const r = await fetch(u, { credentials: 'omit', cache: 'no-cache' }); let j = null; try { j = await r.json(); } catch (e) { } return { s: r.status, j }; };
   const hw = () => q('.lg12 .rw.hw'), hwT = () => { const e = hw(); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, hb = k => { const e = hw(); return e ? e.querySelector('button[data-hot="' + k + '"]') : null; };
-  const lead = s => { const m = /^\s*([\d\u202f\u00a0 ]+) of /.exec(s || ''); return m ? +m[1].replace(/\D/g, '') : null; }; /* “31 of 272 k cells …” → 31; a rounded “5.8 k” → null */
+  const lead = s => { const m = /^\s*([\d\u202f\u00a0 ]+)(?: of |\/)/.exec(s || ''); return m ? +m[1].replace(/\D/g, '') : null; }; /* “31 of 272 k cells …” → 31; a rounded “5.8 k” → null */
   if (G.logReset) G.logReset(); G.filter('');
   /* the finder of an earlier section (pack ends pinned) folds every card it shows (sgFold): the fold checks below start from a card that is the reader's */
   try { if (G.locate && G.locate().on) { G.locate(false); await sleep(300); } } catch (e) { }
@@ -695,9 +695,15 @@ export async function ux(o) {
   let ar; for (let t = Date.now() + 60000; ;) { ar = await J(`/api/v1/ne/glyph/area?u=${enc(A)}&f=${enc(TF)}`); if (!(ar.j && ar.j.pending) || Date.now() > t) break; await sleep(Math.min(3000, ar.j.job && ar.j.job.retry_ms || 1000)); }
   F = await fw(); /* the view's own count (cold filter bins: fw waits for the selection's part only) */ await until(() => !/\u2026/.test(G.filter().readout), 45000); F = G.filter(); const un = await J(`/api/v1/ne/stats/unit?${A}&f=${enc(TF)}`);
   const nA = ar.j && ar.j.figures ? ar.j.figures.cells_n : null, nU = un.j && un.j.unit ? un.j.unit.cells_n : null, nP = lead(F.readout);
-  want(P + 'result block: one set of figures, no “…” left', !!q('.lg12 .rsb') && /of .* cells/.test(F.readout) && !/\u2026/.test(F.readout) && !/counting/.test(G.legend()), { readout: F.readout, legend: G.legend().slice(0, 120) });
+  want(P + 'result block: one set of figures, no “…” left', !!q('.lg12 .rsb') && /(of |\/).* cells/.test(F.readout) && !/\u2026/.test(F.readout) && !/counting/.test(G.legend()), { readout: F.readout, legend: G.legend().slice(0, 120) });
   want(P + 'count: /glyph/area = /stats/unit (same cells, invariant 7b)', ar.s === 200 && un.s === 200 && ar.j.pending === false && nA > 0 && nA === nU && ar.j.figures.unit_cells_n > nA, { area: ar.j && ar.j.figures, unit: un.j && un.j.unit && un.j.unit.cells_n });
   if (nP != null) want(P + 'count: the page says the server figure', nP === nA, { page: F.readout, api: nA });
+  /* one home per figure: under a filter the ROW says them — the selection's line, then the view's, the same shape (count of total · scope · area of total · trees of total) — and no corner note repeats one; the note steps away while the unit's card is open */
+  { const ls = qa('.gf-n.two .sl, .gf-n.two .vw').map(e => e.textContent), nt = q('.gt-n.iv.n'), ch = q('.glyph-trn.on'), st = G.state();
+    want(P + 'filter row: selection line + view line, each with its totals', ls.length === 2 && /(of |\/).*selected/.test(ls[0]) && /(of |\/).*in view/.test(ls[1]) && !/selected|in frame/.test(ls[1]), ls);
+    want(P + 'corner: no filtered figure beside the row', !q('.gt-n.n .fi') && !(ch && /\d/.test(ch.textContent)) && !(nt && /\d/.test(nt.textContent)), { note: nt && nt.textContent, chip: ch && ch.textContent });
+    if (st.cardOn && st.floating && st.picked) want(P + 'corner note away while the unit card is open', !nt && !ch, { note: nt && nt.textContent, chip: ch && ch.textContent });
+    const fn = q('.gf-n.two'); if (fn && fn.classList.contains('cut')) { fn.click(); await sleep(150); const open = fn.classList.contains('xp') && qa('.gf-n.two .sl, .gf-n.two .vw').every(e => e.scrollWidth <= e.clientWidth + 1); fn.click(); await sleep(150); want(P + 'filter row: a cut line unfolds on a tap and folds back', open && !fn.classList.contains('xp'), { open, cls: fn.className }); } }
   want(P + 'where line offers the map (“show on map”, off)', !!hb('t') && /show on map/.test(hb('t').textContent) && hb('t').getAttribute('aria-pressed') === 'false' && !/where\s*where/i.test(hwT()), hwT());
 
   /* the in-view part folds under the result block (every card the same handle); the link carries ;fold */
@@ -765,9 +771,9 @@ export async function ux(o) {
     const t1 = Date.now(); await G.go(`#${B};f=${TF}`); let bare = 0, worst = 0, seenJob = false, done = false;
     while (Date.now() - t1 < (o.longWait || 45000)) { await sleep(500); const f = G.filter(), bar = q('.jb[role="progressbar"], .jbc[role="progressbar"]'); if (bar) seenJob = true;
       if (/\u2026/.test(f.readout) && !bar && !/^\s*\u2248\s*\d/.test(f.readout)) { bare += 500; worst = Math.max(worst, bare); } else bare = 0;
-      if (!bar && !/\u2026/.test(f.readout) && /of .* cells/.test(f.readout) && Date.now() - t1 > 2500) { done = true; break; } }
+      if (!bar && !/\u2026/.test(f.readout) && /(of |\/).* cells/.test(f.readout) && Date.now() - t1 > 2500) { done = true; break; } }
     want(P + 'long count: never a bare “…” for long (the sample\u2019s estimate or a bar with stage and time left stands in)', worst <= 6000, { worst_ms: worst, seenJob, done, readout: G.filter().readout });
-    if (done) want(P + 'long count: the result block carries the figures', !!q('.lg12 .rsb') && !/counting/.test(G.legend()) && lead(G.filter().readout) !== 0 || /of .* cells/.test(G.filter().readout), { readout: G.filter().readout, legend: G.legend().slice(0, 100) });
+    if (done) want(P + 'long count: the result block carries the figures', !!q('.lg12 .rsb') && !/counting/.test(G.legend()) && lead(G.filter().readout) !== 0 || /(of |\/).* cells/.test(G.filter().readout), { readout: G.filter().readout, legend: G.legend().slice(0, 100) });
     else { let W = []; try { W = JSON.parse(localStorage.getItem('neg-jobs') || '[]'); } catch (e) { } want(P + 'long count still running: bar on the page, the count joined the watch list', seenJob && W.some(w => w.u === B && w.f === TF), { seenJob, W }); warn.push('ux: the count of ' + B + ' × ' + TF + ' was still running after ' + Math.round((Date.now() - t1) / 1000) + ' s (cold) — it is kept for 24 h, the next run reads it'); }
     const L = 'adm=' + (o.land || '6'), keyed = !!(function () { try { return localStorage.getItem('ne.key'); } catch (e) { return ''; } })();
     if (!keyed) { const lj = await J(`/api/v1/ne/glyph/area?u=${enc(L)}&f=${enc(TF)}`); const kept = !!(lj.j && lj.j.figures && lj.j.approx === false && lj.j.complete === true && !lj.j.exact) /* a keyed reader's finished count of this very Land × filter is in the 24 h store: it is served to everyone (nothing is read for it) and the page says "every cell counted" — seed 7 met one on 2026-12-07 */;

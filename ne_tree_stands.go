@@ -726,6 +726,10 @@ func neStandsUnit(w http.ResponseWriter, r *http.Request, sn *neStandsSnap, u st
 					return
 				}
 				areas, edges, code, err = neStandsSummary(ctx, "", map[string]interface{}{"geometry": map[string]interface{}{"type": "MultiPolygon", "coordinates": neStandsPolygons(un.rings)}})
+			case un.kind == "bbox":
+				// a box (the page's counted frame): the peer's summary of the rectangle
+				b := un.bbox
+				areas, edges, code, err = neStandsSummary(ctx, "", map[string]interface{}{"geometry": map[string]interface{}{"type": "MultiPolygon", "coordinates": neStandsPolygons([][][2]float64{{{b[0], b[1]}, {b[2], b[1]}, {b[2], b[3]}, {b[0], b[3]}}})}})
 			default:
 				apiError(w, "no tree figures for this unit", 404)
 				return
