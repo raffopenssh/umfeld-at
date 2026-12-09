@@ -409,7 +409,8 @@ export async function stress(kg, o) {
   /* the budget counts tile COST (a ds=2 tile is ¼), not tiles; the walk lowers it to 24 (G.keep) so eight stops cross it — the eviction path is the same at any budget, only the real one takes minutes */
   const keep0 = s.mem.keep, keep = G.keep ? G.keep(Math.min(keep0, o.keep || 24)) : keep0, steps = o.steps || Math.ceil(keep / 6) + 4, c = s.vb.slice(), w = c[2], hh = c[3];
   let peak = 0, peakLoad = 0, maxLeft = 0, ev0 = s.mem.evicted, shownMax = 0;
-  try { for (let i = 0; i < steps; i++) {
+  /* the walk goes on (≤ 12 more stops) until the cache has turned over once: kg44107 seed 7 ended a walk at load 24 = keep exactly, nothing to evict, and the check below failed on a healthy page */
+  try { for (let i = 0; i < steps || (i < steps + 12 && s.mem.evicted === ev0); i++) {
     // spiral of lod-1 windows, alternating zoom so lod 0 and lod 1 both fill the cache; the view alternates too
     const k = i + 1, ang = k * 2.4, r = 0.9 * Math.sqrt(k), x = c[0] + c[2] / 2 + Math.cos(ang) * r * w - w / 2, y = c[1] + c[3] / 2 + Math.sin(ang) * r * hh - hh / 2, z = i % 4 === 3 ? 200 : 400, v = i % 3 === 2 ? ';change' : ';v=obs';
     await G.go('#kg=' + kg + v + ';full;at=' + Math.round(x + w / 2) + ',' + Math.round(y + hh / 2) + ',' + z);
@@ -424,7 +425,7 @@ export async function stress(kg, o) {
   } } finally { if (G.keep) G.keep(keep0); }
   const L = G.log(), ev = G.state().mem.evicted - ev0;
   want(P + 'walked past the budget', peakLoad >= keep * 0.8 || ev > 0, { peak, peakLoad, keep, evicted: ev, steps });
-  want(P + 'eviction ran', ev > 0 || peakLoad < keep, { evicted: ev, peak, peakLoad, keep });
+  want(P + 'eviction ran', ev > 0 || peakLoad <= keep + 0.01, { evicted: ev, peak, peakLoad, keep });
   want(P + 'no JS error', L.errors.length === 0, L.errors.slice(0, 3));
   want(P + 'no stuck tile', G.state().tiles.filter(t => !t.ok).length === 0, G.state().tiles.filter(t => !t.ok).map(t => t.k).slice(0, 5));
   await G.go(h0 || '#');
@@ -779,7 +780,8 @@ export async function ux(o) {
     if (!keyed) { const lj = await J(`/api/v1/ne/glyph/area?u=${enc(L)}&f=${enc(TF)}`); const kept = !!(lj.j && lj.j.figures && lj.j.approx === false && lj.j.complete === true && !lj.j.exact) /* a keyed reader's finished count of this very Land × filter is in the 24 h store: it is served to everyone (nothing is read for it) and the page says "every cell counted" — seed 7 met one on 2026-12-07 */;
       want(P + '/glyph/area of a Land without a key: exact:"key", never a job — at most the sample\u2019s estimate (or a kept finished count)', lj.s === 200 && lj.j && lj.j.pending === false && !lj.j.job && (kept || lj.j.exact === 'key' && (lj.j.figures ? lj.j.approx === true : lj.j.giant === true)), lj.j && { exact: lj.j.exact, giant: lj.j.giant, approx: lj.j.approx, pending: lj.j.pending, cells_n: lj.j.cells_n });
       await G.go(`#${L};f=${TF}`); const rs = () => { const e = q('.lg12 .rsb'), n = q('.glyph-lim[data-h="key"]'); return (e ? e.innerText : '') + ' ' + (n ? n.innerText : ''); };
-      await until(() => /count exactly|counted with a key|every cell counted/.test(rs()), 12000); const tx = rs().replace(/\s+/g, ' ');
+      /* wait for the result BLOCK, not the key note: the note is set at once, the block follows on the legend's next pass (50–300 ms) — the note's own 'counted with a key' ended this wait while the block still read 'counting…' (seed 7, 2026-12-09) */
+      await until(() => { const e = q('.lg12 .rsb'); return !!e && /count exactly|counted with a key|every cell counted/.test(e.innerText) && !/counting/.test(e.innerText); }, 12000); const tx = rs().replace(/\s+/g, ' ');
       want(P + 'giant selection: an estimate that says it is one (≈, sample) and offers the exact count — or one quiet key note; never “counting…”', (/count exactly/.test(tx) && /\u2248/.test(tx) && /sample/.test(tx) || /counted with a key/.test(tx) || kept && /every cell counted/.test(tx)) && !/counting/.test(tx), tx.slice(0, 260));
     } else warn.push('ux: a key is held in this browser — the giant-without-key note was not checked');
     G.filter(''); await sleep(200);
