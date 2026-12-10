@@ -1508,6 +1508,11 @@ H3 res-10 hexagon holding ≥ 1 LiDAR apex ≥ 3 m, rolled up exactly to coarser
   the word), note *· ⧩ 21 k of 2.3 M trees*, legend block *⧩ 21 k of 2 270 773 trees*. One copy: while the chip or the
   note carries it the filter row hides its `.dt` span (`troDup` → `.glyph-filt.tvd`) and the legend's filter line drops
   its trees. No filter figure yet → the plain count stands.
+- **Row figures while a view loads** (2026-12-10): the view line never shows a sum of the tiles so far. Veil tiles
+  landing → the 1-in-49 sample's figures for this view (`fltEst`, ≈ … `…`), a held `… in view` until that sample is in;
+  tree-sheet tiles landing → the total's place is held (`22k of …`, `treeSum().part`), filled by `fltRowTr` from
+  `hiStatus` / `hiLegendNow`, so the status note's "done" and the total arrive together. The frame's tree total holds
+  its place the same way while `/ne/glyph/trees?u=` is out. Soak: *async row* checks.
 - **Under the veil**: with full-resolution tiles the sheet is placed inside `.hi` right before `.ov-flt` (`troPlace`),
   so the veil (and the res-9 sample sheet) covers it like every fill. In the overview the veil lives inside the dots /
   faces the sheet covers, so its share per res-7 hexagon is folded into the sheet's weight (`troVl`, `TRO_V` .8 at

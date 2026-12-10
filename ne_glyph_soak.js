@@ -705,6 +705,16 @@ export async function ux(o) {
     want(P + 'corner: no filtered figure beside the row', !q('.gt-n.n .fi') && !(ch && /\d/.test(ch.textContent)) && !(nt && /\d/.test(nt.textContent)), { note: nt && nt.textContent, chip: ch && ch.textContent });
     if (st.cardOn && st.floating && st.picked) want(P + 'corner note away while the unit card is open', !nt && !ch, { note: nt && nt.textContent, chip: ch && ch.textContent });
     const fn = q('.gf-n.two'); if (fn && fn.classList.contains('cut')) { fn.click(); await sleep(150); const open = fn.classList.contains('xp') && qa('.gf-n.two .sl, .gf-n.two .vw').every(e => e.scrollWidth <= e.clientWidth + 1); fn.click(); await sleep(150); want(P + 'filter row: a cut line unfolds on a tap and folds back', open && !fn.classList.contains('xp'), { open, cls: fn.className }); } }
+  /* async figures: while the view's veil / tree tiles land, the view line holds ONE estimate (≈ … “…”) and a held place for the tree total (“of …”) — no sum counting up tile by tile, no partial total (22k of 1.6M beside a frame of 19M) — and then settles by itself */
+  { const t0 = G.state().trees, h1 = location.hash, c = G.state().vb, vw = () => { const e = q('.gf-n.two .vw') || q('.gf-n.two .sl'); return e ? e.textContent : ''; }, tot = t => { const m = /[·\u00b7]\s*[\u2248\s]*[\d.,\s\u202f]+[kM]?\s*(?:of |\/)\s*\u2248?\s*([\d.,\u202f\s]+[kM]?)\s*trees/.exec(t); return m ? m[1].replace(/\s/g, '') : ''; }, lead = t => (/^[\s·\u00b7]*(\u2248?\s*[\d.,\u202f]+\s*[kM]?)/.exec(t) || [])[1] || '';
+    if (!t0) G.trees(true);
+    await G.go(h1.replace(/;at=[^;]*/, '') + ';at=' + (c[0] + c[2] * .5 + c[2] * .9).toFixed(0) + ',' + (c[1] + c[3] * .5).toFixed(0));
+    const seen = [], pendLead = new Set(), tots = new Set(); for (let t = Date.now() + 20000; Date.now() < t;) { const v = vw(); if (v && seen[seen.length - 1] !== v) { seen.push(v); if (/\u2026\s*$/.test(v)) { if (lead(v)) pendLead.add(lead(v)); } const tt = tot(v); if (tt) tots.add(tt); } if (v && !/\u2026/.test(v) && !(G.filter().pending > 0)) { await sleep(700); if (vw() === v) break; } await sleep(100); }
+    const fin = vw();
+    want(P + 'async row: the view line settles (no “…” left)', !!fin && !/\u2026/.test(fin), seen.slice(-4));
+    want(P + 'async row: one tree total only — never a partial sum', tots.size <= 1, { tots: [...tots], seen: seen.slice(-6) });
+    want(P + 'async row: while loading the cells are one estimate, not a running sum', pendLead.size <= 3 && [...pendLead].filter(x => !/\u2248/.test(x)).length <= (pendLead.size > 1 ? 1 : 3), { pending: [...pendLead].slice(0, 8) });
+    if (!t0) G.trees(false); await go(h1); F = await fw(); }
   want(P + 'where line offers the map (“show on map”, off)', !!hb('t') && /show on map/.test(hb('t').textContent) && hb('t').getAttribute('aria-pressed') === 'false' && !/where\s*where/i.test(hwT()), hwT());
 
   /* the in-view part folds under the result block (every card the same handle); the link carries ;fold */
