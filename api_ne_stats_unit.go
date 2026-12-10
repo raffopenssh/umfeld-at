@@ -803,6 +803,7 @@ type neStatsAcc struct {
 	idh                                             []byte    // parallel to ids when the filter has a height term: the cell's tallest apex inside it, 0.5 m units (0 = none) — what ;spots ranks stands by
 	scale                                           int       // 1, or neSampK when ids are sampled cells
 	trees, treesX                                   int       // tree apices of the counted cells (inside the filter's height term when the cell has an apex list) · cells counted from a list
+	unitTrees                                       int       // tree apices (≥ 3 m) of EVERY cell of the unit, filter or not — the total the matching trees are read against (unit_trees_n)
 	treesRng                                        bool      // the filter has a height term: trees is only right when every counted cell had a list
 	tr                                              neTreeAgg // heights of the same apices: mean, tallest, 5 m bands (ne_tree_bands.go)
 	approx                                          bool      // counted from the national 1-in-49 sample
@@ -991,6 +992,9 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 				wa := w * area / 1e4
 				acc.cells++
 				acc.unitArea += wa
+				if filt {
+					acc.unitTrees += tc.all(k)
+				}
 				if mask != nil && mask[k] == 0 {
 					continue
 				}
@@ -1105,6 +1109,9 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 		wa := w * area * neSampK / 1e4
 		acc.cells += neSampK
 		acc.unitArea += wa
+		if filt {
+			acc.unitTrees += tc.all(int(k)) * neSampK
+		}
 		if mask != nil && mask[k] == 0 {
 			continue
 		}
@@ -1224,6 +1231,7 @@ func neStatsFigures(u *neStatsUnit, acc *neStatsAcc, filt bool) map[string]inter
 	if filt {
 		f["unit_cells_n"] = acc.cells
 		f["unit_area_ha"] = neRound(acc.unitArea, 2)
+		f["unit_trees_n"] = acc.unitTrees
 		f["match_pct"] = neStatsPct(acc.area, acc.unitArea)
 	}
 	// tree apices (≥ 3 m) of the counted cells; with a height term in the filter
@@ -2851,6 +2859,7 @@ func neStatsReadoutFigs(u *neStatsUnit, acc *neStatsAcc, approx, pending bool) m
 	if !acc.treesRng || acc.treesX == acc.match {
 		f["trees_n"] = acc.trees
 	}
+	f["unit_trees_n"] = acc.unitTrees
 	return map[string]interface{}{"pending": pending, "kind": u.kind, "key": neUpKeyOut(u.key), "area_ha": f["area_ha"], "cells_n": acc.match,
 		"approx": approx, "complete": !pending, "bins": acc.bins, "bins_pending": acc.partial, "figures": f}
 }

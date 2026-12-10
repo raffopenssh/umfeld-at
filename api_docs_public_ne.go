@@ -270,7 +270,7 @@ GET /api/v1/ne/stats/unit?kg=|h3=|bbox=|adm=|pt=|share=[&f=][&format=json|flat|c
                                             hectares ×49, coverage.approx=true, coverage.sample=49, kg.* empty — and, without f=, computed cell-exact
                                             in the background (coverage.exact="pending"; ask again a minute later). A share naming several areas
                                             (#kg=a,b;adm=c) is ONE unit, their union: every cell once whatever the overlap (combine=0 = one row each); #sel=a.b-c (also ?sel=) is one unit by set operations — , ∪ · . ∩ · - − (§7). f= filters the cells (grammar above; unit_cells_n /
-                                            unit_area_ha keep the whole unit; the peers get the SAME matching cells as a cell list — POST NEI1,
+                                            unit_area_ha / unit_trees_n keep the whole unit; the peers get the SAME matching cells as a cell list — POST NEI1,
                                             stats-envelope.md §6 — so every column of the row is filtered; a peer without cell-list
                                             support shows available=false with the reason, never whole-unit figures). figures{} is
                                             flat and scalar: cells_n area_ha declared_ha.<group> observed_ha.<group> diff_ha.<verdict>

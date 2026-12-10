@@ -1513,6 +1513,10 @@ H3 res-10 hexagon holding ≥ 1 LiDAR apex ≥ 3 m, rolled up exactly to coarser
   tree-sheet tiles landing → the total's place is held (`22k of …`, `treeSum().part`), filled by `fltRowTr` from
   `hiStatus` / `hiLegendNow`, so the status note's "done" and the total arrive together. The frame's tree total holds
   its place the same way while `/ne/glyph/trees?u=` is out. Soak: *async row* checks.
+- **The unit's tree total is the count's own** (2026-12-10): a filtered count carries `unit_trees_n` — the apices of every
+  cell it walked (`neTreeCounter.all`), exact when the count is, ×49 on the sample. The row's selection / frame line reads
+  `20 k of 19 M trees` from it (no `≈` once exact, full figures in the tooltip); the tree index's whole-hexagon sum
+  (`/ne/glyph/trees?u=`, `≈`) is only the fallback for an answer without it (cached before this date).
 - **Under the veil**: with full-resolution tiles the sheet is placed inside `.hi` right before `.ov-flt` (`troPlace`),
   so the veil (and the res-9 sample sheet) covers it like every fill. In the overview the veil lives inside the dots /
   faces the sheet covers, so its share per res-7 hexagon is folded into the sheet's weight (`troVl`, `TRO_V` .8 at

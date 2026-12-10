@@ -699,6 +699,10 @@ export async function ux(o) {
   want(P + 'result block: one set of figures, no “…” left', !!q('.lg12 .rsb') && /(of |\/).* cells/.test(F.readout) && !/\u2026/.test(F.readout) && !/counting/.test(G.legend()), { readout: F.readout, legend: G.legend().slice(0, 120) });
   want(P + 'count: /glyph/area = /stats/unit (same cells, invariant 7b)', ar.s === 200 && un.s === 200 && ar.j.pending === false && nA > 0 && nA === nU && ar.j.figures.unit_cells_n > nA, { area: ar.j && ar.j.figures, unit: un.j && un.j.unit && un.j.unit.cells_n });
   if (nP != null) want(P + 'count: the page says the server figure', nP === nA, { page: F.readout, api: nA });
+  /* the unit's tree total is the count's own (unit_trees_n: the trees of the cells it walked) — exact with the count, so the selection's line carries no ≈ once it is, and never two in one pair */
+  if (ar.j && ar.j.figures && ar.j.figures.trees_n > 0) { const fg = ar.j.figures, sl = (q('.gf-n.two .sl') || {}).textContent || '', tp = (/[·\u00b7][^·\u00b7]*trees/.exec(sl) || [''])[0];
+    want(P + 'count: the unit\u2019s tree total comes with the count', fg.unit_trees_n >= fg.trees_n, { trees_n: fg.trees_n, unit_trees_n: fg.unit_trees_n });
+    if (tp) want(P + 'filter row: tree pair \u2014 exact count has no \u2248, an estimate one', (tp.match(/\u2248/g) || []).length <= (ar.j.approx ? 1 : 0), { trees: tp, approx: ar.j.approx }); }
   /* one home per figure: under a filter the ROW says them — the selection's line, then the view's, the same shape (count of total · scope · area of total · trees of total) — and no corner note repeats one; the note steps away while the unit's card is open */
   { const ls = qa('.gf-n.two .sl, .gf-n.two .vw').map(e => e.textContent), nt = q('.gt-n.iv.n'), ch = q('.glyph-trn.on'), st = G.state();
     want(P + 'filter row: selection line + view line, each with its totals', ls.length === 2 && /(of |\/).*selected/.test(ls[0]) && /(of |\/).*in view/.test(ls[1]) && !/selected|in frame/.test(ls[1]), ls);

@@ -211,6 +211,17 @@ func (c *neTreeCounter) at(k int) (n int, exact bool) {
 	return 0, false
 }
 
+// all — every apex of cell k, whatever the filter's height term says (the unit's total).
+func (c *neTreeCounter) all(k int) int {
+	if c.th != nil {
+		return c.th.n(k)
+	}
+	if c.tn != nil && c.tn[k] != 255 {
+		return int(c.tn[k])
+	}
+	return 0
+}
+
 // top — the tallest apex of cell k inside the height term (0.5 m units, 0 = none): from the list, else the
 // cell's tallest (ht, the stored column) when it lies inside.
 func (c *neTreeCounter) top(k int, ht []byte) byte {

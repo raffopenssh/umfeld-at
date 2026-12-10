@@ -27,7 +27,7 @@ URL logic** — whatever `#…` a user copies from the map is a valid `share=` a
 ?pt=15.1,47.12          the res-7 cell under a point
 ?share=%23kg%3D63330%3Bf%3Dforest   the map's hash verbatim (kg= h3= adm= pt= and f= are read, view tokens ignored)
 ?f=<expr>               the glyph filter (same grammar as /api/v1/ne/filter): figures cover the MATCHING cells,
-                        unit_cells_n / unit_area_ha keep the whole unit; the peers are asked for the SAME matching
+                        unit_cells_n / unit_area_ha / unit_trees_n keep the whole unit; the peers are asked for the SAME matching
                         cells (§6 cell list), so srtm.* / sub.* are filtered too
 ```
 **Combined units.** A `share=` naming several areas (`#kg=a,b;adm=c,d` — the map's combined selection) is
@@ -75,7 +75,7 @@ polygon's, not a cell sum).
 ## 3. umfeld-at figures
 
 ```
-cells_n area_ha cells_declared_n cells_observed_n            [unit_cells_n unit_area_ha match_pct with f=]
+cells_n area_ha cells_declared_n cells_observed_n            [unit_cells_n unit_area_ha unit_trees_n match_pct with f=]
 declared_ha.<geb|bau|acker|gruen|wald|wasser|verkehr|alpen|sonst|undeclared>  declared.dominant     share-weighted from the declared view (log → bev → lu)
 observed_ha.<same groups|unknown>                                                               share-weighted from the peer's observed rows
 diff_ha.<consistent|forest_loss|forest_gain|sealed_new|structure_new|green_new|unknown>  diff.consistent_pct    register vs LiDAR, per cell today
