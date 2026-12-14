@@ -20,6 +20,8 @@ const neGlyphTreeRepCSS = `
 .glyph-tip .tr button{appearance:none;-webkit-appearance:none;background:none;border:1px solid transparent;border-radius:3px;margin:0;padding:0 .4em;font:inherit;color:var(--mut);cursor:pointer;pointer-events:auto;line-height:1.5;white-space:nowrap;transition:color .15s,background .15s,border-color .15s}
 .glyph-tip .tr button:hover,.glyph-tip .tr button:focus-visible{color:var(--fg);border-color:var(--rule);outline:none}
 .glyph-tip .tr button.c{color:var(--fg)}
+/* a guess is an offer, not a value: no species is set yet, so the proposed names are faint and dashed (they were read as the tree's species); hover / focus inks them */
+.glyph-tip .tr button.c.gs{color:var(--mut);border-style:dashed;border-color:var(--rule);margin-left:.3em}.glyph-tip .tr button.c.gs:hover,.glyph-tip .tr button.c.gs:focus-visible{color:var(--fg);border-style:solid}
 .glyph-tip .tr .ft button.c{border-color:var(--rule)}
 .glyph-tip .tr .ms button.c.on{border-color:color-mix(in srgb,var(--fg) 38%,transparent)}.glyph-tip .tr .ms button.c i{font-style:normal;font-size:var(--fz2);color:var(--mut);margin-left:.5em}
 .glyph-tip .tr button.v{color:var(--fg);text-decoration:underline dotted;text-decoration-color:var(--mut);text-underline-offset:.22em}
@@ -181,7 +183,7 @@ function trGuess(a){var D=TR.dict,o=[];if(!D)return o;var put=function(t,max){if
  var con=['Picea abies','Abies alba','Larix decidua','Pinus sylvestris'],brd=['Fagus sylvatica','Alnus incana','Acer pseudoplatanus','Fraxinus excelsior','Quercus robur','Betula pendula'],isC={spruce:1,fir:1,pine:1,larch:1,conifer:1}[cl],A=isC||!cl?con:brd,B=isC||!cl?brd:con;for(var q=0;q<3;q++){if(A[q])put(A[q],4);if(B[q])put(B[q],4)}return o}
 /* the chips under the search box (trSearch, ne_glyph_treematch.go); via = the name that matched when it is not the one shown */
 function trMatch(q){var D=TR.dict,o=[];TR.via={};if(!D)return o;trSearch(D.ix,q,trPri(),6).forEach(function(e){var t=D.taxa[e.i][0];o.push(t);if(e.via)TR.via[t]=e.via});return o}
-function trChips(list,act,sel,on){var s='';list.forEach(function(t,i){var d=TR.dict&&TR.dict.by[t],via=on!=null&&TR.via&&TR.via[t];s+=trB(act,t,esc(d?d[1]:t)+(via?'<i>'+esc(via)+'</i>':''),'c'+(on===i?' on':''),sel!=null?sel===t:null,d?d[0]+' \u00b7 '+d[2]+(d[5]&&d[5].length?' \u00b7 '+d[5][0]:''):t)});return s}
+function trChips(list,act,sel,on,cls){var s='';list.forEach(function(t,i){var d=TR.dict&&TR.dict.by[t],via=on!=null&&TR.via&&TR.via[t];s+=trB(act,t,esc(d?d[1]:t)+(via?'<i>'+esc(via)+'</i>':''),'c'+(cls?' '+cls:'')+(on===i?' on':''),sel!=null?sel===t:null,d?d[0]+' \u00b7 '+d[2]+(d[5]&&d[5].length?' \u00b7 '+d[5][0]:''):t)});return s}
 function trMs(a){var ui=a.tr,m=trMatch(ui.q||'');ui.si=Math.max(0,Math.min(ui.si||0,m.length-1));return trChips(m,'sp',null,ui.si)}
 function trMeasure(a,m){var ui=a.tr,u=a.u||{},dr=a.kd===3,v=dr?(m==='h'?ui.h:ui.dbh):(m==='h'?u.h:u.dbh),un=m==='h'?'m':'cm',nm=m==='h'?'height':'dbh';
  if(ui.mode===m){var ms=TR.dict&&TR.dict.meta[m==='h'?'h_method':'dbh_method']||[],s='<span class="mz ed"><input type="text" inputmode="decimal" class="n" data-m="'+m+'" value="'+(ui.pv!=null?trNum(ui.pv):v!=null?trNum(v):m==='h'&&trH(a)!=null?trNum(trH(a)):'')+'" aria-label="'+(m==='h'?'tree height in metres':'stem diameter at breast height in centimetres')+'" autocomplete="off" enterkeyhint="done"><span>'+un+'</span>'+trB('mok',m,'set','go')+'</span>';if(ms.length){s+='<span class="mm">';ms.forEach(function(x){s+=trB('meth',x,esc(x),'',TR.meth[m]===x,'how it was measured (optional)')});s+='</span>'}return s}
@@ -241,7 +243,7 @@ function trRows(a){var ui=a.tr||(a.tr={}),u=a.u||{},dr=a.kd===3,s='<div class="t
  s+='<div class="rw"><span class="lb">species</span><span class="vl">';
  if(ui.mode==='sp')s+='<input type="text" class="q" maxlength="60" placeholder="Fichte, oak, PiAb\u2026" value="'+esc(ui.q||'')+'" aria-label="species \u00b7 type a German, English or scientific name or a code, arrow keys choose, Enter takes the marked one" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><span class="ms" style="display:contents">'+trMs(a)+'</span>';
  else if(tx)s+=trB('spq',null,'<b>'+esc(d?d[1]:tx)+'</b>','v',null,'change the species')+(d&&d[1]!==d[0]?'<span class="tx">'+esc(d[0])+'</span>':'')+(!dr&&u.n>1?'<span class="mut">\u00b7 '+u.n+' agree</span>':'');
- else s+=trChips(trGuess(a),'sp')+trB('spq',null,TR.dict?'other\u2026':'name it\u2026','',null,'type a German, English or scientific name, or a code (Fi, PiAb, PIEAB)');
+ else s+=trChips(trGuess(a),'sp',null,null,'gs')+trB('spq',null,TR.dict?'other\u2026':'name it\u2026','',null,'type a German, English or scientific name, or a code (Fi, PiAb, PIEAB)');
  s+='</span></div>';/* one row per measure in the card's own label column: HEIGHT / DBH line up with OBSERVED / SPECIES at every width, the steppers are the same size and sit under each other; while one is typed the other steps aside */['h','dbh'].forEach(function(m){if(ui.mode===(m==='h'?'dbh':'h')||ui.mode==='sd')return;s+='<div class="rw mr"><span class="lb" title="'+(m==='h'?'tree height':'stem diameter at breast height (1.3 m)')+'">'+(m==='h'?'height':'dbh')+'</span><span class="vl mv">'+trMeasure(a,m)+'</span></div>'});
  if(!dr)s+=trToday(a)+trTops(a)+trNote(a);
  s+=obRow(a)+'<div class="ft">';
