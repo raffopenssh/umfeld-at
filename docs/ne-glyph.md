@@ -602,6 +602,40 @@ Soak: `m.pack()` (chooser → keep → loads while panning → `fault('offline')
 tree in sight, tallest in range → resize → release → live again); part of `m.run()`. Every offline view must be **whole** (`gaps` all 0, z 4000 → 112, photo and relief on) and **quiet** (`missHard` unchanged). The step refuses to
 run in a tab that gets no animation frames (a throttled headless tab cannot zoom).
 
+## Tile queue — a view larger than two cores (`hiGo`, `ne_glyph_queue.go`, 2026-12-14)
+
+**The case (2026-12-13).** A phone held a full-resolution view of 7 400 km² (90 LOD-2 tiles × base + veil + tree
+sheet = 270 pictures, most of them cold). The page asked all of them at once; two render slots served 2–5 a second;
+every request still queued when the page's own deadline ran out (`NET_GET` 20 s) left the queue unrendered — 434 in
+waves, each retry at the back again. 44 tree tiles used up their six tries and stayed blank until the reader
+reloaded the page. 150 requests in flight is the public gate's cap, so everything else the reader did was refused,
+the free key among them. No log said so (the gate sits outside the request log).
+
+**Rule: ask at once, wait in the page, never in a queue the deadline can cut.**
+
+| Part | What it does | Where |
+|---|---|---|
+| **Answer first what is held** | 304, RAM / disk tile cache and a veil re-poll with nothing new are answered before any queue — a warm view loads in one burst, as before | `handleNEGlyphTile`, `neTrsServe` |
+| **A reader's share of the render queue** | one client address holds ≤ `neTileQueueCap()` = 8 × slots tiles (queued + rendering). A tile past that is answered at once: `429 · Retry-After: 1 · X-NE-Busy: <cap> · no-store`. Only for a request carrying `X-Tile-Queue: 1` (a header, so tile URLs and every browser's cache stay as they are; an old tab queues as before); never loopback (warm replay). **No address is kept**: the counter is keyed by a hash of it salted per process start, lives only while that reader has a tile queued and is never logged. Two readers wait behind `cap` tiles of each other, not behind a whole view | `neTileQueueEnter`; `debug/inflight` → `ne_tile_queue{per_client,clients,held,peak_per_client,admitted,bounced}` |
+| **Busy is not a failure** | the page keeps a bounced tile in its own list (`hgB`; entry and shimmer stay, `hi.left` counts it, no retry is spent) and asks again as earlier tiles come back: at most `k` (from `X-NE-Busy`) presumed-cold asks out at once (`hgCold`: a re-ask, or anything out > `HG_COLD` 400 ms), **nearest the centre of the view as it is now first** (`hgPick`). After `HG_BOUNCE` (120) bounces the 429 goes to the caller (→ `hiRetry`) | `hiGo`, `hgStart`, `hgBusy`, `hgPump` |
+| **What the view no longer wants is never asked** | before every start and on every change of the view box the lists are swept: a tile not in `hiWant(hiLOD())`, of another downscale, an old filter / change window / tree ink leaves unasked (`HgSkip`: entry dropped, no failure, free to be asked again). The server renders what is on screen | `hgCur`, `hgSweep`, `hgGone`, catch in `hiTile` |
+| **Requests out ≤ `HG_MAX` (96)** | below the gate's 150 with room for everything else; re-polls (`fltRepoll`, `treeRepoll`) and resamples ride a slow lane of `HG_LO` (4) and are bounced / re-asked the same way | `hgLo` |
+| **A refusal holds the queue** | a 429 that is not *busy* (rate limit) holds every start for its `Retry-After` (1–10 s); an open breaker (`netShut`, device online) holds until it closes — the queue is not emptied into failures that each cost a tile a try | `hgPump` |
+| **No hole stays** | a tile out of tries (`HI_RETRY`) gets them back after `HI_REVIVE` 15 s, doubling per tile that gives up again (≤ 5 min), while the view stands, the tab is visible and the device online; the `online` event gives all of them back at once. Before, only a pan asked again | `hiGaveUp`, `hiRevive`, `hiReviveArm` |
+
+Measured in the model (`TestGlyphTileQueueJS`, `testdata/ne_tile_queue_harness.js`: virtual clock, 2 slots × 0.5 s,
+share 16): the 270-tile view — 90 held tiles in the first 1.5 s, all 270 in 45 s (= 180 renders at full throughput),
+434 requests, peak 96 out, longest wait of any ask 4 s (was: 20 s and cut), none failed; a pan after 3 s: 188 tiles
+never asked. Watch on a live page: `neGlyph.queue()` → `{out, cold, fresh, waiting, slow, k, cap, peak, sent, bounced,
+skipped, hold}`; the telemetry counts a busy answer as `tile.busy`, not as a 429 (`telN`). `?kx=stq` starts every
+ask at once (no pacing); the busy answer is still obeyed. Soak: *tile queue drained, never past its cap* in `ux` and
+`check`.
+
+The API bucket is no longer charged for glyph requests (`neReadGate`: ONE bucket per request — the card's
+`/ne/stats` got the 429 of a tile burst). Refusals of the public gate are in the journal now:
+`journalctl -u umfeld-at | grep '🚧 public gate'` (one line per 10 s while they happen: counts per reason, clients,
+keyed, an example path; never an address).
+
 ## Tile cache — RAM, disk, ETag
 
 `handleNEGlyphTile` answers in this order: (1) `If-None-Match` equals the key's ETag (`"t"+sha256(key)[:16]`) → 304,

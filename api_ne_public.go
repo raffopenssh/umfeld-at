@@ -464,11 +464,17 @@ func neReadGate(w http.ResponseWriter, r *http.Request) bool {
 	if ip == "" {
 		return true
 	}
-	ok, wait := neRateAllow(ip, time.Now())
+	// ONE bucket per request: the glyph's tiles count in their own, never in the API bucket as
+	// well — a full-resolution view drained both, and the card's /ne/stats beside it got the 429
+	// (2026-12-13)
+	var ok bool
+	var wait int
 	msg := "rate limit: 20 requests/s per client (burst 60)"
 	if strings.Contains(r.URL.Path, "/ne/glyph/") {
 		ok, wait = neRateAllowN(ip+"#g", time.Now(), neGlyphRatePerSec, neGlyphRateBurst)
 		msg = "rate limit: 40 glyph tiles/s per client (burst 400)"
+	} else {
+		ok, wait = neRateAllow(ip, time.Now())
 	}
 	if !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(max(wait, 1)))

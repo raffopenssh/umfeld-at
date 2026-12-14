@@ -103,6 +103,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"ne_mvt_mask":      NEMVTMaskStats(),      // ne_mvt_mask.go: selection masks of the cell tiles (u=)
 			"ne_mvt":           NEMVTStats(),          // ne_mvt.go: cell tiles LRU, ids LRU, build queue, archive jobs
 			"ne_mvt_gate":      NEMVTGateStats(),      // ne_mvt_gate.go: per-name tiles/km² budgets
+			"ne_tile_queue":    NETileQueueStats(),    // ne_glyph_queue.go: per-reader share of the render queue, bounced asks
 			"public_gate":      PublicGateStats(),     // public_gate.go: per-client requests/bytes/compute budgets, top talkers
 			"accounts":         AccountsStats(),       // accounts.go: day ledger (≤ 800 days × configured keys), peer counts memo (≤ 256, 1 h)
 			"link_tokens":      LinkTokenStats(),      // export_link.go: what links and files carry instead of a key; fan-out per token (bounded)

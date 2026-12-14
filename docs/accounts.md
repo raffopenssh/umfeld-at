@@ -38,6 +38,9 @@ are not.
   and shows the note; only after that does the tab send the stored key.
 - Minting: 6 per address, then one per 10 min (`publicGateMint`, counted inside
   the address's public-gate entry — no state of its own). Valid 400 days.
+  The ask itself passes the public gate whatever the address's buckets say
+  (`publicGateKeyAsk`) — a reader who met a limit must be able to get the key.
+  The page's ask has a 15 s deadline (`xFree`); 429 there = the mint bound only.
 - Switches: `FREE_KEYS=0` · `FREE_KEYS_NOT_BEFORE=YYYY-MM-DD` (void all older) ·
   `FREE_KEYS_REVOKED=<nonce>,…` (the nonce is the `free:<nonce>` id on the debug
   page's `export_gate.top`). No `ACCT_SECRET` → off.

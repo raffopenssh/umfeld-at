@@ -561,6 +561,11 @@ func neTrsServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j 
 		apiError(w, "tile geometry", 500)
 		return
 	}
+	leaveQ, okQ := neTileQueueEnter(w, r) // a reader's bounded share of the render queue (ne_glyph_queue.go)
+	if !okQ {
+		return
+	}
+	defer leaveQ()
 	// the blocks are fetched before the gate: the wait is the wire, not a core
 	t0 := time.Now()
 	var m neTrsMeta

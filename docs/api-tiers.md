@@ -97,13 +97,22 @@ one client can take at most ~2 GiB + 6 GiB/day. Past the global figure only clie
 < 1/8 of their byte burst are served. Refusal: 429 + `Retry-After` (≤ 3600). `PUBLIC_GATE_ENFORCE=0`
 = count only. Watch: `public_gate` on `$P/api/v1/debug/inflight` (`limited` per reason, `top`
 talkers of the day, `anon_mb_today`); per-endpoint bytes: `$P/api/v1/debug/egress`. The NE request
-buckets (`neReadGate` 20/s, glyph tiles 40/s burst 400), `exportGate` and the MVT gate still apply
-inside it.
+buckets (`neReadGate`: 20/s for the API, 40/s burst 400 for `/ne/glyph/` — one bucket per request, never both),
+`exportGate` and the MVT gate still apply inside it.
 
 A request with a valid key is counted in a **second bucket of the same address**: × `PUBLIC_GATE_KEY_X`
 (3) with a free key (`free_key.go`, `docs/accounts.md` §Free keys — per address, so minting keys
 multiplies nothing), × 8 per issued key or token name (not shed by the global valve). An anonymous
 caller out of bytes or compute gets the pointer to a free key with its 429 (`limitRefuse`).
+
+`POST /api/v1/key` is never refused by this gate and holds no in-flight slot (`publicGateKeyAsk`): it is the way
+on for a refused reader and was refused with everything else (2026-12-13). Its bound is its own
+(`publicGateMint`, in the address's entry, which the ask creates).
+
+**Refusals in the journal.** The gate sits outside the request log; while it refuses, one line per 10 s says so —
+`🚧 public gate: 312 refused (429) in 10 s · inflight 300, requests 12 · 2 client(s) · 12 with a key · e.g.
+/api/v1/ne/glyph/tile` (`publicGateNote` → `publicGateFlush`; never an address or a query string). The glyph's
+tiles never queue past the in-flight cap any more: `docs/ne-glyph.md` §Tile queue.
 
 ## Config (systemd `EnvironmentFile=/etc/umfeld-at.env`, mode 0600)
 

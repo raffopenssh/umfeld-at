@@ -37,6 +37,10 @@
 // issued key) — "demo limit reached → a free key goes on" is true for the
 // page too, and still bounded per address.
 //
+// POST /api/v1/key is never refused here (publicGateKeyAsk): it is the way on
+// for a refused reader and has its own bound per address. Refusals are
+// written to the journal as one summary line per 10 s (publicGateNote).
+//
 // Refusal = 429 + Retry-After + {"error":…} (limitRefuse, free_key.go: an
 // anonymous caller out of bytes/compute is pointed at a free key); the glyph's
 // fetchers already back off on that. Env (all optional): PUBLIC_GATE_ENFORCE=0 (count only),
@@ -48,6 +52,7 @@
 package main
 
 import (
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -128,6 +133,23 @@ func publicGateExempt(p string) bool {
 	return p == "/impressum" || p == "/datenschutz" || p == "/lizenzen" || p == "/robots.txt"
 }
 
+// publicGateKeyAsk — POST /api/v1/key, the one request that must get through
+// when a budget is used up: it IS the way on. It was refused like any other
+// (2026-12-13: a reader with 150 tiles in flight tapped "get a free key" and
+// read "no new key for now"; a reader out of bytes or compute — the very case
+// the note is shown for — could not get one either). It costs microseconds and
+// has its own bound per address (publicGateMint, 6 then one per 10 min), so it
+// is admitted whatever the buckets say and holds no in-flight slot.
+func publicGateKeyAsk(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == "/api/v1/key"
+}
+
+// publicGateTouch — the address's anonymous entry exists and is refilled (the
+// mint bound lives in it), nothing is charged or refused.
+func publicGateTouch(ip string, now time.Time) {
+	publicGateAdmitOpt(ip, 1, now, true)
+}
+
 // publicGateAdmit — (identity or nil when exempt, refusal reason, wait s).
 func publicGateAdmit(ip string, now time.Time) (*publicIdent, string, int) {
 	return publicGateAdmitX(ip, 1, now)
@@ -179,6 +201,11 @@ func publicGateMint(ip string, now time.Time) int {
 }
 
 func publicGateAdmitX(ip string, mult float64, now time.Time) (*publicIdent, string, int) {
+	return publicGateAdmitOpt(ip, mult, now, false)
+}
+
+// publicGateAdmitOpt — touch: refill and count only (publicGateTouch).
+func publicGateAdmitOpt(ip string, mult float64, now time.Time, touch bool) (*publicIdent, string, int) {
 	publicGateLoad()
 	cc := publicGate
 	cc.burst, cc.bytesBurst, cc.cpuBurst = cc.burst*mult, cc.bytesBurst*mult, cc.cpuBurst*mult
@@ -213,6 +240,9 @@ func publicGateAdmitX(ip string, mult float64, now time.Time) (*publicIdent, str
 		e.day, e.dayBytes, e.dayReqs = day, 0, 0
 	}
 	e.dayReqs++
+	if touch {
+		return e, "", 0
+	}
 	reason, wait := "", 0
 	switch {
 	case e.inflight >= c.maxInflight:
@@ -233,6 +263,7 @@ func publicGateAdmitX(ip string, mult float64, now time.Time) (*publicIdent, str
 			publicGateWould++
 			reason = ""
 		} else {
+			publicGateNote(e, reason, mult > 1, now)
 			return e, reason, min(max(wait, 1), 3600)
 		}
 	}
@@ -286,6 +317,91 @@ func publicGateSweep(now time.Time) {
 	}
 }
 
+// ── refusals in the journal ─────────────────────────────────────────────────
+// The gate sits outside the request log, so its 429s were invisible: after a
+// restart nothing said that a reader had been refused, how often or why
+// (2026-12-13). One line per publicGateLogEvery while refusals happen — counts
+// per reason, how many clients, how many of them with a key, one path as an
+// example. Never an address, never a query string.
+const publicGateLogEvery = 10 * time.Second
+
+var publicGateLog struct { // guarded by publicGateMu
+	armed   bool
+	reasons map[string]int
+	who     map[*publicIdent]bool
+	keyed   int
+	path    string
+}
+
+// publicGateNote — caller holds publicGateMu.
+func publicGateNote(e *publicIdent, reason string, keyed bool, now time.Time) {
+	l := &publicGateLog
+	if l.reasons == nil {
+		l.reasons, l.who = map[string]int{}, map[*publicIdent]bool{}
+	}
+	l.reasons[reason]++
+	if len(l.who) < 1000 {
+		l.who[e] = true
+	}
+	if keyed {
+		l.keyed++
+	}
+	if !l.armed {
+		l.armed = true
+		time.AfterFunc(publicGateLogEvery, publicGateFlush)
+	}
+}
+
+// publicGateNotePath — the example path of the window (outside the admit lock's hot path).
+func publicGateNotePath(p string) {
+	publicGateMu.Lock()
+	if publicGateLog.path == "" {
+		if len(p) > 80 {
+			p = p[:80]
+		}
+		publicGateLog.path = p
+	}
+	publicGateMu.Unlock()
+}
+
+func publicGateFlush() {
+	publicGateMu.Lock()
+	l := &publicGateLog
+	line := publicGateLogLine(l.reasons, len(l.who), l.keyed, l.path)
+	l.armed, l.reasons, l.who, l.keyed, l.path = false, nil, nil, 0, ""
+	publicGateMu.Unlock()
+	if line != "" {
+		log.Print(line)
+	}
+}
+
+func publicGateLogLine(reasons map[string]int, clients, keyed int, path string) string {
+	if len(reasons) == 0 {
+		return ""
+	}
+	ks := make([]string, 0, len(reasons))
+	n := 0
+	for k, v := range reasons {
+		ks = append(ks, k)
+		n += v
+	}
+	sort.Slice(ks, func(i, j int) bool {
+		return reasons[ks[i]] > reasons[ks[j]] || reasons[ks[i]] == reasons[ks[j]] && ks[i] < ks[j]
+	})
+	for i, k := range ks {
+		ks[i] = k + " " + strconv.Itoa(reasons[k])
+	}
+	s := "🚧 public gate: " + strconv.Itoa(n) + " refused (429) in " + strconv.Itoa(int(publicGateLogEvery.Seconds())) + " s · " + strings.Join(ks, ", ") +
+		" · " + strconv.Itoa(clients) + " client(s)"
+	if keyed > 0 {
+		s += " · " + strconv.Itoa(keyed) + " with a key"
+	}
+	if path != "" {
+		s += " · e.g. " + path
+	}
+	return s
+}
+
 var publicGateMsg = map[string]string{
 	"inflight": "too many requests in flight from this client",
 	"requests": "rate limit: too many requests per second from this client",
@@ -310,9 +426,15 @@ func publicGateMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		t0 := time.Now()
+		if publicGateKeyAsk(r) {
+			publicGateTouch(ip, t0)
+			next.ServeHTTP(w, r)
+			return
+		}
 		id, mult := publicGateIdentity(r, ip)
 		e, reason, wait := publicGateAdmitX(id, mult, t0)
 		if reason != "" {
+			publicGateNotePath(r.URL.Path)
 			// a budget an anonymous caller used up is the demo limit: a free key goes on (free_key.go)
 			limitRefuse(w, r, http.StatusTooManyRequests, publicGateMsg[reason], wait, mult == 1 && (reason == "bytes" || reason == "compute") && freeKeyLoad().on)
 			return

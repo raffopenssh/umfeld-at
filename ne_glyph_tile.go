@@ -1261,6 +1261,13 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 	// after all of them (9 tiles on 2 cores: first picture 0.4 s, not 4 s). A
 	// request the browser abandoned (pan) leaves the queue without rendering;
 	// a tile that was rendered meanwhile is served from the LRU after the wait.
+	// a reader's share of the queue is bounded: past it the answer is an immediate "ask again"
+	// instead of a wait the page's deadline would cut (ne_glyph_queue.go)
+	leaveQ, okQ := neTileQueueEnter(w, r)
+	if !okQ {
+		return
+	}
+	defer leaveQ()
 	if sub {
 		// the subsidy peer's bodies are fetched before the gate: the wait is the
 		// wire (≤ 8 to the peer at once), not a core — a screen of 45 LOD-2 tiles

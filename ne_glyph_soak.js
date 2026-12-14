@@ -910,8 +910,10 @@ export async function ux(o) {
 
   /* ── the page stayed whole ── */
   const Lg = G.log ? G.log() : { errors: [], fetch: {} }; want(P + 'no js errors', Lg.errors.length === 0, Lg.errors.map(x => x.m + ' @' + x.at).slice(0, 6));
-  const bad = {}; for (const c in Lg.fetch) for (const k in Lg.fetch[c]) if (k !== '200' && k !== 'abort' && k !== '204' && !(c === 'ortho' && k === '404')) bad[c + ':' + k] = Lg.fetch[c][k];
+  const bad = {}; for (const c in Lg.fetch) for (const k in Lg.fetch[c]) if (k !== '200' && k !== 'abort' && k !== 'busy' && k !== '204' && !(c === 'ortho' && k === '404')) bad[c + ':' + k] = Lg.fetch[c][k];
   want(P + 'fetches ok', Object.keys(bad).length === 0, bad);
+  /* the tile queue (hiGo): nothing left waiting once the view is whole, never more requests out than its cap; a 'busy' answer is its normal traffic on a cold view (counted as such above) */
+  if (G.queue) { const q = G.queue(); want(P + 'tile queue drained, never past its cap', q.fresh === 0 && q.waiting === 0 && q.peak <= q.cap, q); }
   want(P + 'frames alive', await frameAlive(2500), null);
   G.filter(''); if (!o._want) await G.go(h0 || '#');
   if (o._want) return null;
@@ -933,8 +935,9 @@ export async function check(hash, o) {
      (ReferenceError at the first tile) and an <image> that never got its load event (WebKit: href set while detached → opacity 0 forever) */
   if (G.scope) { const sc = G.scope(), miss = Object.keys(sc).filter(k => sc[k] !== 'function'); want('helpers at script scope', miss.length === 0, miss); }
   if (G.imgs) { await sleep(800); const im = G.imgs(); want('every image shown', im.notin.length === 0, im.notin.slice(0, 8)); want('no missed image load event', im.missed === 0, im.missed); if (e.relief && !s.reliefLeft) want('relief squares shown', im.rel > 0 && im.relin === im.rel, { rel: im.rel, relin: im.relin }); }
-  const bad = {}; for (const c in L.fetch) for (const k in L.fetch[c]) if (k !== '200' && k !== 'abort' && !(c === 'tile' && k === '204' && !subUp) && !(c === 'relief' && k === '204') && !(c === 'ortho' && k === '404')) bad[c + ':' + k] = L.fetch[c][k];
+  const bad = {}; for (const c in L.fetch) for (const k in L.fetch[c]) if (k !== '200' && k !== 'abort' && k !== 'busy' && !(c === 'tile' && k === '204' && !subUp) && !(c === 'relief' && k === '204') && !(c === 'ortho' && k === '404')) bad[c + ':' + k] = L.fetch[c][k];
   want('fetches ok', Object.keys(bad).length === 0, bad);
+  if (G.queue) { const q = G.queue(); want('tile queue drained, never past its cap', q.fresh === 0 && q.waiting === 0 && q.peak <= q.cap, q); }
   const head = `check ${hash} ${R.fail ? 'FAIL' : 'PASS'} ${R.ok + R.fail} checks, ${R.fail} failed · ${((Date.now() - t0) / 1000).toFixed(1)}s · lod ${s.lod} z ${Math.round(s.z)} · fetch ${str(L.fetch)}` + (R.warn.length ? ' · warn: ' + R.warn.join('; ') : '');
   const out = [head].concat(R.lines).join('\n'); window.neGlyphSoak = window.neGlyphSoak || {}; window.neGlyphSoak.lastCheck = { R, state: s, log: L }; return out;
 }
