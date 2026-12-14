@@ -20,7 +20,8 @@
 //
 // Only a request that says it understands the answer (header X-Tile-Queue: 1 — a header, not a
 // parameter: tile URLs and with them every browser's cache stay as they are) is bounded; any
-// other caller queues as before. Loopback (the warm replay) is never bounded. Also fairness: two
+// other caller queues as before (the warm replay over loopback among them; a page on loopback
+// that sends the header is one reader). Also fairness: two
 // readers no longer wait behind each other's whole view, only behind `cap` tiles of it.
 //
 // PRIVACY: no address is kept, not even in memory. The counter is keyed by a hash of the address
@@ -75,7 +76,11 @@ func neTileQueueEnter(w http.ResponseWriter, r *http.Request) (leave func(), ok 
 	}
 	addr := neClientIP(r)
 	if addr == "" {
-		return func() {}, true
+		// loopback WITH the header is a page on this machine (the soak, a local browser): it gets a
+		// reader's share like anyone — unbounded, its giant views queued past the page's deadline
+		// (soak 2026-12-14: 54 tile timeouts in `ux`, ne_tile_queue.admitted 0). The warm replay
+		// sends no header and returned above.
+		addr = "loopback"
 	}
 	ip := neTileQueueKey(addr) // from here on the address is not used
 	lim := neTileQueueCap()

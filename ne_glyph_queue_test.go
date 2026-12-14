@@ -14,7 +14,7 @@ import (
 )
 
 // TestTileQueueBound — a reader's share of the render queue: past it the answer is an immediate
-// "ask again" (never a wait), only for a caller that asked for it, never for loopback, and the
+// "ask again" (never a wait), only for a caller that asked for it (a page on loopback is one reader), and the
 // count goes back to nothing.
 func TestTileQueueBound(t *testing.T) {
 	lim := neTileQueueCap()
@@ -41,7 +41,7 @@ func TestTileQueueBound(t *testing.T) {
 		w.Header().Get("Retry-After") != "1" || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Header().Get("Content-Type"), "png") {
 		t.Fatalf("past the bound: ok=%v %d %v", ok, w.Code, w.Header())
 	}
-	// another reader, a caller that did not ask, loopback: not touched
+	// another reader, a caller that did not ask, a page on loopback (its own share): not touched
 	for _, r := range []*http.Request{req("203.0.113.10:1", true), req("203.0.113.9:1", false), req("127.0.0.1:1", true)} {
 		l, ok := neTileQueueEnter(httptest.NewRecorder(), r)
 		if !ok {
