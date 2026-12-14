@@ -174,7 +174,8 @@ function sgName(e,i){var a=apObj(e,i);return a.u&&a.u.taxon&&typeof trName==='fu
 function sgFind(G){if(G.e&&hi.tiles[G.e.key]===G.e)return G;var u=proj.scale/111320,R=2*u,b=null,bd=R*R;for(var k in hi.tiles){var e=hi.tiles[k];if(e.v!=='apex'||!e.ok||!e.c)continue;var t=e.t;if(G.x<t.x-R||G.x>t.x+t.w+R||G.y<t.y-R||G.y>t.y+t.h+R)continue;var c=e.c;for(var i=0;i<c.n;i++){var dx=c.x[i]-G.x,dy=c.y[i]-G.y,d=dx*dx+dy*dy;if(d<bd){bd=d;b={e:e,i:i}}}}
  if(!b){G.e=null;return null}G.e=b.e;G.i=b.i;var c2=b.e.c;if(!G.h){G.x=c2.x[b.i];G.y=c2.y[b.i];G.h=c2.h[b.i];G.r=c2.r[b.i];G.id=G.x+','+G.y}G.sp=sgName(b.e,b.i)||G.sp||'';return G}
 function sgGuideTo(c,src){var ll=lonlat(c.x,c.y),G={x:c.x,y:c.y,h:c.h||0,r:c.r||0,id:c.id||c.x+','+c.y,src:src,lon:+ll[0].toFixed(6),lat:+ll[1].toFixed(6),e:c.e||null,i:c.i,sp:'',at:false,near:false};if(G.e)G.sp=sgName(G.e,G.i)||'';sg.G=G;dbgLog('sight: guide to '+G.lon+','+G.lat+' '+G.h+' m ('+src+')');if(G.h)tsMark(G.h,'pk');setHash();sgKick(true);
- if(src==='tap'&&!sgGuideTo.h){sgGuideTo.h=1;showHint('the dotted line leads you to this tree \u00b7 \u00d7 on its line ends it',3600)}return G}
+ if(src==='tap'&&!sgGuideTo.h){sgGuideTo.h=1;showHint('the dotted line leads you to this tree \u00b7 \u00d7 ends it',3600)}return G}
+function sgShut1(a){var G=sg.G;if(!G)return;var u=proj.scale/111320;if(G.id===a.x+','+a.y||Math.hypot(G.x-a.x,G.y-a.y)<=2*u)sgStop()}
 function sgStop(){if(!sg.G)return;dbgLog('sight: guide off');sg.G=null;sg.ti=0;sg.key='';sg.nt=performance.now();tsMark(null,'pk');setHash();if(sg.t){clearTimeout(sg.t);sg.t=0}sgRun()}
 function sgGuideRun(G,hh,X,Y,u){sgFind(G);var dx=(G.x-X)/u,dy=-(G.y-Y)/u,g=sgGuide(dx,dy,{h:hh?hh.h:null,acc:lc.da||lc.acc||0,was:G.near});
  /* arrived: the ring fills, the line says here; walking on (20 m) ends the guide by itself — and that tree is not offered as 'tallest near' again */
