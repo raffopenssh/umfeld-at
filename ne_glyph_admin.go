@@ -87,6 +87,7 @@ type neGlyphAdminUnit struct {
 	BBox [4]float64     `json:"bbox"`
 	R    [][][2]float64 `json:"r"`
 	kind *neGlyphAdminKind
+	same string // an alias: the code whose outline this is (900, 90001 → 9)
 }
 
 // neGlyphAdminKind — one outline collection. Order = order in the /admin index.
@@ -124,6 +125,16 @@ const neGlyphPANoticeBase = "UNEP-WCMC and IUCN, Protected Planet: The World Dat
 
 // neGlyphPAVersion — the WDPA release the pa collection was built from ("December 2026"), "" before the load.
 var neGlyphPAVersion string
+
+// neGlyphPAAttribution — the source line alone (what a licence block's attribution carries; how
+// the outline was made is its modified_note).
+func neGlyphPAAttribution() string {
+	n := neGlyphPANotice()
+	if i := strings.Index(n, " — "); i > 0 {
+		n = n[:i]
+	}
+	return n
+}
 
 func neGlyphPANotice() string {
 	if neGlyphPAVersion == "" {
@@ -234,6 +245,23 @@ func neGlyphAdminLoad() error {
 			}
 			idx[k.Key] = rows
 			kinds[k.Key] = map[string]string{"kind": k.Kind, "notice": k.Notice}
+		}
+		// Wien is Land 9 and, in the registers, also one Bezirk (900) and one Gemeinde (90001); the
+		// Statistik Austria file holds its 23 Gemeindebezirke (901–923 / 90101–92301) instead. The
+		// two codes answer with the Land's outline (same_as) — not index rows, the find box has "9".
+		if w := a.by["9"]; w != nil {
+			for _, al := range [][2]string{{"900", "bz"}, {"90001", "gem"}} {
+				if a.by[al[0]] != nil {
+					continue
+				}
+				for ki := range neGlyphAdminKinds {
+					if neGlyphAdminKinds[ki].Key == al[1] {
+						c := *w
+						c.C, c.N, c.BL, c.kind, c.same = al[0], "Wien", "9", &neGlyphAdminKinds[ki], "9"
+						a.by[al[0]] = &c
+					}
+				}
+			}
 		}
 		idx["kinds"] = kinds
 		idx["notice"] = "Gemeindegrenzen © Statistik Austria, CC BY 4.0 (Bezirke/Bundesländer dissolved from them); Natura 2000: European Environment Agency (EEA); protected areas: " + neGlyphPANotice() + "; Staatsgrenze © OpenStreetMap contributors (ODbL)"
@@ -352,10 +380,8 @@ func handleNEGlyphAdminOutline(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add("Link", "<"+s.LicenseURL+">; rel=\"license\"")
 			w.Header().Set("X-Data-Attribution", asciiFold(s.Attribution)+" ("+asciiFold(s.License)+")")
 		}
-		if outlineWantsGeoJSON(r) { // degrees + licence block (ne_glyph_outline_geojson.go)
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Cache-Control", "public, max-age=86400")
-			writeGeoJSON(w, neGlyphAdminOutlineGeoJSON(u))
+		if outlineWantsGeoJSON(r) { // degrees + licence block; detail=full, ETag/304 (ne_glyph_outline_full.go)
+			neOutlineServeGeoJSON(w, r, u)
 			return
 		}
 	}

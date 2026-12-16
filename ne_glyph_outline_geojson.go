@@ -253,7 +253,8 @@ func neGlyphKGGeoJSON(w http.ResponseWriter, kg string, k *neKG, key string) {
 		}
 	}
 	props := map[string]interface{}{"kg": kg, "kind": "kg", "cells": cells, "res": neCellRes, "notice": NENotice(),
-		"outline": "union of the KG's H3 res-12 majority cells (edges ~9 m), not the surveyed boundary",
+		"outline":     "union of the KG's H3 res-12 majority cells (edges ~9 m), not the surveyed boundary",
+		"tolerance_m": neOutlineCellTolM, "detail": "full",
 		"license": outlineLicense("ne", NENotice())}
 	kgUniverseMu.RLock()
 	if i, ok := kgUniverseIndex[kg]; ok && kgUniverseCur != nil && i < len(kgUniverseCur.KGs) {

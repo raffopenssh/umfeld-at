@@ -107,7 +107,7 @@ func TestNamesExport(t *testing.T) {
 		}
 	}
 	allowed := map[string]bool{}
-	for _, k := range strings.Fields("k id n a t g kg p o x y b c e r ha pa z") {
+	for _, k := range strings.Fields("k id n a t g kg p o x y b c e r ha pa z gs") {
 		allowed[k] = true
 	}
 	counts := map[string]int{}
@@ -436,5 +436,102 @@ func TestOutlineGeoJSONRoute(t *testing.T) {
 	handleNE(w, httptest.NewRequest("GET", "/api/v1/ne/glyph/admin/outline?c=61253&format=geojson", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"MultiPolygon"`) || !strings.Contains(w.Body.String(), `"license"`) {
 		t.Fatalf("%d %.200s", w.Code, w.Body.String())
+	}
+}
+
+func TestOutlineDetailAndCache(t *testing.T) {
+	if err := neGlyphAdminLoad(); err != nil {
+		t.Skip("no admin outlines")
+	}
+	get := func(u string, hdr ...string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", u, nil)
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		handleNE(w, r)
+		return w
+	}
+	type feat struct {
+		Properties struct {
+			Detail  string  `json:"detail"`
+			Tol     float64 `json:"tolerance_m"`
+			Same    string  `json:"same_as"`
+			License struct {
+				Attribution string `json:"attribution"`
+				Note        string `json:"modified_note"`
+			} `json:"license"`
+		} `json:"properties"`
+		Geometry struct {
+			Coordinates [][][][2]float64 `json:"coordinates"`
+		} `json:"geometry"`
+	}
+	parse := func(w *httptest.ResponseRecorder) (f feat, n int) {
+		if err := json.Unmarshal(w.Body.Bytes(), &f); err != nil {
+			t.Fatalf("%v %.200s", err, w.Body.String())
+		}
+		for _, p := range f.Geometry.Coordinates {
+			for _, r := range p {
+				n += len(r)
+			}
+		}
+		return
+	}
+	u := "/api/v1/ne/glyph/admin/outline?c=AT2205000&format=geojson"
+	w := get(u)
+	g, gn := parse(w)
+	if w.Code != 200 || g.Properties.Detail != "glyph" || g.Properties.Tol != 45 || gn < 20 {
+		t.Fatalf("glyph: %d %+v %d", w.Code, g.Properties, gn)
+	}
+	et := w.Header().Get("ETag")
+	if et == "" || w.Header().Get("Cache-Control") != "public, max-age=86400" || w.Header().Get("Last-Modified") == "" || w.Header().Get("X-Stichtag") == "" {
+		t.Fatalf("cache headers: %v", w.Header())
+	}
+	if w := get(u, "If-None-Match", et); w.Code != 304 || w.Body.Len() != 0 {
+		t.Fatalf("304 expected, got %d", w.Code)
+	}
+	if w := get(u + "&detail=x"); w.Code != 400 {
+		t.Fatalf("detail=x: %d", w.Code)
+	}
+	// Wien as a Bezirk and as a Gemeinde = the Land's outline
+	for _, c := range []string{"900", "90001"} {
+		w := get("/api/v1/ne/glyph/admin/outline?c=" + c + "&format=geojson")
+		f, n := parse(w)
+		if w.Code != 200 || f.Properties.Same != "9" || n < 20 {
+			t.Fatalf("%s: %d %+v", c, w.Code, f.Properties)
+		}
+	}
+	// a protected area: source line only, the cell union said in the note
+	for _, pu := range neGlyphAdmin.f["pa"][:1] {
+		f, _ := parse(get("/api/v1/ne/glyph/admin/outline?c=" + pu.C + "&format=geojson&detail=full"))
+		if strings.Contains(f.Properties.License.Attribution, "H3") || !strings.Contains(f.Properties.License.Note, "H3 res-12") || f.Properties.Tol != 9 {
+			t.Fatalf("pa: %+v", f.Properties)
+		}
+	}
+	neOutlineFullLoad()
+	if len(neOutlineFull.units) == 0 {
+		t.Log("no full-resolution file: detail=full not checked")
+		if w := get(u + "&detail=full"); w.Code != 404 {
+			t.Fatalf("detail=full without the file: %d", w.Code)
+		}
+		return
+	}
+	w = get(u + "&detail=full")
+	f, fn := parse(w)
+	if w.Code != 200 || f.Properties.Detail != "full" || f.Properties.Tol > 5 || fn <= 1000 || w.Header().Get("ETag") == et {
+		t.Fatalf("full: %d %+v %d vertices", w.Code, f.Properties, fn)
+	}
+	for _, p := range f.Geometry.Coordinates { // RFC 7946: shell counter-clockwise, holes clockwise, closed
+		for i, r := range p {
+			if r[0] != r[len(r)-1] || (ringArea2(r[:len(r)-1]) > 0) != (i == 0) {
+				t.Fatalf("winding / closure of ring %d", i)
+			}
+		}
+	}
+	if w := get(u+"&detail=full", "If-None-Match", w.Header().Get("ETag")); w.Code != 304 {
+		t.Fatalf("full 304 expected, got %d", w.Code)
+	}
+	if gs := neOutlineGemeinden("AT2205000"); len(gs) == 0 {
+		t.Fatal("no Gemeinden for AT2205000")
 	}
 }

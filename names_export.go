@@ -20,6 +20,8 @@
 //	e    elevation_m                r   rank 1 (city, range, large lake) … 9 (field name), 10 other
 //	o    street: Zustellort when it is not the Gemeinde's name
 //	ha   area (natura2000, protected_area) · pa, z  protected_area: parent code, zone label
+//	gs   natura2000, protected_area: every Gemeinde code whose Statistik Austria outline shares at
+//	     least one cell's area (307 m²) with the site (scripts/ne_glyph_outline_full_build.py)
 //
 // Register data only — no person, no owner, no parcel. Streets are one record per street code
 // (a code belongs to one Gemeinde); OSM-only roads of /addresses/search are not in the file.
@@ -86,6 +88,7 @@ type namesRec struct {
 	E  int         `json:"e,omitempty"`
 	R  int         `json:"r,omitempty"`
 	Ha float64     `json:"ha,omitempty"`
+	GS []string    `json:"gs,omitempty"` // natura2000, protected_area: every Gemeinde the outline touches
 	PA string      `json:"pa,omitempty"`
 	Z  string      `json:"z,omitempty"`
 }
@@ -148,7 +151,7 @@ func namesIdentity() (string, time.Time) {
 	var sb strings.Builder
 	var newest time.Time
 	sb.WriteString(namesExportFormat + "\n")
-	for _, p := range []string{addressesDBPath, toponymsDBPath, "data/ne_glyph_admin.json.gz", "data/edm_austria_lookups.json"} {
+	for _, p := range []string{addressesDBPath, toponymsDBPath, "data/ne_glyph_admin.json.gz", "data/ne_glyph_outline_full.json.gz", "data/edm_austria_lookups.json"} {
 		if st, err := os.Stat(p); err == nil {
 			fmt.Fprintf(&sb, "%s %d %d\n", p, st.Size(), st.ModTime().UnixNano())
 			if st.ModTime().After(newest) {
@@ -231,9 +234,9 @@ func namesAdminRecs(kind, key string) []namesRec {
 		r.box(u.BBox)
 		switch key {
 		case "n2k":
-			r.T, r.Ha = u.T, u.Ha
+			r.T, r.Ha, r.GS = u.T, u.Ha, neOutlineGemeinden(u.C)
 		case "pa":
-			r.T, r.Ha, r.PA, r.Z = u.T, u.Ha, u.P, u.Z
+			r.T, r.Ha, r.PA, r.Z, r.GS = u.T, u.Ha, u.P, u.Z, neOutlineGemeinden(u.C)
 		}
 		out = append(out, r)
 	}
@@ -516,7 +519,8 @@ func namesLicenseOf(kind string) map[string]interface{} {
 	case "street", "plz":
 		m["attribution"] = addressesAttribution()
 	case "protected_area":
-		m["attribution"] = neGlyphPANotice()
+		m["attribution"] = neGlyphPAAttribution()
+		m["modified_note"] = neOutlinePANote
 	}
 	if s.Modified {
 		m["modified"] = true
@@ -567,9 +571,9 @@ func namesExportBuild(kinds []string, etag string) (*namesExportFile, error) {
 		"license":       "CC BY 4.0 for the BEV and Statistik Austria kinds; natura2000 and protected_area under their sources' terms — per kind in sources{}, in full at /api/v1/license",
 		"sources":       sources,
 		"order":         "by kind (kinds[] order), then id (byte order)",
-		"keys":          "k kind · id · n name · a further names · t sub-kind · g gemeinde_code (plz: all) · kg kg_code · p PLZ · o Zustellort · x,y lon,lat · b [w,s,e,n] · c addresses · e elevation_m · r rank 1 (most important) … 10 · ha · pa parent · z zone",
+		"keys":          "k kind · id · n name · a further names · t sub-kind · g gemeinde_code (plz: all) · kg kg_code · p PLZ · o Zustellort · x,y lon,lat · b [w,s,e,n] · c addresses · e elevation_m · r rank 1 (most important) … 10 · ha · pa parent · z zone · gs Gemeinde codes a site touches",
 		"numbers":       "/api/v1/addresses/street/{id} — house numbers of a street record",
-		"outlines":      "/api/v1/ne/glyph/admin/outline?c={id}&format=geojson (bundesland, bezirk, gemeinde, natura2000, protected_area) · /api/v1/ne/glyph/kg?kg={id}&format=geojson",
+		"outlines":      "/api/v1/ne/glyph/admin/outline?c={id}&format=geojson (bundesland, bezirk, gemeinde, natura2000, protected_area; &detail=full = source geometry) · /api/v1/ne/glyph/kg?kg={id}&format=geojson",
 		"personal_data": "none: register names and codes only",
 	}}
 	var out bytes.Buffer

@@ -377,6 +377,7 @@ GET /api/v1/names/export[?kinds=bundesland,bezirk,gemeinde,kg,ortschaft,plz,stre
       e    elevation_m              r   rank 1 (city, mountain range, large lake) … 9 (field name), 10 other object names
       o    street: Zustellort where it is not the Gemeinde's name
       ha   area · pa, z   protected_area: parent code, zone label
+      gs   natura2000, protected_area: Gemeinde codes the outline touches (≥ one cell's area in common)
     Streets: one record per street code; a code belongs to one Gemeinde (the same name in two Gemeinden =
     two records). Roads known from OpenStreetMap only are not in the file. Register data only: no person,
     no owner, no parcel.
@@ -407,6 +408,22 @@ Outlines for other services: /api/v1/ne/glyph/admin/outline?c=<code>&format=geoj
     (a KG as the union of its H3 res-12 cells) answer a GeoJSON Feature (MultiPolygon, WGS 84, RFC 7946) whose
     properties.license{source, license, license_url, attribution, modified, modified_note, share_alike}
     states whose shape it is and under which terms — keep it with the shape.
+    &detail=full on the admin/outline route answers the source geometry instead of the landing page's
+    simplified rings: Gemeinden from the full-resolution Statistik Austria file (MGI Lambert → WGS 84),
+    Bezirke and Länder dissolved from them, Natura 2000 sites as the EEA publishes them, the state border
+    from OpenStreetMap; made valid (no self-intersection), holes kept, 6 decimals; at most 8 MB per answer
+    (a larger one would be simplified just enough and say by how much). Both variants state
+    properties.detail (full | glyph) and properties.tolerance_m — how far the edge may lie from the
+    source's: full ≤ 2 m; glyph 45 m (Gemeinde, Natura 2000), 90 m (Bezirk), 135 m (Land), 6 m (AT).
+    A protected area (PA… / PG…) and a KG are held only as unions of H3 res-12 cells (cells whose centre
+    lies inside): both variants are the same rings, tolerance_m 9, and license.modified_note says so;
+    license.attribution is the source line alone.
+    Caching: Cache-Control public, max-age=86400; ETag (known without building the answer — a matching
+    If-None-Match is a 304 that reads nothing), Last-Modified and X-Stichtag (the day the outline file was built).
+    Wien is Land 9, Bezirk 900 and Gemeinde 90001 — one outline, the latter two carry properties.same_as "9";
+    its 23 Gemeindebezirke are Bezirk 901–923 and Gemeinde 90101–92301.
+    Names export: natura2000 and protected_area records carry gs[] — the Gemeinde codes whose outline shares
+    at least one cell's area with the site; the KGs of a site, cell-exact: /api/v1/ne/stats/unit?adm=<id> → unit.kgs.
 Small print: /lookup type=plz rows carry gemeinde_codes[] · /ne/glyph/admin?q=…&kind=natura2000,protected_area
     filters by collection · /toponyms/search folds spaces and hyphens ("wörthersee" = "Wörther See") and ranks
     a lake, town or summit before a field name of equal fit · every /addresses/search row has id (street code).

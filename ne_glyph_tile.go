@@ -1704,7 +1704,11 @@ func handleNEGlyphKG(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("X-NE-Notice", NENotice())
 	key := "kg/" + kg + "/" + k.Hdr.Layers["lu"].Digest
-	if outlineWantsGeoJSON(r) { // degrees + licence block (ne_glyph_outline_geojson.go)
+	if outlineWantsGeoJSON(r) { // degrees + licence block (ne_glyph_outline_geojson.go); a day + ETag of the layer digest
+		sum := sha256.Sum256([]byte(neOutlineETagVer + "\n" + key + "\n" + NENotice()))
+		if neOutlineCacheHeaders(w, r, `"`+neOutlineETagVer+"k-"+hex.EncodeToString(sum[:12])+`"`, time.Time{}) {
+			return
+		}
 		neGlyphKGGeoJSON(w, kg, k, key)
 		return
 	}

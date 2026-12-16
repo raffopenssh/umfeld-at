@@ -112,6 +112,15 @@ GET /api/v1/ne/glyph/admin                    {"bl":[{c,n,bbox}],"bz":[{c,n,bl,b
 GET /api/v1/ne/glyph/admin/outline?c=701      {c,kind,n,d:"M…Z",bbox,notice}   d evenodd, frame units   (24 h)
 ```
 
+### Outlines for other services (`&format=geojson[&detail=full]`)
+
+`ne_glyph_outline_full.go`: the default GeoJSON answer is the rings above; `detail=full` reads the unit's gzip
+member from `data/ne_glyph_outline_full.bin` (built by `scripts/ne_glyph_outline_full_build.py` from the
+full-resolution Statistik Austria Gemeinde file, the EEA file and the OSM border — never committed, 40 MB).
+Both carry `tolerance_m` and `detail`; `pa` is a cell union in both. ETag = file identities + licence block,
+checked before anything is read. Rebuild the full file after either glyph build; a new collection needs a
+`put()` block there, or `detail=full` answers 404 for it.
+
 ### Adding a collection (e.g. national parks, Landschaftsschutzgebiete, Zählsprengel)
 
 1. **Licence first** — a row in `api_license.go` (`dataSourceLicenses`) naming the `/ne/glyph/admin`

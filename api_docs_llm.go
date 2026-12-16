@@ -109,6 +109,10 @@ Names without asking (a search box that sends us no typed text)
       then {k, id, n, t, g, kg, x, y, b, c, e, r} per name (~400 k records, ~15 MB); ETag + If-None-Match → 304, 24 h cache, X-Stichtag; no key, fair-use limits only
   GET /api/v1/addresses/street/{id}               → {street, gkz, numbers[{hnr, lon, lat, hof}]}   house numbers by street code (id of a street record / search row); 24 h cache
   outline of an id, degrees + its licence block: /api/v1/ne/glyph/admin/outline?c=<id>&format=geojson (Land, Bezirk, Gemeinde, Natura 2000, protected area) · /api/v1/ne/glyph/kg?kg=<code>&format=geojson
+      &detail=full → source geometry for point-in-polygon tests (Statistik Austria, EEA; ≤ 8 MB per answer, holes kept, valid rings); default = the landing page's simplified rings
+      properties.tolerance_m = how far the edge may lie from the source's (full ≤ 2; default 45 Gemeinde / Natura 2000, 90 Bezirk, 135 Land; protected areas PA…/PG… and KGs are H3 cell unions, 9, in both variants) · properties.detail full|glyph
+      cache: max-age=86400, ETag + If-None-Match → 304 without a read, Last-Modified, X-Stichtag (day the outline file was built) — one conditional request a day per code
+      Wien: Land 9 = Bezirk 900 = Gemeinde 90001 (same outline, properties.same_as); its Gemeindebezirke are Bezirk 901–923 / Gemeinde 90101–92301 · names export: natura2000 / protected_area records carry gs[] = Gemeinde codes the outline touches
   Kept of a search question (q on any route above): nothing — the log line is path + status + duration, nothing is stored, answers are no-store.
 
 Your own polygon (no key, no account)
