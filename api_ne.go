@@ -239,6 +239,14 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	switch rest { // outlines take format=geojson, which the cell routes' parser does not know
+	case "glyph/kg":
+		handleNEGlyphKG(w, r)
+		return
+	case "glyph/admin/outline":
+		handleNEGlyphAdminOutline(w, r)
+		return
+	}
 	rq, msg := neParseReq(r, defFormat)
 	if msg != "" {
 		apiError(w, msg, 400)

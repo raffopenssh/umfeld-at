@@ -106,7 +106,7 @@ Name → code
 
 Names without asking (a search box that sends us no typed text)
   GET /api/v1/names/export[?kinds=toponym,ortschaft,plz,street,protected,admin]   every name as one file: gzip NDJSON, line 1 {"meta":{stichtag, counts, sources}},
-      then {k, id, n, t, g, kg, x, y, b, c, e, r} per name (~400 k records, ~9 MB); ETag + If-None-Match → 304, 24 h cache, X-Stichtag; no key, fair-use limits only
+      then {k, id, n, t, g, kg, x, y, b, c, e, r} per name (~400 k records, ~15 MB); ETag + If-None-Match → 304, 24 h cache, X-Stichtag; no key, fair-use limits only
   GET /api/v1/addresses/street/{id}               → {street, gkz, numbers[{hnr, lon, lat, hof}]}   house numbers by street code (id of a street record / search row); 24 h cache
   outline of an id, degrees + its licence block: /api/v1/ne/glyph/admin/outline?c=<id>&format=geojson (Land, Bezirk, Gemeinde, Natura 2000, protected area) · /api/v1/ne/glyph/kg?kg=<code>&format=geojson
   Kept of a search question (q on any route above): nothing — the log line is path + status + duration, nothing is stored, answers are no-store.

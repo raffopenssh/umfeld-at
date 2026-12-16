@@ -426,3 +426,15 @@ func TestRingsToMultiPolygon(t *testing.T) {
 		t.Fatalf("holes: %d", holes)
 	}
 }
+
+// TestOutlineGeoJSONRoute — format=geojson reaches the outline handlers through the NE router.
+func TestOutlineGeoJSONRoute(t *testing.T) {
+	if err := neGlyphAdminLoad(); err != nil {
+		t.Skip("no admin outlines")
+	}
+	w := httptest.NewRecorder()
+	handleNE(w, httptest.NewRequest("GET", "/api/v1/ne/glyph/admin/outline?c=61253&format=geojson", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"MultiPolygon"`) || !strings.Contains(w.Body.String(), `"license"`) {
+		t.Fatalf("%d %.200s", w.Code, w.Body.String())
+	}
+}
