@@ -101,6 +101,15 @@ Name → code
   GET /api/v1/addresses/search?q=hauptstr 12 linz → results[{label, lon, lat}]                        2.5 M addresses, typo-tolerant
   GET /api/v1/toponyms/search?q=Hochtor           → peaks, waters, huts, field names with lon, lat
   GET /api/v1/coord?q=<anything pasted>           → results[{lon, lat}]   degrees, DMS, map links, Plus codes, UTM/MGRS, Austrian grids
+  GET|POST /api/v1/find?q=&limit=8[&kinds=]       → results[{k, id, n, t, g, gemeinde, sub, x, y, b, score}]  all five merged and ranked in one call; POST {"q":…} keeps the text out of the URL
+  ?kind=natura2000,protected_area narrows /ne/glyph/admin?q= · every /addresses/search row has id = street code · /lookup type=plz rows have gemeinde_codes[]
+
+Names without asking (a search box that sends us no typed text)
+  GET /api/v1/names/export[?kinds=toponym,ortschaft,plz,street,protected,admin]   every name as one file: gzip NDJSON, line 1 {"meta":{stichtag, counts, sources}},
+      then {k, id, n, t, g, kg, x, y, b, c, e, r} per name (~400 k records, ~9 MB); ETag + If-None-Match → 304, 24 h cache, X-Stichtag; no key, fair-use limits only
+  GET /api/v1/addresses/street/{id}               → {street, gkz, numbers[{hnr, lon, lat, hof}]}   house numbers by street code (id of a street record / search row); 24 h cache
+  outline of an id, degrees + its licence block: /api/v1/ne/glyph/admin/outline?c=<id>&format=geojson (Land, Bezirk, Gemeinde, Natura 2000, protected area) · /api/v1/ne/glyph/kg?kg=<code>&format=geojson
+  Kept of a search question (q on any route above): nothing — the log line is path + status + duration, nothing is stored, answers are no-store.
 
 Your own polygon (no key, no account)
   POST /api/v1/ne/glyph/upload?name=<label>   body = the file: GeoJSON · KML/KMZ · GPX · WKT · lon,lat lines · zipped Shapefile (≤ 8 MB, CRS detected,

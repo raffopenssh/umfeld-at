@@ -38,7 +38,7 @@ func TestGlyphAdminFind(t *testing.T) {
 		t.Skip(err)
 	}
 	first := func(q string) string {
-		rows, _ := neGlyphAdminFind(q, 20)
+		rows, _ := neGlyphAdminFind(q, 20, nil)
 		if len(rows) == 0 {
 			return ""
 		}
@@ -49,7 +49,7 @@ func TestGlyphAdminFind(t *testing.T) {
 			t.Errorf("find %q = %q, want %q", q, got, want)
 		}
 	}
-	if rows, total := neGlyphAdminFind("a", 20); len(rows) != 20 || total < 20 {
+	if rows, total := neGlyphAdminFind("a", 20, nil); len(rows) != 20 || total < 20 {
 		t.Errorf("limit: %d rows of %d", len(rows), total)
 	}
 }

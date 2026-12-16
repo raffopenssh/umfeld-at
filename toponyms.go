@@ -631,6 +631,9 @@ func (idx *toponymIndex) search(q *ToponymQuery) []toponymHit {
 		}
 	}
 
+	qj := strings.ReplaceAll(qn, " ", "")
+	qSp := len(qj) != len(qn)
+
 	nNames := len(idx.names)
 	counts := make([]uint8, nNames)
 	touched := make([]uint32, 0, 8192)
@@ -694,6 +697,14 @@ func (idx *toponymIndex) search(q *ToponymQuery) []toponymHit {
 			continue
 		}
 		score := scoreToponym(qn, qStem, n, lit, stm)
+		// spaces and hyphens folded: "woerthersee" is "Wörther See", "neusiedler see" is "Neusiedlersee"
+		if score < 1 && n.kind != 3 && len(qj) >= 4 && len(n.norm) >= len(qj) && (qSp || strings.IndexByte(n.norm, ' ') >= 0) {
+			if nj := strings.ReplaceAll(n.norm, " ", ""); nj == qj {
+				score = 1
+			} else if strings.HasPrefix(nj, qj) {
+				score = math.Max(score, math.Round((0.92-0.02*math.Min(5, float64(len(nj)-len(qj))/4))*1000)/1000)
+			}
+		}
 		if score < q.MinScore {
 			continue
 		}
@@ -718,7 +729,13 @@ func (idx *toponymIndex) search(q *ToponymQuery) []toponymHit {
 	for _, h := range best {
 		hits = append(hits, *h)
 	}
+	// importance before field names: among names that fit about equally well (within 0.05) the lake,
+	// town or summit leads and a Ried of the same name follows. The reported score is unchanged.
+	key := func(h *toponymHit) float64 { return h.score + 0.05*toponymImportance(h.entry.fcode) }
 	sort.Slice(hits, func(i, j int) bool {
+		if ki, kj := key(&hits[i]), key(&hits[j]); ki != kj {
+			return ki > kj
+		}
 		if hits[i].score != hits[j].score {
 			return hits[i].score > hits[j].score
 		}
@@ -731,6 +748,16 @@ func (idx *toponymIndex) search(q *ToponymQuery) []toponymHit {
 		return hits[i].entry.rowid < hits[j].entry.rowid
 	})
 	return hits
+}
+
+// toponymImportance — 1 (a city, a mountain range, a large lake) … 0 (a field name), from the
+// print order of the map view (toponymViewRank).
+func toponymImportance(fcode uint16) float64 {
+	r, _ := toponymViewRank(fcode)
+	if r < 0 || r > 8 {
+		r = 8
+	}
+	return float64(8-r) / 8
 }
 
 func toponymKindName(k uint8) string {

@@ -32,6 +32,9 @@ type edmEntry struct {
 	GemeindeCode string   `json:"gemeinde_code,omitempty"`
 	GemeindeName string   `json:"gemeinde_name,omitempty"`
 	KGCode       string   `json:"kg_code,omitempty"`
+	// GemeindeCodes — type=plz: every Gemeinde the PLZ serves (from the Ortschaften of the register
+	// that list it, plus the Adressregister's addresses with that PLZ), sorted.
+	GemeindeCodes []string `json:"gemeinde_codes,omitempty"`
 	// KGNumber is the BEV Katastralgemeindenummer. It is always 5 digits and now
 	// equals kg_code; it is exposed because the source register's own `kg_code`
 	// field is the one that drops the leading zero, so `kg_number` is the field
@@ -143,6 +146,17 @@ func loadEDMLookupData() {
 	}
 
 	// PLZ
+	plzGem := map[string]map[string]bool{}
+	for i := range edmEntries {
+		if e := &edmEntries[i]; e.Type == "ortschaft" && e.GemeindeCode != "" {
+			for _, p := range e.PLZ {
+				if plzGem[p] == nil {
+					plzGem[p] = map[string]bool{}
+				}
+				plzGem[p][e.GemeindeCode] = true
+			}
+		}
+	}
 	for plzCode, v := range raw.PLZ {
 		var entries []struct {
 			PLZ           string `json:"plz"`
@@ -171,6 +185,10 @@ func loadEDMLookupData() {
 			PLZ:      []string{plzCode},
 			Location: locationStr,
 		}
+		for g := range plzGem[plzCode] {
+			e.GemeindeCodes = append(e.GemeindeCodes, g)
+		}
+		sort.Strings(e.GemeindeCodes)
 		e.searchText = normalizeSearch(plzCode + " " + locationStr)
 		edmEntries = append(edmEntries, e)
 	}
@@ -267,6 +285,9 @@ func searchEDM(query string, filterType string, limit int) []edmEntry {
 	out := make([]edmEntry, len(results))
 	for i, r := range results {
 		out[i] = *r.entry
+		if out[i].Type == "plz" {
+			out[i].GemeindeCodes = plzGemeinden(out[i].Code, out[i].GemeindeCodes)
+		}
 	}
 	return out
 }

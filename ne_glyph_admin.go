@@ -346,6 +346,19 @@ func handleNEGlyphAdminOutline(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "c= required: 1, 3 or 5 digits (Bundesland, Bezirk, Gemeinde), a Natura 2000 SITECODE or a protected-area code (PA…/PG…) from the index", 400)
 		return
 	}
+	if u := neGlyphAdmin.by[c]; u != nil { // whose shape it is, per collection (the path's default names Statistik Austria)
+		if s := sourceByID(neGlyphAdminSource(u.kind.Key)); s != nil {
+			w.Header().Del("Link")
+			w.Header().Add("Link", "<"+s.LicenseURL+">; rel=\"license\"")
+			w.Header().Set("X-Data-Attribution", asciiFold(s.Attribution)+" ("+asciiFold(s.License)+")")
+		}
+		if outlineWantsGeoJSON(r) { // degrees + licence block (ne_glyph_outline_geojson.go)
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			writeGeoJSON(w, neGlyphAdminOutlineGeoJSON(u))
+			return
+		}
+	}
 	b := neGlyphAdminOutline(c)
 	if b == nil {
 		apiError(w, "unknown code", 404)

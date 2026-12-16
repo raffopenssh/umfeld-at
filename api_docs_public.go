@@ -355,6 +355,62 @@ GET /api/v1/toponyms/view?bbox=w,s,e,n[&r=0..8][&n=160]                         
 GET /api/v1/toponyms/search?q=Lignitzalpe[&layer=&kg=&gemeinde=&district=&state=&near=lon,lat&radius=&bbox=&min_score=]
     Fuzzy (trigram, stemmed: "Liegnitzalm" finds "Lignitzalpe"), score 1.0 exact … 0.55.
     Names repeat nationally ("Hochalm" = 1 099 rows) — constrain by area or near=.
+## Names as one file · one search call · what is kept of a question
+
+GET /api/v1/names/export[?kinds=bundesland,bezirk,gemeinde,kg,ortschaft,plz,street,toponym,natura2000,protected_area]
+    Every name the search routes know, for a client that answers its search box itself — what a reader
+    types then never reaches this service. Groups: kinds=admin (bundesland, bezirk, gemeinde, kg),
+    kinds=protected (natura2000, protected_area); none = all.
+    Format names-export/1: NDJSON, gzip (Content-Encoding; plain when the client does not accept gzip), one
+    record per line. Line 1: {"meta":{format, stichtag, stichtage{}, kinds[], counts{per k}, records,
+    attribution, license, sources{per k: source, license, license_url, attribution, modified}, keys}}.
+    Records ordered by kind (kinds[] order), then by id (byte order) — two downloads diff cleanly.
+    Short keys, empty ones left out:
+      k    bundesland | bezirk | gemeinde | kg | ortschaft | plz | street | toponym | natura2000 | protected_area
+      id   stable id: Land / Bezirk / Gemeinde code, KG code, OKZ, PLZ, street code (SKZ), toponym id, site code
+      n    name as written          a   further names (toponym: variant and minority-language names; plz: further places)
+      t    sub-kind (toponym: f_name · natura2000: A | B | C · protected_area: np, nsg, lsg, …)
+      g    gemeinde_code (5 digits); plz: array of every Gemeinde it serves
+      kg   kg_code where known      p   PLZ (street: its most common one; ortschaft: array)
+      x,y  lon, lat WGS 84, 5 decimals (street, plz: centroid of its addresses; areas: bbox centre)
+      b    [w,s,e,n] of an area     c   number of addresses (street, plz)
+      e    elevation_m              r   rank 1 (city, mountain range, large lake) … 9 (field name), 10 other object names
+      o    street: Zustellort where it is not the Gemeinde's name
+      ha   area · pa, z   protected_area: parent code, zone label
+    Streets: one record per street code; a code belongs to one Gemeinde (the same name in two Gemeinden =
+    two records). Roads known from OpenStreetMap only are not in the file. Register data only: no person,
+    no owner, no parcel.
+    Headers: ETag (identity of the sources + kinds — If-None-Match answers 304 without building), Last-Modified,
+    X-Stichtag (Adressregister), X-Names-Records, Cache-Control: public, max-age=86400. No key; the fair-use
+    limits of the public tier apply (one download a day is far inside them). The first request of a kinds
+    set after a restart builds the file (a few seconds).
+    Whose data: meta.sources per kind — BEV Adressregister, BEV DLM Geographische Namen, KG register
+    (CC BY 4.0), Statistik Austria (CC BY 4.0), EEA Natura 2000, WDPA (Protected Planet terms) — /api/v1/license.
+GET /api/v1/addresses/street/{id}
+    The house numbers of one street by its code (id of a street record, id of an /addresses/search row):
+    {id, street, gkz, gemeinde, plz, ort, lon, lat, n, numbers[{hnr, lon, lat, hof?, plz? (where not the street's)}],
+    stichtag, attribution}; natural order; ETag, 24 h cache; 404 for an unknown code. Nothing typed travels.
+GET /api/v1/find?q=<text>[&limit=8 (≤ 50)][&kinds=address,street,toponym,ortschaft,plz,kg,gemeinde,bezirk,bundesland,natura2000,protected_area][&near=lon,lat]
+POST /api/v1/find   {"q":"…","limit":8,"kinds":"…"}        the same, the text stays out of the URL
+    /addresses/search + /toponyms/search + /lookup + /ne/glyph/admin?q= in one answer:
+    {results[{k, id, n, t, g, gemeinde, sub, hnr?, x, y, b, approx?, score}]} — score 0…1 comparable across
+    collections (1 = the name as typed, of an important thing); groups kinds=addresses | admin | protected.
+    id goes where the export's id goes (street → /addresses/street/{id}, areas → outline?c=, adm=, kg=).
+    Every search route (addresses/search, toponyms/search, lookup, ne/glyph/admin, find, coord, search/*)
+    takes its parameters as a POST body too (JSON object or form).
+Kept of a search question: nothing. The access log line of a search route is method, path, status, duration,
+    size, browser family — no query string, so neither the text nor a near=/c= position; no error line quotes
+    it; nothing is written to disk; answers are Cache-Control: private, no-store. Exception by nature:
+    /search/address_osm hands q to Nominatim (OpenStreetMap), /coord resolves a pasted short map link at its host.
+Outlines for other services: /api/v1/ne/glyph/admin/outline?c=<code>&format=geojson (Land, Bezirk, Gemeinde,
+    Natura 2000 site, protected area / national park zone) and /api/v1/ne/glyph/kg?kg=<code>&format=geojson
+    (a KG as the union of its H3 res-12 cells) answer a GeoJSON Feature (MultiPolygon, WGS 84, RFC 7946) whose
+    properties.license{source, license, license_url, attribution, modified, modified_note, share_alike}
+    states whose shape it is and under which terms — keep it with the shape.
+Small print: /lookup type=plz rows carry gemeinde_codes[] · /ne/glyph/admin?q=…&kind=natura2000,protected_area
+    filters by collection · /toponyms/search folds spaces and hyphens ("wörthersee" = "Wörther See") and ranks
+    a lake, town or summit before a field name of equal fit · every /addresses/search row has id (street code).
+
 GET /api/v1/addresses/search?q=<text>[&bbox=w,s,e,n][&c=lon,lat][&limit=8][&numbers=1]      BEV Adressregister (CC BY 4.0, 2.5 M addresses)
     Free text: street [house number] [PLZ / Ort / Gemeinde], any order, prefixes ok ("maria theres 18 inns").
     results[] kind=address|street with label, sub, street, hnr, plz, ort, gemeinde, gkz, lon, lat, in_view

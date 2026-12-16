@@ -174,7 +174,7 @@ func main() {
 	// fair-use gate for anonymous clients (public_gate.go): requests, wire bytes
 	// and handler time per client address.
 	handler := tierMiddleware(egressMiddleware(publicGateMiddleware(linkMiddleware(gzipMiddleware(cacheMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		done := TrackRequest(r.Method, acctURL(r.URL))
+		done := TrackRequest(r.Method, searchLogURL(r.URL))
 		defer done()
 		mux.ServeHTTP(w, r)
 	})))))))

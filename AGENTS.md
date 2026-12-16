@@ -139,13 +139,18 @@ NE (`docs/ne-cells.md`, `docs/ne-change.md`, `docs/ne-public-api.md`)
    irreplaceable state of a deployment. Never rewrite `.nex` outside `neStore.convert`, never
    delete reports or chunks, never commit it (the shipped `dict/` is the exception).
 
+Search text (`search_privacy.go`)
+9a. What a reader types is not kept: a route that takes free text goes into `searchTextPath` — its log line and in-flight row
+    are the path only (`searchLogURL`), its answers `no-store`, its parameters accepted as a POST body; never `log` a `q`
+    (nor an `err` that wraps a URL). `TestSearchTextNotLogged` greps the run's log. Keep `/datenschutz` §2.1 in step.
+
 Cross-cutting
 10. Every process-wide cache needs a bound AND a size line on `$UMFELD_PRIVATE_PREFIX/api/v1/debug/inflight`
     (`docs/memory-contract.md`). Expensive stats use `StatsMemo` (stale-while-revalidate).
 11. No per-row SQL in a loop — batch. No `LIKE '%x%'` on `kg` columns — `ResolveKGCodes` →
     `kg_code IN (…)`. KG lookups by bbox go through the in-memory KG bbox index.
 12. `writeJSON`/`apiResponse`/`jsonEnc` (compact unless `?pretty=1`), `coord` (7 decimals), never
-    set `Content-Encoding` in a handler (global gzip); live-value endpoints go in `cacheablePath`'s
+    set `Content-Encoding` in a handler (global gzip; the two bodies that exist compressed — `/kgs`, `/names/export` — excepted); live-value endpoints go in `cacheablePath`'s
     exclusion list (`docs/payload-caching-contract.md`).
 13. KG codes are 5 digits, zero-padded, everywhere; a new KG-code param → `kgCodeParams`
     (`kg_code.go`). `plz`, `gemeinde`, `district` are NOT padded.
@@ -188,6 +193,7 @@ Cross-cutting
 | **Link tokens** (`lt=`: what links, sheets, tile URLs and projects carry instead of a key; kinds q/p/d, scope, expiry, `POST /api/v1/token`, 303 for `?key=` in a browser, `void-links`, what counts, fan-out) | `docs/accounts.md` §Link tokens, §What counts | `export_link.go`, `export_link_test.go`, `export_gate.go`, `ne_glyph_export.go` (`xTok`, `xK`), `scripts/acct` (`void-links`) |
 | **Accounts** (issued export / mail keys → one account id; member keys + activation link `/#key=`; pseudonym `X-Reporter-Account` on relayed tree reports; day ledger `data/accounts/usage.json`; billing run `$P/api/v1/accounts[/{id}]`; never in public docs; keep Datenschutz in step) | `docs/accounts.md` (**use `scripts/acct`**: new · links · statement · csv · rotate · revoke · close · doctor; keys at rest are hashes; `noacct` = shared demo key) | `scripts/acct`, `tests_py/test_acct_cli.py`, `accounts.go`, `accounts_test.go`, `export_gate.go`, `api_tree_report.go` (`treeReportDo`), `ne_glyph_outbox.go` (`obHdr`) |
 | **QGIS cell layer** (MVT `/api/v1/ne/mvt/{z}/{x}/{y}.pbf` + `mvt.json` + `mvt/status`, PMTiles `/ne/pmtiles?bbox=`, also under `/contrib` and the private prefix; res 7→9 from the national table `ne_mvt_nat.go` (data/ne_mvt/nat.bin, 62 MB RAM, ~4 min build, ≥ 6 h apart), res 10→12 from fidx bins; tile LRU, bin build queue, archive job worker; gate `NE_MVT_ACCESS` per name bbox + tiles/km² per day, counted until `NE_MVT_GATE_ENFORCE=1`; gates never in public docs) | `docs/qgis-layer.md` (public, `/api/v1/docs/qgis-layer.md`) | `ne_mvt.go`, `ne_mvt_nat.go`, `ne_mvt_nat_trees.go` + `ne_tree_bands.go` (ONE tree figure set in every export — tiles at every zoom, cells.geojson, unit stats, the project's legend: `tn tn_ha ht ht_mean tn_<band>` / `trees.* trees_height_n.*`; z 9–11 from the observed-layer peer's stand index `/trees/hexes?res=9&format=bin` (exact), unit stats take the peer's own `/stats/unit` tree figures where it answers for the same cells (`neStatsPeerTrees`), the rest from the bins' apex lists), `ne_mvt_enc.go`, `ne_mvt_gate.go`, `ne_mvt_jobs.go`, `ne_pmtiles.go`, `ne_mvt_qgs.go` (.qgs/.qml/zip bundle), `ne_mvt_ogc.go` (trees by extent: OGC API Features `mvt/ogc`, the project's *Trees as points (current view)* — QGIS reads it by the canvas, so an export is what is in view), `ne_mvt_layers.go` (companions relayed + gated: `mvt/relief`, `mvt/trees`, `trees.geojson`, `mvt/pic/…` = the app's own renderers; a project never points at a peer), `ne_mvt_test.go` |
+| **Names for other services** (a sister service's search box that sends us no text: `/api/v1/names/export` = every name as gzip NDJSON `names-export/1`, ETag = source identity → 304 without a build, ≤ 3 kinds sets held; `/addresses/street/{id}` numbers by street code; `/find` = the four search routes merged, GET or POST; outlines `&format=geojson` with `properties.license`) | header comments of the files; public long form in `reference.txt` §Names as one file | `names_export.go`, `addresses_street.go`, `api_find.go`, `search_privacy.go`, `ne_glyph_outline_geojson.go`, `names_export_test.go` |
 | **Temporary uploads** (paper clip in the find box: own outline as an `adm` kind `upload`, owner / handle / read / share codes, sealed store `data/uploads/`, link icon = share link) · **positions in the find box** (`/api/v1/coord`: degrees, map links, Plus codes, UTM/MGRS, Austrian grids; no keyed services) | `docs/uploads.md` | `ne_glyph_upload.go`, `geo_upload.go`, `geo_upload_crs.go`, `geo_upload_poly.go`, `ne_glyph_upfind.go`, `coord_parse.go`, `ne_glyph_upload_test.go`, `geo_upload_test.go`, `coord_parse_test.go` |
 | **Trees by email** (mailbox loop: `subscribe <key>` binds an address hash, KML/KMZ/CSV edits → tree reports through the relay, receipts in-thread; `TREE_MAIL_KEYS`, keys never in public docs; stores address hashes + day counters only) | `docs/tree-mail.md` (ops, keys, triage), `docs/qgis-layer.md` §Trees by email (public) | `tree_mail.go`, `tree_mail_parse.go`, `tree_mail_test.go`, `testdata/tree_mail/`, `api_tree_report.go` (`treeReportDo`, `treeReportWait`) |
 | **Tree position frames** (peer shifts a KG's tree positions: `frame` on every report, exports and caches carry it, silent in the UI) | `docs/ne-glyph.md` §Position frames, `docs/tree-mail.md` §Position frames | `tree_frames.go`, `ne_glyph_treemerged.go`, `tree_mail.go` (`tmFrames`), `ne_mvt_ogc.go` (`neOGCPiece`) |
@@ -233,6 +239,7 @@ scripts/acct list | new <id> | links <id> N | statement <id> --month last | csv 
 GET  $P/api/v1/debug/inflight                                    in-flight, pool, cache sizes
 GET  /api/v1/osm/geometry?bbox=w,s,e,n&cat=road,rail,water,water_area      (private tier adds kg=)
 GET  /api/v1/kgs · /api/v1/kgs/bbox_changes?min_delta= · /api/v1/lookup · /api/v1/search/municipalities?q= · /api/v1/search/protected_area
+GET  /api/v1/names/export[?kinds=] · /api/v1/addresses/street/{id} · GET|POST /api/v1/find?q=      names as one file · numbers by street code · merged search
 GET  /api/v1/toponyms/search?q= · /api/v1/toponyms/near · /api/v1/natura2000/point?lon=&lat=
 GET  /api/v1/land_prices/gemeinde/{code} · /api/v1/land_prices/point · /api/v1/legal/kg/{kg}
 GET  /api/v1/license · /api/v1/cache/policy · /api/v1/feedback

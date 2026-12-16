@@ -154,7 +154,7 @@ func v1SearchAddressOSMHandler(w http.ResponseWriter, r *http.Request) {
 
 	osmResults, err := queryNominatim(query, limit)
 	if err != nil {
-		log.Printf("⚠️ Nominatim error for %q: %v", query, err)
+		log.Printf("⚠️ Nominatim error (%T)", err) // never the text, and a url.Error carries it (search_privacy.go)
 		apiError(w, "OSM geocoding failed: "+err.Error(), 502)
 		return
 	}

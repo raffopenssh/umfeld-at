@@ -12,21 +12,54 @@ import (
 
 func neGlyphAdminFold(s string) string { return strings.ToLower(asciiFold(s)) }
 
-// neGlyphAdminFind — units whose name holds every word of q (umlauts folded) or whose code starts
+// neGlyphAdminHit — one unit a name found; rank 0 exact name or code · 1 name starts with q ·
+// 2 code starts with q · 3 every word is in the name.
+type neGlyphAdminHit struct {
+	u    *neGlyphAdminUnit
+	rank int
+}
+
+// neGlyphAdminKindSet — kind=natura2000,protected_area (labels or file keys: bundesland|bl,
+// bezirk|bz, gemeinde|gem, natura2000|n2k, protected_area|pa); nil = every collection.
+func neGlyphAdminKindSet(s string) map[string]bool {
+	var out map[string]bool
+	for _, p := range strings.Split(s, ",") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "protected" {
+			p = "n2k,pa"
+		}
+		for _, p := range strings.Split(p, ",") {
+			for i := range neGlyphAdminKinds {
+				if k := &neGlyphAdminKinds[i]; p == k.Key || p == k.Kind {
+					if out == nil {
+						out = map[string]bool{}
+					}
+					out[k.Key] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// neGlyphAdminFindHits — units whose name holds every word of q (umlauts folded) or whose code starts
 // with q; exact names first, then names starting with q, then the larger collections' order.
-func neGlyphAdminFind(q string, limit int) ([]map[string]interface{}, int) {
+func neGlyphAdminFindHits(q string, kinds map[string]bool) []neGlyphAdminHit {
 	fq := neGlyphAdminFold(strings.TrimSpace(q))
 	words := strings.Fields(fq)
 	if len(words) == 0 {
-		return nil, 0
+		return nil
 	}
 	type hit struct {
-		u    *neGlyphAdminUnit
-		rank int
+		neGlyphAdminHit
+		ord int
 	}
 	var hits []hit
 	for ki := range neGlyphAdminKinds {
 		k := &neGlyphAdminKinds[ki]
+		if kinds != nil && !kinds[k.Key] {
+			continue
+		}
 		us := neGlyphAdmin.f[k.Key]
 		for i := range us {
 			u := &us[i]
@@ -49,16 +82,26 @@ func neGlyphAdminFind(q string, limit int) ([]map[string]interface{}, int) {
 				}
 			}
 			if rank >= 0 {
-				hits = append(hits, hit{u, rank*8 + ki})
+				hits = append(hits, hit{neGlyphAdminHit{u, rank}, rank*8 + ki})
 			}
 		}
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
-		if hits[i].rank != hits[j].rank {
-			return hits[i].rank < hits[j].rank
+		if hits[i].ord != hits[j].ord {
+			return hits[i].ord < hits[j].ord
 		}
 		return len(hits[i].u.N) < len(hits[j].u.N)
 	})
+	out := make([]neGlyphAdminHit, len(hits))
+	for i := range hits {
+		out[i] = hits[i].neGlyphAdminHit
+	}
+	return out
+}
+
+// neGlyphAdminFind — the rows of ?q= (kinds: see neGlyphAdminKindSet).
+func neGlyphAdminFind(q string, limit int, kinds map[string]bool) ([]map[string]interface{}, int) {
+	hits := neGlyphAdminFindHits(q, kinds)
 	total := len(hits)
 	if len(hits) > limit {
 		hits = hits[:limit]
@@ -90,7 +133,14 @@ func handleNEGlyphAdminFind(w http.ResponseWriter, r *http.Request, q string) {
 	if r.URL.Query().Get("limit") == "50" {
 		limit = 50
 	}
-	rows, total := neGlyphAdminFind(q, limit)
+	var kinds map[string]bool
+	if k := r.URL.Query().Get("kind"); k != "" {
+		if kinds = neGlyphAdminKindSet(k); kinds == nil {
+			apiError(w, "kind= one or more of bundesland, bezirk, gemeinde, natura2000, protected_area (comma-separated)", 400)
+			return
+		}
+	}
+	rows, total := neGlyphAdminFind(q, limit, kinds)
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	writeJSON(w, 200, map[string]interface{}{"q": q, "total": total, "results": rows,

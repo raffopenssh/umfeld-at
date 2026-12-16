@@ -87,10 +87,12 @@ var datenschutzHTML = legalPage("Datenschutzerklärung", `<h1>Datenschutzerklär
 <p><span class="obf-name">—</span><br><span class="obf-street">—</span><br>1150 Wien, Österreich<br>E-Mail: <button type="button" class="obf-email">E-Mail anzeigen</button></p>
 <h2>2. Was dieser Dienst verarbeitet</h2>
 <h3>2.1 Zugriffe (Server-Log)</h3>
-<p>Bei jedem Aufruf wird ein Protokolleintrag mit Methode, aufgerufener Adresse samt Parametern (z.&nbsp;B. Koordinaten oder Suchbegriff),
+<p>Bei jedem Aufruf wird ein Protokolleintrag mit Methode, aufgerufener Adresse samt Parametern (z.&nbsp;B. Koordinaten oder Gebietscode),
 Antwortstatus, Antwortdauer, Antwortgröße und der Browser-Familie (z.&nbsp;B. „Firefox“, „curl“) geschrieben.
-<strong>Die IP-Adresse wird nicht protokolliert.</strong> Das gilt auch für Suchbegriffe der Adress- und Ortssuche in der Karte
-(<code>/api/v1/addresses/search?q=…</code>): sie stehen ohne IP im Protokoll und werden sonst nirgends gespeichert. Die Protokolle werden im Systemjournal des Servers gehalten und automatisch verdrängt
+<strong>Die IP-Adresse wird nicht protokolliert.</strong> <strong>Suchbegriffe werden nicht protokolliert:</strong> bei allen Suchadressen
+(Adress-, Orts-, Namens- und Koordinatensuche, z.&nbsp;B. <code>/api/v1/addresses/search</code>, <code>/api/v1/find</code>) steht nur der Pfad ohne Parameter
+im Protokoll; der eingegebene Text wird nirgends gespeichert, und die Antworten sind als nicht zwischenspeicherbar gekennzeichnet.
+Die Namenssuche über OpenStreetMap (<code>/api/v1/search/address_osm</code>) reicht den Suchbegriff an den Nominatim-Dienst weiter. Die Protokolle werden im Systemjournal des Servers gehalten und automatisch verdrängt
 (in der Regel nach wenigen Tagen). Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (Betrieb, Fehleranalyse, Missbrauchsabwehr).</p>
 <h3>2.2 Ratenbegrenzung</h3>
 <p>Zur Missbrauchsabwehr und zur fairen Verteilung der Bandbreite wird die IP-Adresse des Aufrufers (bei IPv6 nur das /64-Präfix) kurzzeitig

@@ -1704,6 +1704,10 @@ func handleNEGlyphKG(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("X-NE-Notice", NENotice())
 	key := "kg/" + kg + "/" + k.Hdr.Layers["lu"].Digest
+	if outlineWantsGeoJSON(r) { // degrees + licence block (ne_glyph_outline_geojson.go)
+		neGlyphKGGeoJSON(w, kg, k, key)
+		return
+	}
 	if b, ok := neGlyphTileLRU.get(key); ok {
 		_, _ = w.Write(b)
 		return

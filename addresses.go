@@ -388,6 +388,7 @@ func eachCSV(path string, fn func([]string)) error {
 
 type addrHit struct {
 	Kind      string  `json:"kind"`
+	ID        string  `json:"id,omitempty"` // street code (SKZ) of the register: /api/v1/addresses/street/{id}, `id` of the names export
 	Label     string  `json:"label"`
 	Sub       string  `json:"sub"`
 	Street    string  `json:"street"`
@@ -669,6 +670,9 @@ func addressesSearch(db *sql.DB, q string, bbox *[4]float64, c *[2]float64, limi
 			sub = strings.TrimPrefix(sub+" · OpenStreetMap", " · ")
 		}
 		h.Sub = sub
+		if h.skz != 0 && h.Src == "" {
+			h.ID = strconv.FormatInt(h.skz, 10)
+		}
 	}
 	return out, approx, nil
 }
@@ -768,7 +772,7 @@ func handleV1AddressesSearch(w http.ResponseWriter, r *http.Request) {
 	if len([]rune(q)) >= 2 {
 		hits, approx, err := addressesSearch(db, q, bbox, c, limit)
 		if err != nil {
-			log.Printf("📮 addresses: %q: %v", q, err)
+			log.Printf("📮 addresses: search failed: %v", err) // never the text (search_privacy.go)
 			apiError(w, "search failed", 500)
 			return
 		}

@@ -81,6 +81,8 @@ var publicExactPaths = map[string]bool{
 	"/api/v1/search/protected_area":  true, // WDPA sites
 	"/api/v1/search/address_osm":     true, // OSM geocoding
 	"/api/v1/addresses/search":       true, // BEV Adressregister (CC BY 4.0), glyph find box
+	"/api/v1/names/export":           true, // every name the search routes know, one NDJSON file: register names + codes only (names_export.go)
+	"/api/v1/find":                   true, // the search routes merged into one ranked list (api_find.go)
 	"/api/v1/osm/point":              true,
 	"/api/v1/osm/geometry":           true,
 	"/api/v1/natura2000/point":       true,
@@ -99,6 +101,7 @@ var publicExactPaths = map[string]bool{
 // publicPrefixPaths — allow-listed subtrees.
 var publicPrefixPaths = []string{
 	"/api/v1/feedback/",
+	"/api/v1/addresses/street/", // house numbers of one street by its code (addresses_street.go)
 	"/api/v1/natura2000/site/",
 	"/api/v1/legal/kg/", // RIS refs per KG code (the code is an admin key, the content is law text)
 	"/api/v1/land_prices/gemeinde/",

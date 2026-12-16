@@ -67,6 +67,9 @@ func RegisterAPIv1(mux *http.ServeMux) {
 	v1("/api/v1/search/address_osm", handleV1SearchAddressOSM)
 	v1("/api/v1/coord", handleV1Coord) // any written position → WGS 84 (coord_parse.go)
 	v1("/api/v1/addresses/search", handleV1AddressesSearch)
+	v1("/api/v1/addresses/street/", handleV1AddressesStreet) // house numbers by street code (addresses_street.go)
+	v1("/api/v1/names/export", handleNamesExport)            // every name as one NDJSON file (names_export.go)
+	v1("/api/v1/find", handleV1Find)                         // the four search routes merged (api_find.go)
 
 	// Tree reports relayed to the observed-layer peer (api_tree_report.go)
 	v1("/api/v1/trees/report", handleV1TreeReport)
@@ -118,8 +121,18 @@ func apiMiddleware(next http.HandlerFunc) http.Handler {
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, X-Requested-With")
 			w.Header().Set("Access-Control-Max-Age", "86400")
 		}
+		searchText := searchTextPath(r.URL.Path) // typed text: never logged, never cached (search_privacy.go)
+		if searchText && r.Header.Get(tierHeader) == "" {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		method := r.Method
+		if searchText && r.Method == http.MethodPost && !searchBodyParams(w, r) {
+			log.Printf("📨 %s %s → 400 ua=%s peer=%s", method, r.URL.Path, uaFamily(r.Header.Get("User-Agent")), requestPeerTag(r))
 			return
 		}
 
@@ -132,6 +145,7 @@ func apiMiddleware(next http.HandlerFunc) http.Handler {
 		// a request that names a reader's upload (ne_glyph_upload.go) is never cached, indexed or
 		// readable cross-origin, whatever the handler sets
 		lrw.private = neUpAnyRe.MatchString(r.URL.RawQuery)
+		lrw.noStore = searchText && r.URL.RawQuery != ""
 
 		// ── Format negotiation ────────────────────────────────────────
 		// Determine output format from ?format= query param, falling back
@@ -161,7 +175,7 @@ func apiMiddleware(next http.HandlerFunc) http.Handler {
 		// peer= names the caller by tier + token slot (api_tiers.go
 		// requestPeerTag) so "who still runs the district loop?" is one grep.
 		log.Printf("📨 %s %s → %d (%s) [%s] %dB %s ua=%s peer=%s",
-			r.Method, neUpRedact(acctURL(r.URL)), lrw.statusCode,
+			method, searchLogURL(r.URL), lrw.statusCode,
 			format, time.Since(start).Round(time.Microsecond),
 			lrw.bytes, gz, uaFamily(r.Header.Get("User-Agent")), requestPeerTag(r))
 	})
@@ -173,6 +187,7 @@ type loggingResponseWriter struct {
 	statusCode  int
 	wroteHeader bool
 	private     bool // ne_glyph_upload.go: sealed with neUpPrivate before the first byte
+	noStore     bool // search_privacy.go: an answer to typed text, sealed with searchSeal
 	// pretty carries ?pretty=1 down to writeJSON/apiResponse, which only see
 	// the ResponseWriter. Compact JSON is the default (halves payload size).
 	pretty bool
@@ -196,6 +211,9 @@ func (lrw *loggingResponseWriter) WriteHeader(code int) {
 		if lrw.private {
 			neUpPrivate(lrw.ResponseWriter)
 		}
+		if lrw.noStore {
+			searchSeal(lrw.ResponseWriter)
+		}
 	}
 	lrw.ResponseWriter.WriteHeader(code)
 }
@@ -205,6 +223,9 @@ func (lrw *loggingResponseWriter) Write(b []byte) (int, error) {
 		lrw.wroteHeader = true
 		if lrw.private {
 			neUpPrivate(lrw.ResponseWriter)
+		}
+		if lrw.noStore {
+			searchSeal(lrw.ResponseWriter)
 		}
 	}
 	lrw.bytes += len(b)

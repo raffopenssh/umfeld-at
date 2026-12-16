@@ -126,6 +126,8 @@ GET /api/v1/ne/glyph/admin?q=<name|code>[&limit=50]   name → area code without
                                             or q is the start of a code; exact names first. c goes into adm= / sel= / #adm=.
 GET /api/v1/ne/glyph/admin/outline?c=701    one unit's outline: {c, kind, n, d (SVG path, M…Z per ring, evenodd), bbox, notice};
                                             c = any code of the index (701, 10310, AT1103112); 24 h cache.
+                                            &format=geojson → a GeoJSON Feature instead (MultiPolygon, degrees, RFC 7946) with
+                                            properties.license{source, license, license_url, attribution, modified, share_alike}.
 GET /api/v1/ne/glyph/tile?lod=0|1|2&i=&j=[&v=obs|tree|chg|dif|rd|sub|subc][&raw=1][&t=] full-resolution PNG tile (lon/lat grid 0.025° / 0.01° / 0.1°): one hexagon
                                             per res-12 cell, dominant group (alpha = dominance), unknown use = neutral;
                                             v=obs → the OBSERVED land use per cell ({OBS_NAME}'s obs_lu, same palette
@@ -389,6 +391,7 @@ GET /api/v1/ne/pmtiles?bbox=|austria|kg=|h3=|adm=|share=[&minz=9&maxz=14][&f=]
                                             kept 48 h. /api/v1/ne/pmtiles/jobs lists recent archives. A key goes in the header X-Export-Key; links carry a link token (lt=).
 GET /api/v1/ne/glyph/kg?kg=                 the KG's outline at res 12 (union of its majority cells, holes kept) as an SVG
                                             path d in viewBox units + bbox + cells; 404 until the KG is held; 1 h cache.
+                                            &format=geojson → the same outline as a GeoJSON Feature in degrees with properties.license.
 Landing page GET / — the third way into land-use change, next to /ne/stats (figures) and layers=chg (cells).
   This is the complete inventory of what it shows and the endpoint behind each piece, so a client (e.g. a map
   viewer, a settlement explorer) can show ALL of it itself. HTML for humans; never scrape it — use the JSON named.

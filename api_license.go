@@ -190,7 +190,7 @@ func dataSourceLicenses0() []dataSourceLicense {
 			SourceDate:         "Stichtag " + addressesStichtag(),
 			RedistributionNote: "Redistribute under CC BY 4.0 with the notice above (the Stichtag is part of it). Address points are the register's geocoding, not parcel geometry — nothing here identifies a parcel.",
 			Fields:             []string{"addresses/search results (street, hnr, hof, plz, ort, gemeinde, gkz, lon/lat)"},
-			Endpoints:          []string{"/api/v1/addresses/search"},
+			Endpoints:          []string{"/api/v1/addresses/search", "/api/v1/addresses/street/{id}", "/api/v1/names/export (street, plz)", "/api/v1/find"},
 			NoEndorsement:      BEVNoEndorsement,
 		},
 		{
@@ -566,7 +566,7 @@ func sourceIDForPath(p string) string {
 		return "wdpa"
 	case p == "/api/v1/search/gadm":
 		return "gadm"
-	case p == "/api/v1/context":
+	case p == "/api/v1/context", p == "/api/v1/find", p == "/api/v1/names/export":
 		return "mixed"
 	case p == "/api/v1/ne/glyph/sub":
 		return "invekos"
