@@ -329,6 +329,11 @@ func handleToponymByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row["positional_accuracy_m"] = toponymsPositionalAccM
+	if id, _ := row["id"].(string); id != "" {
+		if ns := placeNotesFor(id); len(ns) > 0 {
+			row["notes"] = ns // reviewed, CC BY 4.0 (place_notes.go)
+		}
+	}
 	meta := NewMeta(ac, 1)
 	meta.License = toponymLicenseMeta()
 	if ac.Format == "geojson" {

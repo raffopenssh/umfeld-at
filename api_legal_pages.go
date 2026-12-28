@@ -108,6 +108,14 @@ Löschung auf Anfrage per E-Mail. Ausnahme: technische Diagnoseprotokolle der Ka
 mit „send“ oder beim Verlassen der Seite) in der Adresse entstehen; mit <code>?run</code> steuert die Karte einen Prüflauf selbst (Ansicht, Vollbild, Darstellungs-Schalter), bittet um Wischen und Zoomen und merkt sich Fortschritt und letzten Protokollstand im <code>localStorage</code> (<code>neg-run</code>, <code>neg-trace</code> bzw. <code>neg-trace:<code>neg-trace</code>lt;Lauf<code>neg-trace</code>gt;</code>, <code>neg-gpu</code>), um nach einem Absturz des Browsers fortzusetzen und das Protokoll der abgestürzten Sitzung nachzusenden (Betriebs-Diagnose, ohne IP; mit Browserkennung und der geöffneten Kartenansicht), sind nicht öffentlich abrufbar und werden nach 24 Stunden automatisch gelöscht. Ebenso
 technisch: das Antippen des Link-Symbols in der Karte („link copied“) meldet die geteilte Ansicht und ihre Kachelliste, damit der
 Link nach einem Neustart schnell bleibt – ohne IP und ohne Personendaten, Details unter Punkt 3.</p>
+<p><strong>Notizen zu Orten.</strong> Zu einem Ortsnamen oder einer Stelle in der Karte können Sie freiwillig einen kurzen Text vorschlagen
+(<code>/api/v1/notes</code>). Gespeichert werden Text, Quellenangabe, der Ort, der Tag und der Prüfwert (Hash) einer zufälligen Quittung –
+<strong>keine IP-Adresse, keine Browserkennung, keine Uhrzeit, keine Kennung Ihres Geräts</strong>; der Text erscheint in keinem Protokoll.
+Ein Mensch liest jeden Vorschlag; erst nach Freigabe ist er öffentlich abrufbar (CC BY 4.0). Abgelehnte, zurückgezogene und 90 Tage ungeprüfte
+Vorschläge werden gelöscht. Die Quittung samt Text (<code>neg-nb</code>) und noch nicht gesendete Vorschläge (<code>neg-nq</code>) liegen nur im
+<code>localStorage</code> Ihres Browsers; damit können Sie eine Notiz jederzeit selbst zurücknehmen („take back“), auch nach der Veröffentlichung.
+Wer mit einem ausgegebenen Zugangsschlüssel sendet, dessen Notiz wird mit dem Pseudonym des Kontos verknüpft (nicht öffentlich); ein kostenloser Schlüssel
+hinterlässt nichts. Bitte keine personenbezogenen Daten eintragen. Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO (Einwilligung durch Absenden).</p>
 <h3>2.4 Peer-Beiträge</h3>
 <p>Partnerdienste (<code>{OBS_NAME}</code>, <code>{MAP_NAME}</code>, <code>{SUB_NAME}</code>) liefern mit Zugangsschlüsseln
 aggregierte Zellstatistiken an. Diese enthalten keine personenbezogenen Daten; gespeichert wird der Name des Partnerdienstes, nicht die Person.</p>

@@ -920,6 +920,7 @@ func acctPeerForget(ctx context.Context, id string) (json.RawMessage, error) {
 	if status != 200 || !json.Valid(out) {
 		return nil, errors.New("peer answered " + strconv.Itoa(status))
 	}
+	placeNotesForget(id)
 	acctPeerMemo.mu.Lock()
 	for k := range acctPeerMemo.m {
 		if strings.HasPrefix(k, id+"|") {

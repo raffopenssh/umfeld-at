@@ -1,0 +1,138 @@
+package main
+
+// ne_glyph_place.go — notes on places in the page (place_notes.go is the API, docs/place-notes.md the why).
+//
+// What is there already does the work: the names layer, the cell card, the tree card's note editor, the
+// outbox. This adds
+//
+//   - a small accent dot behind a name that has a note, and a dot of the same kind where a note sits on a
+//     bare coordinate (full resolution);
+//   - a name on the map is a target: tap / click pins the cell the name stands on and the card says what the
+//     place is, the note clamped to a few lines, its sources quiet underneath. Hover peeks (desktop);
+//   - the pinned cell shows any note that lies in it, so a shared link and a tap beside the name show it too;
+//   - `add a note` for the name — or for the very spot that was tapped. One box, one line for the source,
+//     sent through an outbox of its own (localStorage neg-nq), the receipt kept on the device (neg-nb):
+//     `yours · waiting for review · take back`. An issued key rides along in the header (obHdr).
+//
+// nbClamp / nbHitIn are pure (TestGlyphPlace).
+const neGlyphPlaceCSS = `
+/* ── notes on places (ne_glyph_place.go) ── */
+g.tnm text tspan.nd{fill:var(--acc,#c2410c);fill-opacity:.95;font-style:normal;letter-spacing:0}
+g.nbg{pointer-events:none}g.nbg circle{fill:var(--acc,#c2410c);stroke:var(--bg);stroke-opacity:.9}g.nbg circle.my{fill:var(--bg);fill-opacity:.7;stroke:var(--acc,#c2410c);stroke-opacity:1}
+g.nbg circle.at{fill:none;stroke:var(--fg);stroke-opacity:.8}
+.glyph-main.js.nbo,.glyph-main.js.zoomed.nbo{cursor:pointer}
+.glyph-tip .pn{margin:.4em 0 .5em;padding:.05em 0 .05em .7em;border-left:2px solid color-mix(in srgb,var(--acc,#c2410c) 70%,transparent)}
+.glyph-tip .pn.q{border-left-color:var(--rule)}
+.glyph-tip .pn .ph{display:flex;align-items:baseline;gap:.5em;flex-wrap:wrap}.glyph-tip .pn .ph b{font-weight:600}
+.glyph-tip .pn .pt{margin:.15em 0 0;line-height:1.45;overflow-wrap:anywhere;pointer-events:auto;-webkit-user-select:text;user-select:text;hyphens:auto}
+.glyph-tip .pn .pt.cl{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.glyph-tip .pn .ps{font-size:var(--fz2);color:var(--mut);margin-top:.15em;overflow-wrap:anywhere}
+.glyph-tip .pn .pa{display:flex;flex-wrap:wrap;align-items:center;gap:.1em .9em;font-size:var(--fz2);min-height:1.5em;margin-top:.1em;color:var(--mut)}
+.glyph-tip .pn button,.glyph-tip .pn0 button{appearance:none;-webkit-appearance:none;background:none;border:0;border-radius:3px;margin:0;padding:.1em 0;font:inherit;font-size:var(--fz2);color:var(--mut);cursor:pointer;pointer-events:auto;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:.2em}
+.glyph-tip .pn button:hover,.glyph-tip .pn0 button:hover{color:var(--fg)}.glyph-tip .pn button:focus-visible,.glyph-tip .pn0 button:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}
+.glyph-tip .pn+.pn{margin-top:-.1em}.glyph-tip .pn0{margin:.1em 0 .25em;line-height:1.3}
+.glyph-tip .pn form{display:flex;flex-direction:column;margin:.35em 0 .15em;border:1px solid var(--rule);border-radius:5px;transition:border-color .15s;pointer-events:auto}.glyph-tip .pn form:focus-within{border-color:var(--fg)}
+.glyph-tip .pn textarea,.glyph-tip .pn input{appearance:none;-webkit-appearance:none;display:block;width:100%;min-width:0;box-sizing:border-box;margin:0;border:0;border-radius:5px;background:transparent;color:var(--fg);font:inherit;line-height:1.45;outline:none;padding:.4em .6em;pointer-events:auto;resize:none}
+.glyph-tip .pn input{border-top:1px solid var(--rule);border-radius:0;font-size:var(--fz2)}.glyph-tip .pn input.ti{border-top:0;border-bottom:1px solid var(--rule)}
+.glyph-tip .pn ::placeholder{color:var(--mut);opacity:.85}
+.glyph-tip .pn .pf{display:flex;align-items:center;gap:.6em;padding:.25em .6em .3em;border-top:1px solid var(--rule);font-size:var(--fz2);color:var(--mut)}.glyph-tip .pn .pf span{flex:1;font-variant-numeric:tabular-nums}
+.glyph-tip .pn .pf button{text-decoration:none;padding:.15em .5em}.glyph-tip .pn .pf button.go{color:var(--fg);font-weight:600}.glyph-tip .pn .pf button:disabled{opacity:.45;cursor:default;font-weight:400}
+.glyph-tip .pn .pe{color:var(--fg);font-size:var(--fz2);margin:.2em 0}
+.glyph-peek .pk{max-width:22em;white-space:normal;line-height:1.35}
+@media(hover:none) and (pointer:coarse){.glyph-tip .pn textarea,.glyph-tip .pn input{font-size:16px;padding:.55em .7em}.glyph-tip .pn .pa button,.glyph-tip .pn0 button{min-height:34px;min-width:44px;text-align:left}.glyph-tip .pn .pa{gap:0 1.1em}.glyph-tip .pn .pf button{min-height:38px;min-width:4.4em;border-radius:999px;text-align:center}.glyph-tip .pn .pf button.go{background:var(--fg);color:var(--bg)}.glyph-tip .pn .pf button.go:disabled{background:transparent;color:var(--mut)}}
+`
+
+const neGlyphPlaceCoreJS = `
+/* pure: does a text need the clamp (about four lines of the card)? */
+function nbClamp(s){return String(s||'').length>210}
+/* pure: the box [x,y,w,h] a point falls on, pad px units around it; of several the one whose middle is nearest. want(i) filters */
+function nbHitIn(B,x,y,pad,want){var best=-1,bd=1/0,i,b,d;for(i=0;i<B.length;i++){b=B[i];if(!b||x<b[0]-pad||x>b[0]+b[2]+pad||y<b[1]-pad||y>b[1]+b[3]+pad||(want&&!want(i)))continue;d=Math.pow((x-b[0]-b[2]/2)/(b[2]||1),2)+Math.pow((y-b[1]-b[3]/2)/(b[3]||1),2);if(d<bd){bd=d;best=i}}return best}
+`
+
+const neGlyphPlaceJS = neGlyphPlaceCoreJS + `
+/* ── notes on places (ne_glyph_place.go) ── */
+var NBU='/api/v1/notes',NB_MAX=1500,nb={at:null,tp:null,ed:null,dr:{},open:{},c:{},cn:0,l:null,tk:'',te:0,t:0,g:null,gk:'',bx:null,bk:'',my:[],row:{},chk:{}};
+try{nb.my=(JSON.parse(localStorage.getItem('neg-nb')||'[]')||[]).filter(function(m){return m&&m.id&&m.t})}catch(e){nb.my=[]}
+function nbSave(){try{if(nb.my.length)localStorage.setItem('neg-nb',JSON.stringify(nb.my.slice(-100)));else localStorage.removeItem('neg-nb')}catch(e){}}
+var NBK={s:'settlement',p:'summit',a:'landscape name',w:'water',g:'glacier',r:'field name',o:'named place'},NBF={7101:'town',7102:'market town',7103:'village',7104:'district',7111:'farmsteads',7302:'summit',7303:'part of a mountain',7304:'pass',7305:'valley',7301:'range',7511:'lake',7512:'lake',7513:'lake',7501:'river',7502:'river',7503:'stream',7504:'seasonal stream',7401:'glacier',7402:'glacier',7403:'glacier',7611:'named object',7701:'field name'};
+/* a place: a = {row,id,t,x,y,lon,lat,c,e} (a name) or {x,y,lon,lat} (a spot). Its key holds between renders */
+function nbKey(a){return a.row?'r'+a.row:a.lon.toFixed(5)+','+a.lat.toFixed(5)}
+function nbLL(x,y){var q=lonlat(x,y);return{x:x,y:y,lon:+q[0].toFixed(5),lat:+q[1].toFixed(5)}}
+
+/* ── what is known: published notes of the view (full resolution; text and all, so a tap asks nobody), or of one name ── */
+function nbView(){if(!hi.on||!proj||(ofl&&ofl.pk))return;var a=lonlat(vb.x,vb.y+vb.h),b=lonlat(vb.x+vb.w,vb.y);if(b[0]-a[0]>.5)return;var k=tnBox(a[0],a[1],b[0],b[1]);if(nb.c[k]){if(nb.l!==nb.c[k]){nb.l=nb.c[k];nbPaint()}return}if(nb.tk===k||Date.now()-nb.te<8000||document.hidden)return;nb.tk=k;
+ fetch(NBU+'?bbox='+k,{credentials:'omit'}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){var o=(d&&d.data&&d.data.notes||[]).map(function(n){var q=xyOf(n.lon,n.lat);n.x=q[0];n.y=q[1];return n});if(nb.cn>=24){nb.c={};nb.cn=0}nb.c[k]=o;nb.cn++;if(nb.tk===k){nb.tk='';nb.l=o;nbPaint();if(o.length&&pk&&pk.t==='h3')nbRe(true)}}).catch(function(e){if(nb.tk===k)nb.tk='';nb.te=Date.now();dbgLog('notes: '+e)})}
+function nbSync(){nbPaint();clearTimeout(nb.t);nb.t=setTimeout(nbView,220)}
+/* one name whole: what kind of place, its notes, the id a suggestion needs */
+function nbRow(row){var e=nb.row[row];if(e)return e;e=nb.row[row]={d:null,p:null};e.p=fetch('/api/v1/toponyms/'+row,{credentials:'omit'}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){e.d=d&&d.data||null;return e.d}).catch(function(){delete nb.row[row];return null});return e}
+function nbNotes(a){if(a.row){var e=nb.row[a.row];if(e&&e.d)return e.d.notes||[];return(nb.l||[]).filter(function(n){return n.row===a.row})}var k=nbKey(a);return(nb.l||[]).filter(function(n){return !n.id&&n.lon.toFixed(5)+','+n.lat.toFixed(5)===k})}
+function nbMine(a){var k=nbKey(a);return nb.my.filter(function(m){return m.k===k})}
+
+/* ── the map: dots for the notes on bare spots (the names carry their own), a ring for what this device sent and waits, a fine ring at the spot a card or an editor speaks of ── */
+function nbPaint(){if(!proj)return;var o='',cw=svgRect().width||W,ppu=cw/vb.w,dp=hotDp(ppu),R=function(p,r,c,w){return'<circle'+(c?' class="'+c+'"':'')+' cx="'+p.x.toFixed(dp)+'" cy="'+p.y.toFixed(dp)+'" r="'+(r/ppu).toFixed(dp+1)+'" stroke-width="'+(w/ppu).toFixed(dp+1)+'"/>'},ins=function(p){return p.x>=vb.x&&p.x<=vb.x+vb.w&&p.y>=vb.y&&p.y<=vb.y+vb.h},n=0;
+ if(hi.on){(nb.l||[]).forEach(function(p){if(!p.id&&ins(p)&&n++<200)o+=R(p,3.6,'',1.6)});nb.my.forEach(function(m){if(!m.row&&!m.pub&&proj){var q=xyOf(m.lon,m.lat);q={x:q[0],y:q[1]};if(ins(q))o+=R(q,3.6,'my',1.4)}});var a=nb.ed&&nb.ed.a;if(a&&!a.row)o+=R(a,7,'at',1.3)}
+ if(o===nb.gk&&(!o||nb.g&&nb.g.parentNode===svg))return;if(!nb.g){if(!o)return;nb.g=document.createElementNS('http://www.w3.org/2000/svg','g');nb.g.setAttribute('class','nbg')}if(nb.g.parentNode!==svg)svg.appendChild(nb.g);nb.g.innerHTML=o;nb.gk=o}
+
+/* ── hit test: the names as they are drawn (their boxes, read once per painting), then the dots ── */
+function nbBoxes(){var L=tn.on&&tn.g&&tn.pk&&tn.pk!=='x'?tn.L:null;if(!L)return null;if(nb.bk!==tn.pk){nb.bk=tn.pk;nb.bx=L.map(function(p,i){var el=p.c?tn.g.childNodes[i]:null,b;if(!el)return null;try{b=el.getBBox()}catch(e){return null}return b.width?[b.x,b.y,b.width,b.height]:null})}return nb.bx}
+function nbAt(p,touch,only){var ppu=(svgRect().width||W)/vb.w,B=nbBoxes(),L=tn.L,i=B?nbHitIn(B,p[0],p[1],(touch?9:3)/ppu,function(j){return L[j].row&&(!only||L[j].nn)}):-1;if(i>=0){var q=L[i],l=lonlat(q.x,q.y);return{row:q.row,t:q.t,x:q.x,y:q.y,lon:l[0],lat:l[1],c:q.c0,e:q.m,nn:q.nn}}
+ if(!hi.on)return null;var best=null,bd=Math.pow((touch?16:9)/ppu,2);(nb.l||[]).forEach(function(n){if(n.id)return;var d=Math.pow(n.x-p[0],2)+Math.pow(n.y-p[1],2);if(d<bd){bd=d;best={x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1}}});return best}
+/* a tap: first = before the trees are asked — only a place that has something to say goes ahead of a tree standing under its name */
+function nbTap(e,p,first){if((ofl&&ofl.pk)||TR.pick)return false;var a=nbAt(p,e.pointerType!=='mouse',first);if(!a)return false;tapT=0;tapP=null;nbPin(a);if(e.pointerType==='mouse')main.focus({preventScroll:true});return true}
+function nbPin(a){netTouch();var same=nb.at&&nbKey(nb.at)===nbKey(a)&&picked;if(same&&!nbEd()){nb.at=null;if(hi.on)hiUnpin();else{pinned=-1;hide();setHash()}return}nb.at=a;nb.tp=null;unpeek();if(a.row){var had=nb.row[a.row]&&nb.row[a.row].d;nbRow(a.row).p.then(function(d){if(!had&&d&&nb.at===a)nbRe(true)})}
+ var hold=function(){if(nb.at===a&&nbNotes(a).length)mnAuto(false);/* a story is being read: the sheet does not fold under it */};
+ if(hi.on){var n=hi.pkN=(hi.pkN||0)+1;hi.want=null;hiAt([a.x,a.y],function(d){if(!hi.on||n!==hi.pkN||nb.at!==a)return;if(!d||d.off){offCard([a.x,a.y]);hold();return}var s=hi.pin&&hi.pin.cell===d.cell;hiShow(d,true);if(s)nbRe();hold()},true);return}
+ var go=function(){if(!data)return;var i=near(a.x,a.y);if(i<0)return;var s=pinned===i;selectCell(i,false);if(s)nbRe();hold()};data?go():get().then(go)}
+/* an ordinary tap: the spot is remembered (a note may be pinned to it), the name of before is let go */
+function nbFree(p){nb.at=null;nb.tp=proj?nbLL(p[0],p[1]):null}
+function nbHover(e,p){if((ofl&&ofl.pk)||e.pointerType==="touch")return false;var a=nbAt(p,false,false);main.classList.toggle('nbo',!!a);if(!a)return false;if(a.row&&a.nn&&!(nb.row[a.row]&&nb.row[a.row].d))nbRow(a.row).p.then(function(d){if(d&&peekK==='nb'+nbKey(a)){peekK='';onHover()}});var N=nbNotes(a),t=N[0]&&N[0].text||'';peekAt(e,'nb'+nbKey(a),nbPeek(a,t),null);return true}
+function nbPeek(a,t){var h=a.t||(nbNotes(a)[0]||{}).title||'';return'<div class="pk">'+(h?'<b>'+esc(h)+'</b>':'<b>note</b>')+(a.t?'<span class="mut"> \u00b7 '+nbKind(a)+'</span>':'')+(t?'<div class="pl">'+esc(t.length>130?t.slice(0,130).replace(/\s+\S*$/,'')+' \u2026':t)+'</div>':'')+'</div>'}
+function nbKind(a){var d=a.row&&nb.row[a.row]&&nb.row[a.row].d,k=d&&NBF[d.f_code]||NBK[a.c]||'place',m=d&&d.elevation_m||a.e;return k+(m>0?' \u00b7 '+fmt(m)+'\u202fm':'')}
+
+/* ── the card ── */
+function nbEd(){return !!(nb.ed&&inner.querySelector('.pn form'))}
+function nbRe(soft){if(nbEd())return;recard(soft)}
+/* what the card of a cell adds under its header; ins(x,y) = does a point lie in what the card is about. can = precise enough to pin a note to a bare spot */
+function nbCard(ins,can){var P=[],seen={},add=function(a,t){var k=nbKey(a),w=t?a.t+'|'+t:'';if(!seen[k]&&!(w&&seen[w])){seen[k]=1;if(w)seen[w]=1;P.push(a)}}/* one place in the register twice (summit and landscape name, a few metres apart): its words once */,a=nb.at;if(a&&ins(a.x,a.y))add(a,(nbNotes(a)[0]||{}).text);else a=null;
+ if(can){(nb.l||[]).forEach(function(n){if(ins(n.x,n.y)&&P.length<4)add(n.id?{row:n.row,t:n.name,x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1}:{x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1},n.id?n.text:'')});nb.my.forEach(function(m){var q=xyOf(m.lon,m.lat);if(ins(q[0],q[1])&&P.length<5)add({row:m.row,t:m.n,x:q[0],y:q[1],lon:m.lon,lat:m.lat})})}
+ var ed=nb.ed&&nb.ed.a;if(ed&&!seen[nbKey(ed)]&&ins(ed.x,ed.y))add(ed);
+ if(P.length)return P.map(nbBlock).join('')+(can&&!a&&nb.tp&&ins(nb.tp.x,nb.tp.y)&&!ed&&P.every(function(q){return !!q.row})?nbAsk():'');
+ return can&&nb.tp&&ins(nb.tp.x,nb.tp.y)?nbAsk():''}
+function nbAsk(){return'<div class="pn0"><button type="button" data-nb="new" title="a public note pinned to the spot you tapped \u2014 read by a person before it shows">add a note to this spot</button></div>'}
+function nbBlock(a){var k=nbKey(a),N=nbNotes(a),M=nbMine(a),ed=nb.ed&&nbKey(nb.ed.a)===k,s='<div class="pn'+(N.length?'':' q')+'" data-k="'+k+'">',ti=a.t||(N[0]&&N[0].title)||(M[0]&&M[0].ti)||'',i;
+ if(a.t||ti)s+='<div class="ph"><b>'+esc(ti)+'</b>'+(a.t?'<span class="mut">'+nbKind(a)+'</span>':'')+'</div>';
+ for(i=0;i<N.length;i++){var n=N[i],cl=nbClamp(n.text)&&!nb.open[n.n];s+='<p class="pt'+(cl?' cl':'')+'"'+(n.lang?' lang="'+esc(n.lang)+'"':'')+(cl?' data-nb="more" data-n="'+n.n+'"':'')+'>'+esc(n.text)+'</p>';if(n.source&&!cl)s+='<div class="ps">sources: '+esc(n.source)+'</div>';if(nbClamp(n.text))s+='<div class="pa"><button type="button" data-nb="more" data-n="'+n.n+'" aria-expanded="'+(!cl)+'">'+(cl?'read on':'less')+'</button>'+(i===N.length-1&&!ed?nbAdd(a,true):'')+'</div>'}
+ M.forEach(function(m){nbCheck(m);if(!N.some(function(n){return n.text===m.t}))s+='<p class="pt mut">'+esc(m.t)+'</p>';else if(!m.pub)m.pub=1;s+='<div class="pa"><span>yours \u00b7 '+(m.q?(navigator.onLine===false?'saved on this device, sent when the signal is back':'sending'+ldots()):m.pub?'published':'waiting for review')+'</span><button type="button" data-nb="back" data-id="'+m.id+'">take back</button></div>'});
+ if(nb.er&&nb.er.k===k)s+='<div class="pe" role="alert">'+esc(nb.er.t)+'</div>';
+ if(ed)s+=nbForm(a);else if(N.length?!nbClamp(N[N.length-1].text):!M.length)s+='<div class="pa">'+nbAdd(a,N.length>0)+'</div>';return s+'</div>'}
+function nbAdd(a,more){return'<button type="button" data-nb="add" title="public \u2014 read by a person before it shows">'+(more?'add to this':'add a note')+'</button>'}
+function nbForm(a){var d=nb.dr[nbKey(a)]||{};return'<form novalidate>'+(a.row||a.nn?'':'<input class="ti" name="ti" maxlength="80" autocomplete="off" placeholder="what is here? a name, if it has one" aria-label="name of the spot, optional" value="'+esc(d.ti||'')+'">')+'<textarea name="t" rows="3" maxlength="'+NB_MAX+'" autocomplete="off" placeholder="'+(a.t?'what is worth knowing about '+esc(a.t):'what is worth knowing here')+'" aria-label="the note, shown publicly after review">'+esc(d.t||'')+'</textarea><input name="s" maxlength="400" autocomplete="off" placeholder="source: book, link, seen it" aria-label="source, optional" value="'+esc(d.s||'')+'"><div class="pf"><span title="A person reads every note before it is shown, to everybody, under CC BY 4.0. Nothing about you is sent or kept; this device keeps a receipt so you can take it back.">public after review \u00b7 no personal data</span><button type="button" data-nb="no" title="Esc">cancel</button><button type="submit" class="go"'+((d.t||'').trim().length<8?' disabled':'')+' title="'+(coarse?'':'\u2318/Ctrl + Enter')+'">send</button></div></form>'}
+function nbFit(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight+2,coarse?190:240)+'px'}
+function nbOpen(a){nb.er=null;nb.ed={a:a};mnAuto(false);if(tip.classList.contains('min'))setMin(false,true);if(a.row)nbRow(a.row);recard();nbPaint();var f=0,go=function(){var t=inner.querySelector('.pn form textarea');if(!t){if(f++<12)setTimeout(go,50);return}nbFit(t);t.focus({preventScroll:!coarse});t.setSelectionRange(t.value.length,t.value.length);if(floating()&&picked)place(picked,true)};go()}
+function nbClose(){nb.ed=null;var f=inner.querySelector('.pn form');if(f)f.remove();nbPaint();recard()}
+function nbFind(k){var a=nb.at;if(a&&nbKey(a)===k)return a;var o=null;(nb.l||[]).forEach(function(n){var q=n.id?{row:n.row,t:n.name,x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1}:{x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1};if(!o&&nbKey(q)===k)o=q});nb.my.forEach(function(m){if(!o&&m.k===k){var q=xyOf(m.lon,m.lat);o={row:m.row,t:m.n,x:q[0],y:q[1],lon:m.lon,lat:m.lat}}});return o||(nb.ed&&nb.ed.a)}
+
+/* ── sending: on the device first, then in the background until it has arrived ── */
+function nbPost(it){return fetch(NBU,{method:'POST',credentials:'omit',headers:obHdr(it),body:JSON.stringify(it.b)}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{s:r.status,j:j||{},ra:+r.headers.get('Retry-After')||0}})})}
+function nbLate(it,x){var m=nb.my.filter(function(q){return q.id===it.id})[0],o=x.j&&x.j.notes&&x.j.notes[0]||{};if(!m)return;m.q=0;if(x.s===202&&o.state!=='refused'){if(o.state==='known')nb.my.splice(nb.my.indexOf(m),1);nb.er=null;showHint(o.state==='known'?'thank you \u2014 the same note is here already':'thank you \u2014 a person reads it before it shows',3200)}else{/* refused: the words go back into the box */nb.my.splice(nb.my.indexOf(m),1);nb.dr[m.k]={t:m.t,s:m.s||'',ti:m.ti||''};nb.er={k:m.k,t:'not sent: '+String(o.error||x.j.error||'please try again').slice(0,220)};var a=nbFind(m.k);if(a&&picked&&inner.querySelector('.pn,.pn0')){nb.at=a;nbSave();nbPaint();var er=nb.er;nbOpen(a);nb.er=er;recardErr();return}showHint(nb.er.t,4200,true)}nbSave();nbPaint();nbRe(true)}
+function recardErr(){var f=inner.querySelector('.pn form');if(f&&nb.er&&!inner.querySelector('.pn .pe')){var d=document.createElement('div');d.className='pe';d.setAttribute('role','alert');d.textContent=nb.er.t;f.parentNode.insertBefore(d,f)}else if(!f)setTimeout(recardErr,160)}
+var NBX=outbox({load:function(){return JSON.parse(localStorage.getItem('neg-nq')||'[]')},save:function(q){try{if(q.length)localStorage.setItem('neg-nq',JSON.stringify(q));else localStorage.removeItem('neg-nq')}catch(e){}},uuid:trUUID,now:function(){return Date.now()},later:function(f,ms){return setTimeout(f,ms)},cancel:function(t){clearTimeout(t)},online:function(){return navigator.onLine!==false},send:nbPost,park:function(){nbRe(true)},late:nbLate,drop:function(it){nb.my=nb.my.filter(function(m){return m.id!==it.id});nbSave();nbPaint()},err:function(e){dbgLog('notes: '+e)}});
+window.addEventListener('online',function(){NBX.kick()});document.addEventListener('visibilitychange',function(){if(!document.hidden)NBX.kick()});setTimeout(function(){NBX.pump()},3200);
+function nbSend(){var a=nb.ed&&nb.ed.a,f=inner.querySelector('.pn form');if(!a||!f)return;var t=f.t.value.replace(/\s+/g,' ').trim(),s=f.s.value.replace(/\s+/g,' ').trim(),ti=f.ti?f.ti.value.replace(/\s+/g,' ').trim():'';if(t.length<8)return;
+ var go=function(d){if(a.row&&!d){nb.er={k:nbKey(a),t:'no connection to look the place up \u2014 your words are kept, try again in a moment'};recardErr();var b=f.querySelector('.go');if(b)b.disabled=false;return}var id=trUUID(),b={text:t};if(s)b.source=s;if(a.row){b.id=d.id;b.name=d.name}else{b.lon=a.lon;b.lat=a.lat;if(ti)b.title=ti}
+  nb.my.push({id:id,k:nbKey(a),row:a.row||0,n:a.t||'',lon:a.lon,lat:a.lat,t:t,s:s,ti:ti,q:1,d:Date.now()});nbSave();delete nb.dr[nbKey(a)];nb.er=null;nb.at=a;nb.ed=null;f.remove();recard();nbPaint();NBX.put({id:id,b:b,k:id},null)};
+ f.querySelector('.go').disabled=true;if(a.row)nbRow(a.row).p.then(go);else go(null)}
+/* where is it now? asked when the card with an own note opens, at most every few minutes */
+function nbCheck(m){var now=Date.now();if(m.q||now-(nb.chk[m.id]||0)<18e4||now-m.d<6e4||navigator.onLine===false)return;nb.chk[m.id]=now;fetch(NBU+'/mine',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt:m.id})}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.notes)return;var o=j.notes[0];if(!o){nb.my.splice(nb.my.indexOf(m),1);nbSave();nbPaint();showHint('your note was not published \u00b7 its text is deleted',3600);nbRe(true)}else if(o.state==='published'&&!m.pub){m.pub=1;nbSave();delete nb.row[m.row];nb.c={};nb.l=null;nbSync();nbRe(true)}}).catch(function(){delete nb.chk[m.id]})}
+function nbBack(id){var m=nb.my.filter(function(q){return q.id===id})[0];if(!m)return;var gone=function(){var i=nb.my.indexOf(m);if(i>=0)nb.my.splice(i,1);nbSave();if(m.row)delete nb.row[m.row];nb.c={};nbSync();nbRe();showHint('taken back',1800)};if(m.q&&NBX.discard(id)){gone();return}
+ fetch(NBU+'/mine',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt:id,withdraw:true})}).then(function(r){if(!r.ok)throw r.status;gone()}).catch(function(){showHint('not taken back \u2014 no connection, try again',3200,true)})}
+
+/* ── hands ── */
+inner.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-nb]');if(!b)return;e.preventDefault();e.stopPropagation();var w=b.getAttribute('data-nb'),bl=b.closest('.pn');mnAuto(false);
+ if(w==='more'){var n=b.getAttribute('data-n');if(b.tagName==='P'||!nb.open[n])nb.open[n]=1;else delete nb.open[n];recard(true);if(floating()&&picked)place(picked,true)}
+ else if(w==='new'&&nb.tp)nbOpen(nb.tp);else if(w==='add'&&bl){var a=nbFind(bl.getAttribute('data-k'));if(a)nbOpen(a)}else if(w==='no')nbClose();else if(w==='back')nbBack(b.getAttribute('data-id'))});
+inner.addEventListener('submit',function(e){if(!e.target.closest('.pn'))return;e.preventDefault();nbSend()});
+inner.addEventListener('input',function(e){var f=e.target.closest&&e.target.closest('.pn form');if(!f||!nb.ed)return;nb.dr[nbKey(nb.ed.a)]={t:f.t.value,s:f.s.value,ti:f.ti?f.ti.value:''};f.querySelector('.go').disabled=f.t.value.trim().length<8;if(e.target===f.t){nbFit(f.t);var n=f.t.value.length,c=f.querySelector('.pf span');c.textContent=n>NB_MAX-300?fmt(n)+' / '+fmt(NB_MAX):'public after review \u00b7 no personal data'}});
+inner.addEventListener('keydown',function(e){if(!e.target.closest||!e.target.closest('.pn form'))return;e.stopPropagation();if(e.key==='Escape'){e.preventDefault();nbClose();main.focus({preventScroll:true})}else if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();nbSend()}},true);
+function nbState(){return{at:nb.at?nbKey(nb.at):'',view:(nb.l||[]).length,dots:nb.g?nb.g.childNodes.length:0,mine:nb.my.length,queue:NBX.list().length,ed:nbEd()}}
+`

@@ -122,6 +122,8 @@ anonymous address (`exportCredOf`). Per route: `billingRoutes` in
   a restart, when nobody of this process did).
 - **TileJSON, `.qml`, OGC landing/collections** are metadata: not counted. The
   tiles and items they lead to are, each once.
+- **Notes on places** (`/api/v1/notes`) are never billed. An issued key lifts the limits and links the note to
+  the account's pseudonym (closing the account cuts it); a free key leaves nothing (`docs/place-notes.md`).
 - **Offline pack and tree reports** take the key as a header only; no token.
 - The ledger tells apart how a request came: `via` = `{q,p,d}` counts inside
   `exports` (the rest presented the key), `link_fanout` = the most client

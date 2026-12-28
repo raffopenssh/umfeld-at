@@ -156,6 +156,15 @@ func dataSourceLicenses0() []dataSourceLicense {
 			NoEndorsement:      BEVNoEndorsement,
 		},
 		{
+			ID: "place_notes", Name: "Notes on places (contributed)",
+			License: placeNoteLicense, LicenseURL: BEVLicenseURL,
+			Attribution: "Notes on places: contributors of this service; the sources a note names are in its source field",
+			Modified:    true, ModifiedNote: "read by a person before publication; shortened or corrected where needed",
+			RedistributionNote: "Redistribute under CC BY 4.0 with the attribution above and the note's source field. The names and positions of named places are BEV's (bev_dlm_namen).",
+			Fields:             []string{"notes rows (n, id, name, title, lon/lat, near, text, source, lang, since)"},
+			Endpoints:          []string{"/api/v1/notes", "notes[] on /api/v1/toponyms/{id}"},
+		},
+		{
 			ID: "openstreetmap", Name: "OpenStreetMap (Geofabrik Austria extract; Nominatim geocoding)",
 			License: OSMLicenseSPDX, LicenseURL: OSMLicenseURL,
 			Attribution: OSMAttribution,
@@ -548,6 +557,8 @@ func sourceIDForPath(p string) string {
 	switch {
 	case strings.HasPrefix(p, "/api/v1/osm/"), strings.HasPrefix(p, "/api/v1/search/address_osm"):
 		return "openstreetmap"
+	case strings.HasPrefix(p, "/api/v1/notes"):
+		return "place_notes"
 	case strings.HasPrefix(p, "/api/v1/toponyms"), strings.HasPrefix(p, "/api/v1/kg/") && strings.HasSuffix(p, "/toponyms"):
 		return "bev_dlm_namen"
 	case strings.HasPrefix(p, "/api/v1/addresses/"):

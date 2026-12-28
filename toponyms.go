@@ -171,6 +171,7 @@ func EnsureToponyms() {
 	topoOnce.Do(func() {
 		go func() {
 			loadToponyms()
+			go placeNotesSweep()
 			t := time.NewTicker(toponymsReloadInterval)
 			for range t.C {
 				// A -toponyms-import in ANOTHER process swaps the file; pick it up.
@@ -259,6 +260,7 @@ func loadToponyms() {
 		// Give in-flight statements a moment before closing the old handle.
 		go func() { time.Sleep(30 * time.Second); old.Close() }()
 	}
+	PlaceNotesReload()           // the published notes hang on this index (place_notes.go)
 	gemeindeKGSetByExactName("") // pre-build the Gemeinde-name map off the request path
 	log.Printf("🏔  toponyms: %d names (%d search strings, %d trigrams) from Stichtag %s in %s",
 		len(idx.entries), len(idx.names), len(idx.tri), meta["stichtag"], time.Since(t0).Round(time.Millisecond))

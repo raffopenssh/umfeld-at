@@ -134,6 +134,7 @@ func main() {
 	// BEV DLM-Namen toponyms: own DB, in-memory trigram index.
 	EnsureToponyms()
 	RegisterToponymAPI(mux)
+	RegisterPlaceNotes(mux) // place_notes.go
 
 	// Land prices API (/api/v1/land_prices/*) — Statistik Austria-calibrated
 	if _, err := LoadLandPrices(); err != nil {

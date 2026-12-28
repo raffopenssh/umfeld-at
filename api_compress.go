@@ -298,6 +298,7 @@ func cacheablePath(p string) bool {
 	case strings.HasPrefix(p, "/debug/"),
 		strings.HasPrefix(p, "/api/v1/debug/"),
 		strings.HasPrefix(p, "/api/v1/feedback"),
+		strings.HasPrefix(p, "/api/v1/notes/"),          // the sender's and the reviewer's side (place_notes.go)
 		p == "/api/v1/key",                              // a new key per answer (free_key.go)
 		p == "/api/v1/token",                            // link tokens for a key holder (export_link.go)
 		p == "/api/v1/trees/report",                     // relay, live answers (api_tree_report.go)

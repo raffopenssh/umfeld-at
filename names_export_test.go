@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -306,7 +307,7 @@ func TestSearchTextNotLogged(t *testing.T) {
 		t.Errorf("find GET/POST differ or empty: %d %.200s | %d %.200s", g.Code, g.Body.String(), p.Code, p.Body.String())
 	}
 
-	logged := buf.String()
+	logged := regexp.MustCompile(`\[[0-9.]+[a-zµ]+\]`).ReplaceAllString(buf.String(), "[t]") // an answer that took 14.1 ms is not a leaked longitude
 	if n := strings.Count(logged, "📨"); n < len(routes)*3 {
 		t.Fatalf("only %d access lines captured — the test would prove nothing:\n%s", n, logged)
 	}

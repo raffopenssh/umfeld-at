@@ -65,6 +65,9 @@ toponym clips it from BEV tiles with bevdirect.
 `/kg/{kg}/toponyms`. Also the `toponyms` block of `/api/v1/context` and the
 glyph find box (`docs/glyph-find-contract.md`). Attribution source id `bev_dlm_namen`.
 
+**Notes.** People and agents may pin a text to a name or a coordinate: `notes[]` on `/toponyms/{id}`, the last
+two fields (`row, notes`) of `/toponyms/view` rows — `docs/place-notes.md`.
+
 **Data facts worth knowing.** The register has NO "Liegnitz": the Lungau valley
 is *Lignitz* (Ried "Lignitzalpe", "Hintere Lignitzalmen"), which is exactly why
 fuzzy + stem matching is a requirement, not a nicety. "Hochalm" occurs 1 099

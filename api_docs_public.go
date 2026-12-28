@@ -355,6 +355,25 @@ GET /api/v1/toponyms/view?bbox=w,s,e,n[&r=0..8][&n=160]                         
 GET /api/v1/toponyms/search?q=Lignitzalpe[&layer=&kg=&gemeinde=&district=&state=&near=lon,lat&radius=&bbox=&min_score=]
     Fuzzy (trigram, stemmed: "Liegnitzalm" finds "Lignitzalpe"), score 1.0 exact … 0.55.
     Names repeat nationally ("Hochalm" = 1 099 rows) — constrain by area or near=.
+    /toponyms/view rows: [lon, lat, name, class, elevation_m, row, notes]; row = id for /toponyms/{row}
+    (this index only), notes = how many published notes the place has. /toponyms/{id} carries them as notes[].
+
+## Notes on places — read them, suggest them (CC BY 4.0)
+
+A short plain text on what is worth knowing about a place: history, use, the origin of a name. Pinned to an
+official name or to ANY coordinate in Austria. A person reads every suggestion before it is shown.
+GET  /api/v1/notes?bbox=w,s,e,n | ?id={toponym id} | ?lon=&lat=[&radius=]  [&format=geojson]      published notes
+POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang":"de"}
+                          {"lon":14.6,"lat":47.6,"title":"old lime kiln","text":"…"}      any spot
+                          {"notes":[…]} or a GeoJSON FeatureCollection (points, the same fields as properties): up to 500
+    → 202 {notes:[{n, id, name, state, error?}], receipt}; state = waiting | published | known | refused.
+    text 8–1500 characters, plain; source ≤ 400; title ≤ 80 (bare spots). Prefer id over lon/lat when the
+    place has a name: find it with /toponyms/near or /search and check gemeinde — same-named places are common.
+    Header X-Idem: 16–64 random characters of yours = the receipt; repeating the POST with it adds nothing.
+    X-Export-Key (header only) lifts the hourly limits; with an issued key the key alone manages the notes.
+POST /api/v1/notes/mine   {"receipt":"…"[,"n":12][,"withdraw":true]}      where is it now; take it back
+    Nothing about the sender is stored: no address, no agent name, only the day. Refused and withdrawn texts are
+    deleted. No personal data, no parcel numbers; your own words, not a copied passage. You agree to CC BY 4.0.
 ## Names as one file · one search call · what is kept of a question
 
 GET /api/v1/names/export[?kinds=bundesland,bezirk,gemeinde,kg,ortschaft,plz,street,toponym,natura2000,protected_area]

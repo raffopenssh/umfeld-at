@@ -99,6 +99,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"ne_tree_stands":        NEStandsStats(),       // ne_tree_stands.go: national tree table per res-7 cell (1 snapshot, ~250 KB)
 			"tree_frames":           TreeFrameStats(),      // tree_frames.go: position frames of the tree layer
 			"tree_report":           TreeReportStats(),     // api_tree_report.go: relay to the observed-layer peer
+			"place_notes":           PlaceNotesStats(),     // place_notes.go: published notes in RAM (≤ 50 000), number waiting
 			"tree_mail":             TreeMailStats(),       // tree_mail.go: mailbox loop — bound address hashes (≤ 5 per key), day counters, queue (≤ 100 mails)
 			"peer_http":             PeerHTTPStats(),       // peer_http.go: subsidy-peer UA / 429 retries / X-RateLimit-Tier check
 			"ne_area_ov":            NEAreaOvStats(),       // api_ne_glyph_area_ov.go: overlay sums of a selection (≤ 48 answers, 5 min)

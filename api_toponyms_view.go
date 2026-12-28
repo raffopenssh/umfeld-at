@@ -6,8 +6,10 @@
 // villages, valleys, passes → … → field names), admits a rank by the width of the box (or r=), and thins
 // on a grid so one valley cannot take every slot; within a rank the higher summit wins.
 //
-// Rows are compact arrays [lon, lat, name, class, elevation_m]: class s settlement · p summit · a range,
-// area, valley, pass · w water · g glacier · r field name (Ried). Read off the in-memory index, one batched
+// Rows are compact arrays [lon, lat, name, class, elevation_m, row, notes] (row: /toponyms/{row} until the next
+// import; notes: published notes on the place, place_notes.go): class s settlement · p summit · a range,
+// area, valley, pass · w water · g glacier · r field name (Ried) ·
+// o another named object, printed only when it has a note. Read off the in-memory index, one batched
 // name lookup. The page's names switch (ne_glyph_hot.go, tn) is the first client. docs/toponyms.md §view.
 package main
 
@@ -86,10 +88,19 @@ type toponymViewHit struct {
 }
 
 // toponymViewPick — ranked, grid-thinned entries of a box; pure over the index.
-func (idx *toponymIndex) viewPick(b [4]float64, depth, max int) []toponymViewHit {
+// noted (optional): rowid → published notes (place_notes.go); such a name comes first within its rank, and one
+// that no map prints otherwise — an object name, a field name — is printed from rank 7 on, because it has a story.
+func (idx *toponymIndex) viewPick(b [4]float64, depth, max int, noted ...map[uint32]uint8) []toponymViewHit {
+	var nt map[uint32]uint8
+	if len(noted) > 0 {
+		nt = noted[0]
+	}
 	less := func(a, c toponymViewHit) bool {
 		if a.rank != c.rank {
 			return a.rank < c.rank
+		}
+		if x, y := nt[a.e.rowid] > 0, nt[c.e.rowid] > 0; x != y {
+			return x
 		}
 		if a.e.elev != c.e.elev {
 			return a.e.elev > c.e.elev
@@ -105,6 +116,11 @@ func (idx *toponymIndex) viewPick(b [4]float64, depth, max int) []toponymViewHit
 			continue
 		}
 		rk, cls := toponymViewRank(e.fcode)
+		if (rk < 0 || rk > 7) && nt[e.rowid] > 0 {
+			if rk = 7; cls == "" {
+				cls = "o"
+			}
+		}
 		if rk < 0 || rk > depth {
 			continue
 		}
@@ -216,7 +232,8 @@ func handleToponymView(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(q.Get("n")); err == nil && v > 0 && v < max {
 		max = v
 	}
-	hits := idx.viewPick(b, depth, max)
+	noted := placeNoted()
+	hits := idx.viewPick(b, depth, max, noted)
 	ids := make([]uint32, len(hits))
 	for i, h := range hits {
 		ids[i] = h.e.rowid
@@ -232,11 +249,11 @@ func handleToponymView(w http.ResponseWriter, r *http.Request) {
 		if n == "" {
 			continue
 		}
-		out = append(out, []interface{}{round5(float64(h.e.lon)), round5(float64(h.e.lat)), n, h.cls, int(h.e.elev)})
+		out = append(out, []interface{}{round5(float64(h.e.lon)), round5(float64(h.e.lat)), n, h.cls, int(h.e.elev), h.e.rowid, int(noted[h.e.rowid])})
 	}
 	apiResponse(w, r, map[string]interface{}{
 		"depth":  depth,
-		"fields": []string{"lon", "lat", "name", "class", "elevation_m"},
+		"fields": []string{"lon", "lat", "name", "class", "elevation_m", "row", "notes"},
 		"names":  out,
 	}, Meta{License: toponymLicenseMeta()})
 }

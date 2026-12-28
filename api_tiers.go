@@ -96,6 +96,8 @@ var publicExactPaths = map[string]bool{
 	"/api/v1/coord":                  true, // a typed / pasted position → WGS 84: pure arithmetic, no data (coord_parse.go)
 	"/api/v1/toponyms/near":          true,
 	"/api/v1/toponyms/stats":         true,
+	"/api/v1/notes":                  true, // notes on places: published ones, and suggestions (place_notes.go)
+	"/api/v1/notes/mine":             true, // the sender's side, by receipt or key; /notes/review stays private
 }
 
 // publicPrefixPaths — allow-listed subtrees.

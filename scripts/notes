@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""notes — read, publish and refuse suggested notes on places (docs/place-notes.md).
+
+Nothing a reader or an agent sends to POST /api/v1/notes is shown before it is
+approved here. Talks to the RUNNING service on its private tier; changes are
+live at once (browsers keep a map's answer for up to 2 minutes).
+
+  notes                          what waits, with what to look at (flags)
+  notes published                what is public
+  notes show <n>                 one note, whole
+  notes approve <n>… | clean     publish; `clean` = every waiting note without a flag
+  notes reject <n>…              delete (works on a published note, too)
+  notes edit <n> [--text T] [--source S] [--title T]    shorten / correct; stays where it is
+  notes review                   one by one: a(pprove) r(eject) e(dit) s(kip) q(uit)
+  notes import <file.geojson|json> [--approve]   put a file in the queue; --approve publishes what has no flag
+  notes export                   the published notes as GeoJSON
+
+<n> takes ranges: 12 14 20-31. `no source` alone is a hint, not a flag. --json for machines.
+"""
+import json, os, re, subprocess, sys, tempfile, textwrap, urllib.error, urllib.request
+
+ENV = os.environ.get("ACCT_ENV", "/etc/umfeld-at.env")
+
+
+def die(msg, code=1):
+    print("notes: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def env():
+    try:
+        return open(ENV).read()
+    except PermissionError:
+        pass
+    # only the env file needs root; the rest (files to import, an editor) stays the caller's
+    p = subprocess.run(["sudo", "cat", ENV], capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else die("cannot read " + ENV)
+
+
+def var(text, name):
+    m = re.search(r"^%s=(.*)$" % name, text, re.M)
+    return m.group(1).strip() if m else ""
+
+
+TEXT = None
+
+
+def call(method, path, body=None):
+    global TEXT
+    TEXT = TEXT or env()
+    base = os.environ.get("ACCT_URL", "http://localhost:8000") + (var(TEXT, "UMFELD_PRIVATE_PREFIX") or "/k")
+    tok = var(TEXT, "UMFELD_TOKEN").split(",")[0].strip()
+    req = urllib.request.Request(base + "/api/v1/notes" + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "umfeld-at/notes-cli"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            m = json.load(e)
+        except ValueError:
+            m = {}
+        if m.get("notes"):
+            return m
+        die("%s (%d)" % (m.get("error", "refused"), e.code))
+    except urllib.error.URLError as e:
+        die("service not reachable: %s" % e.reason)
+
+
+def numbers(args):
+    out = []
+    for a in args:
+        m = re.fullmatch(r"#?(\d+)(?:-(\d+))?", a)
+        if not m:
+            die("not a number: " + a, 2)
+        out += range(int(m[1]), int(m[2] or m[1]) + 1)
+    return out or die("which? n …", 2)
+
+
+def flags(n):
+    return [f for f in n.get("flags", []) if f != "no source"]
+
+
+def show(n, whole=False):
+    where = n.get("name") or n.get("title") or "spot"
+    if not n.get("id"):
+        where += " (near %s, %.5f %.5f)" % (n.get("near", "?"), n["lat"], n["lon"])
+    extra = ["%s · %s" % (n["day"], n["via"])] + (["account"] if n.get("account") else []) + (["%d published here" % n["others"]] if n.get("others") else [])
+    print("#%d  %s  [%s]" % (n["n"], where, " · ".join(extra)))
+    text = n["text"] if whole or len(n["text"]) < 260 else n["text"][:250] + " …"
+    print(textwrap.fill(text, 100, initial_indent="    ", subsequent_indent="    "))
+    if n.get("source"):
+        print(textwrap.fill("sources: " + n["source"], 100, initial_indent="    ", subsequent_indent="    "))
+    for f in n.get("flags", []):
+        print("    ! " + f)
+    print()
+
+
+def pending():
+    return call("GET", "/review")["notes"]
+
+
+def act(action, ns, **kw):
+    done = 0
+    for i in range(0, len(ns), 2000):
+        r = call("POST", "/review", dict(action=action, n=ns[i:i + 2000], **kw))
+        done += r["done"]
+    return done
+
+
+def edit_in_editor(n):
+    with tempfile.NamedTemporaryFile("w+", suffix=".txt") as f:
+        f.write(n["text"] + "\n\nsources: " + n.get("source", "") + "\n")
+        f.flush()
+        subprocess.call([os.environ.get("EDITOR", "vi"), f.name])
+        s = open(f.name).read()
+    text, _, src = s.rpartition("\nsources:")
+    act("edit", [n["n"]], text=text or s, source=src.strip())
+
+
+def review():
+    ns = pending()
+    for i, n in enumerate(ns):
+        print("── %d of %d" % (i + 1, len(ns)))
+        while True:
+            show(n, True)
+            k = input("[a]pprove [r]eject [e]dit [s]kip [q]uit > ").strip().lower()[:1]
+            if k == "e":
+                edit_in_editor(n)
+                n = call("GET", "/review?n=%d" % n["n"])["notes"][0]
+                continue
+            if k in ("a", "r"):
+                act({"a": "approve", "r": "reject"}[k], [n["n"]])
+            if k == "q":
+                return
+            if k in ("a", "r", "s"):
+                break
+
+
+def do_import(path, approve):
+    d = json.load(open(path))
+    items = d.get("features") if d.get("type") == "FeatureCollection" else d.get("notes", [d])
+    key = "features" if d.get("type") == "FeatureCollection" else "notes"
+    got = []
+    for i in range(0, len(items), 400):
+        body = {key: items[i:i + 400]}
+        if key == "features":
+            body["type"] = "FeatureCollection"
+        got += call("POST", "", body)["notes"]
+    for g in got:
+        if g["state"] == "refused":
+            print("refused  %s: %s" % (g.get("name", g.get("id", "?")), g["error"]))
+    new = {g["n"] for g in got if g.get("n") and g["state"] == "waiting"}
+    print("%d in the file · %d new · %d known already · %d refused" % (len(got), len(new), sum(g["state"] == "known" for g in got), sum(g["state"] == "refused" for g in got)))
+    if approve:
+        ok = [n["n"] for n in pending() if n["n"] in new and not flags(n)]
+        print("%d published · %d wait for a look (notes)" % (act("approve", ok) if ok else 0, len(new) - len(ok)))
+
+
+def main():
+    a = sys.argv[1:]
+    js = "--json" in a
+    a = [x for x in a if x != "--json"]
+    cmd, rest = (a[0] if a else "list"), a[1:]
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__)
+    elif cmd in ("list", "published", "show"):
+        q = {"list": "", "published": "?status=approved"}.get(cmd)
+        ns = call("GET", "/review" + (q if q is not None else "?n=%d" % numbers(rest)[0]))["notes"]
+        if js:
+            print(json.dumps(ns, ensure_ascii=False, indent=1))
+            return
+        for n in ns:
+            show(n, cmd == "show")
+        if cmd != "show":
+            print("%d %s" % (len(ns), "published" if cmd == "published" else "waiting"))
+    elif cmd == "approve" and rest == ["clean"]:
+        ns = [n["n"] for n in pending() if not flags(n)]
+        print("%d published" % (act("approve", ns) if ns else 0))
+    elif cmd in ("approve", "reject"):
+        print("%d %s" % (act(cmd, numbers(rest)), {"approve": "published", "reject": "deleted"}[cmd]))
+    elif cmd == "edit":
+        kw, ns = {}, []
+        while rest:
+            x = rest.pop(0)
+            if x in ("--text", "--source", "--title"):
+                kw[x[2:]] = rest.pop(0) if rest else die(x + " needs a value", 2)
+            else:
+                ns.append(x)
+        ns = numbers(ns)
+        if kw:
+            act("edit", ns, **kw)
+        else:
+            edit_in_editor(call("GET", "/review?n=%d" % ns[0])["notes"][0])
+        show(call("GET", "/review?n=%d" % ns[0])["notes"][0], True)
+    elif cmd == "review":
+        review()
+    elif cmd == "import" and rest:
+        do_import([x for x in rest if not x.startswith("--")][0], "--approve" in rest)
+    elif cmd == "export":
+        ns = call("GET", "/review?status=approved")["notes"]
+        keep = ("n", "id", "name", "title", "near", "text", "source", "lang", "since")
+        print(json.dumps({"type": "FeatureCollection", "license": "CC-BY-4.0", "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [n["lon"], n["lat"]]}, "properties": {k: n[k] for k in keep if k in n}} for n in ns]}, ensure_ascii=False, indent=1))
+    else:
+        die("unknown command — notes --help", 2)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        print()
+    except BrokenPipeError:
+        pass

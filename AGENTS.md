@@ -216,6 +216,7 @@ Cross-cutting
 | Caches, LRUs, memos | `docs/memory-contract.md` | `stats_memo.go` |
 | OSM lines/points/areas, geocoding | `docs/osm-proximity.md` | `osm_proximity.go`, `osm_remote_grid.go` (250 m remoteness grid for the roads ink), `osm_areas.go`, `api_osm_proximity.go`, `api_osm_geocode.go` |
 | Toponyms (DLM-Namen; `/toponyms/view?bbox=` = the names a map prints, used by the glyph's `;names`) | `docs/toponyms.md` | `toponyms.go`, `api_toponyms.go`, `api_toponyms_view.go`, `mgi_transform.go` |
+| **Notes on places** (`/api/v1/notes`: a text on a toponym or any coordinate, published only after `scripts/notes approve`; receipts, keys, privacy; dots, card and *add a note* in the glyph) | `docs/place-notes.md` | `place_notes.go`, `ne_glyph_place.go`, `scripts/notes`, `place_notes_test.go`, `ne_glyph_place_test.go` |
 | Natura 2000 sites | `docs/natura2000.md` | `natura2000.go` |
 | Land prices (Gemeinde/Bezirk/Bundesland, predict from caller features) | `docs/land-prices.md` | `land_prices.go`, `land_prices_aggregate.go` |
 | RIS law refs per KG code | `docs/legal-ris.md` | `api_legal_refs.go` |
@@ -242,6 +243,7 @@ GET  /api/v1/osm/geometry?bbox=w,s,e,n&cat=road,rail,water,water_area      (priv
 GET  /api/v1/kgs · /api/v1/kgs/bbox_changes?min_delta= · /api/v1/lookup · /api/v1/search/municipalities?q= · /api/v1/search/protected_area
 GET  /api/v1/names/export[?kinds=] · /api/v1/addresses/street/{id} · GET|POST /api/v1/find?q=      names as one file · numbers by street code · merged search
 GET  /api/v1/toponyms/search?q= · /api/v1/toponyms/near · /api/v1/natura2000/point?lon=&lat=
+GET|POST /api/v1/notes · POST /api/v1/notes/mine                 notes on places; review: scripts/notes (list · approve · reject · edit)
 GET  /api/v1/land_prices/gemeinde/{code} · /api/v1/land_prices/point · /api/v1/legal/kg/{kg}
 GET  /api/v1/license · /api/v1/cache/policy · /api/v1/feedback
 POST /api/v1/key                                                 a free key (lifts the demo limits; nothing stored)
@@ -257,7 +259,7 @@ curl 'localhost:8000/debug/pprof/goroutine?debug=2'              wedge triage
 - DBs (built locally, never committed): `data/search_index.db` (tables `kg plz_kg bundesland
   index_meta landuse_types kg_landuse fts_admin*` only; `schema/search_index.sql`),
   `data/osm_proximity.db` (lines/points/areas + rtrees), `data/toponyms.db`, `data/addresses.db`,
-  `data/feedback.db`, `data/uploads/` (temporary user outlines, sealed per code, 30 days — never commit, never read by hand), `data/tree_mail/` (address hashes of mail subscribers, 0600 — keep), `data/accounts/` (day ledger of issued keys, billing state — keep), `data/ne_cells/` (the product), `data/ne_fidx/` (filter index cache,
+  `data/feedback.db`, `data/place_notes.db` (notes on places — keep, not rebuildable), `data/uploads/` (temporary user outlines, sealed per code, 30 days — never commit, never read by hand), `data/tree_mail/` (address hashes of mail subscribers, 0600 — keep), `data/accounts/` (day ledger of issued keys, billing state — keep), `data/ne_cells/` (the product), `data/ne_fidx/` (filter index cache,
   ≤ 8 GB and 14 days untouched, rebuildable — delete freely), `data/ne_stats/` (finished slow counts, 24 h, ≤ 600 files / 256 MB, delete freely), `data/ne_tiles/` (rendered glyph tiles behind the
   RAM LRU, ≤ 4 GB / 400 k files, `NE_TILE_DISK_MB`, delete freely; `ne_glyph_tile_disk.go`), `data/osm_remote_grid.bin` (3 MB, rebuilt in a second),
   `data/ne_glyph_outline_full.{bin,json.gz}` (full-resolution outlines + Gemeinden per site, 40 MB, rebuilt by `scripts/ne_glyph_outline_full_build.py`; absent → `detail=full` is 404 and the names export has no `gs`),
@@ -273,7 +275,7 @@ curl 'localhost:8000/debug/pprof/goroutine?debug=2'              wedge triage
 |---|---|
 | Server / routing / tiers | `main.go`, `startup.go`, `api.go`, `api_compress.go`, `api_tiers.go`, `peers.go`, `kg_code.go`, `debug_pprof.go`, `egress_stats.go`, `rate_limiter.go`, `sqlite_driver.go`, `search_index.go` |
 | NE | `ne_cells/`, `api_ne*.go`, `ne_store.go`, `ne_h3.go`, `ne_change*.go`, `ne_glyph*.go`, `ne_filter_expr.go`, `ne_mvt*.go`, `ne_pmtiles.go`, `peer_ne_ready.go`, `stats_memo.go`, `tests_py/`, `scripts/ne_cells_sync_check.sh`, `scripts/ne_diff_declared_vs_observed.py` |
-| Public overlays | `api_context.go`, `osm_proximity.go`, `osm_areas.go`, `osm_remote_grid.go`, `api_osm_*.go`, `toponyms.go`, `api_toponyms.go`, `addresses.go`, `coord_parse.go`, `geo_upload*.go`, `mgi_transform.go`, `natura2000.go`, `land_prices*.go`, `api_legal_refs.go`, `kg_universe*.go`, `kg_bbox_index.go`, `api_search_municipalities.go`, `api_spatial_kgs.go`, `api_edm_lookup.go` |
+| Public overlays | `api_context.go`, `osm_proximity.go`, `osm_areas.go`, `osm_remote_grid.go`, `api_osm_*.go`, `toponyms.go`, `api_toponyms.go`, `place_notes.go`, `addresses.go`, `coord_parse.go`, `geo_upload*.go`, `mgi_transform.go`, `natura2000.go`, `land_prices*.go`, `api_legal_refs.go`, `kg_universe*.go`, `kg_bbox_index.go`, `api_search_municipalities.go`, `api_spatial_kgs.go`, `api_edm_lookup.go` |
 | Docs / meta | `api_docs_public*.go`, `api_license.go`, `api_cache_policy.go`, `api_feedback.go`, `api_legal_pages.go`, `export_gate.go` |
 | Ops | `umfeld-at.service`, `umfeld-at.socket`, `scripts/deploy.sh`, `scripts/install.sh`, `scripts/parse_statistik_austria.py`, `scripts/ne_glyph_*.py` |
 
