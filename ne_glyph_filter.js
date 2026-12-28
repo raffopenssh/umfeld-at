@@ -75,7 +75,7 @@ function needsTH(e){if(RISK&&RISK.cells&&RISK.cells.length&&!e.hr&&e.groups.some
 function needsExt(e){for(var i=0;i<e.groups.length;i++)for(var j=0;j<e.groups[i].length;j++){var fd=FIELDS[e.groups[i][j].f];if(fd&&fd.plane==='ext')return true}return false}
 /* ── evaluator (= neFiltTermFn / neFiltEval) ── */
 /* ── uncertain heights (= neRisk, ne_tree_risk.go): a cell with sl90 ≥ high_from holds trees whose height is not used; exceptions name single trees, released cells count ── */
-var HRW='incl. uncertain heights',HUNC='height uncertain (steep terrain)';
+var HRW='incl. uncertain',HUNC='height uncertain (steep terrain)';
 function riskOf(bin){if(!RISK)return null;if(bin.rk&&bin.rk.th===bin.th&&bin.rk.R===RISK)return bin.rk;var c=bin.cols,r={R:RISK,th:bin.th,sl:c[RISK.field],ht:c.ht,ex:{},rel:{}};if(!r.sl||!r.ht)return null;(RISK.cells||[]).forEach(function(w){var k=cellAt(bin,w[0],w[1]);if(k<0)return;if(w[2])r.rel[k]=1;else if(w[3].length)r.ex[k]=w[3]});return bin.rk=r}
 function rkHigh(r,k){if(!r)return false;var v=r.sl[k];return v>=r.R.high_from&&v!==r.R.unknown&&!r.rel[k]}
 function rkList(r,th,k){var l=th.h.subarray(th.off[k],th.off[k+1]),ex=r&&r.ex[k],hi=rkHigh(r,k);if(!ex)return hi?[]:l;var out=[],used={};for(var i=0;i<l.length;i++){var c=hi;for(var q=0;q<ex.length;q++)if(ex[q][0]===l[i]&&!used[q]){used[q]=1;c=!!ex[q][1];break}if(!c)out.push(l[i])}return out}

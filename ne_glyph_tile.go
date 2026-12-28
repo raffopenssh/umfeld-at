@@ -1146,7 +1146,7 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "tile outside Austria", 404)
 		return
 	}
-	if x := q.Get("x"); view == "tree" && (x == "p" || x == "l" || x == "d") {
+	if x := q.Get("x"); view == "tree" && neTrsMode(x) {
 		neTrsServe(w, r, L, lod, i, j, x, ds) // the trees as a cell sheet, from the peer's tree blocks (ne_glyph_trs.go)
 		return
 	}

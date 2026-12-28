@@ -931,11 +931,15 @@ the sample stay as they are, a new rule needs no rebuild and no download.
 - View: `neFidxBin.risk()` / `neSamp.risk()` → `*neRisk` (nil = every height counts): `high`, `list`, `top`, `count`.
 - `ht`, `htmax`, `hc` see reliable heights only; without a height term nothing is filtered. `hr=all` (word
   `uncertain-heights`, canonical last) switches the rule off for the expression and is sent to the peer as
-  `include_high_risk=1`. The filter row offers it as *+ uncertain heights* beside a height term.
+  `include_high_risk=1`. On the page it is ONE switch, `unc.on` (`uncSet`, default off, `;unc` in the link when no
+  height term carries `hr=all`), with one sign, a small ring: at the end of the height scale and, beside a height
+  term, in the filter row. A height condition set for the first time
+  switches it off again (`fltSet`): a search for tall trees starts from reliable heights. `uncF()` writes or strips `hr=all`; never edit it into `flt.f` elsewhere.
 - Counts and the mean keep the trees; tallest, bands, rankings, the walk and spikes of `;spots`, *tallest near* do not.
   `trees_high_risk_n` says how many. The peer's totals already leave them out: never subtract again.
 - Keys: `expr.riskKey()` instead of `Canonical()` in every cache key; rendered tiles carry the rule hash through
   `neFidxBoxState`. NEVER put it in `neFidxState` (that would rebuild every bin).
 - Worker: `RISK` from `/ne/filter/fields` → `height_risk`; parity in `TestNERisk*`.
-- Page: one grey (`AP_UNC`, `neTrsUncertain`) for rings, cells and swatches; the card says *height uncertain (steep
+- Page: one grey (`AP_UNC`, `neTrsUncertain`), thin and faint: rings are hairlines, cells 40 % ink. Switch on = height
+  colours (sheet tiles `x=pu|lu|du`, `neTrsMode`); the card says *height uncertain (steep
   terrain)*, shows the LiDAR figure as a measurement, and *height is right* reports to the peer (`trHiOk`).

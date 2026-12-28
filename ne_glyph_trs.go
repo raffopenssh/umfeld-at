@@ -13,6 +13,7 @@ package main
 //	x=p   plain: the crown ramp's band of the cell's tallest tree (neGlyphTreeRGB)
 //	x=l   heights, light page: neGlyphThRampL in 16 steps     (ground veil = the page's, client side)
 //	x=d   heights, dark page:  neGlyphThRamp
+//	…u    the same with uncertain heights in their colour (neTrsMode)
 //
 // Source: the observed-layer peer's 0.1° blocks with the field set `tree_n,tree_h_max`
 // (585 KB raw a block; the block gen is the manifest's, ne_glyph_fidx_blocks.go) — no filter
@@ -317,8 +318,8 @@ func neTrsPalette(mode string) color.Palette {
 }
 
 // neTrsUncertain — the ink of trees whose height is uncertain (steep terrain): a grey no height class
-// has, legible on both papers; the last palette entry. The page's rings use the same (ne_glyph_risk.go).
-var neTrsUncertain = color.NRGBA{140, 144, 150, 255}
+// has, thin enough to stand back behind the measured ones; the last palette entry. The page's rings use the same (ne_glyph_risk.go).
+var neTrsUncertain = color.NRGBA{140, 144, 150, 96}
 
 // risk — the height rule laid over the block; cells the document names are found by their place.
 func (b *neTrsBlock) risk(bi, bj int) *neRisk {
@@ -392,8 +393,21 @@ func neTrsDither(x, y int) float64 {
 	return float64(h&0xFFFF) / 65536
 }
 
+// neTrsMode — p | l | d, each with "u" after it for a sheet that shows uncertain heights like any other
+// (the page's switch): no grey, nothing left out of its figures.
+func neTrsMode(x string) bool {
+	switch strings.TrimSuffix(x, "u") {
+	case "p", "l", "d":
+		return len(x) <= 2
+	}
+	return false
+}
+
 // neTrsRender — the tile. Blocks not at hand are painted from the national res-9 table.
 func neTrsRender(g *neGlyphTileGeom, w, s, e, n float64, mode string, wait time.Duration, m *neTrsMeta) (*image.Paletted, []string) {
+	base := strings.TrimSuffix(mode, "u")
+	every := base != mode
+	mode = base
 	img := image.NewPaletted(image.Rect(0, 0, g.pw, g.ph), neTrsPalette(mode))
 	px := g.lod.px
 	mg := 0.15 // frame units: one hexagon beyond the picture
@@ -437,7 +451,10 @@ func neTrsRender(g *neGlyphTileGeom, w, s, e, n float64, mode string, wait time.
 		if bw, bs := float64(q.bi)*0.1, float64(q.bj)*0.1; bw+1e-9 >= w && bw+0.1 <= e+1e-9 && bs+1e-9 >= s && bs+0.1 <= n+1e-9 {
 			m.cells += b.cells
 		}
-		rk := b.risk(q.bi, q.bj)
+		var rk *neRisk
+		if !every {
+			rk = b.risk(q.bi, q.bj)
+		}
 		for k := range b.x {
 			fx, fy := b.ox+float64(b.x[k])/neTrsQ, b.oy+float64(b.y[k])/neTrsQ
 			if fx < x0 || fx > x1 || fy < y0 || fy > y1 {
@@ -558,7 +575,7 @@ func neTrsPaintNat(img *image.Paletted, g *neGlyphTileGeom, bi, bj int, mode str
 // neTrsKey — the tile's cache key from the manifest's block gens ("" when a block has none: not kept).
 func neTrsKey(L neGlyphLOD, lod, i, j int, mode string, ds int) (string, bool) {
 	w, s, e, n := neGlyphTileBox(L, i, j)
-	key := fmt.Sprintf("tree/x5%s%s/%d/%d/%d/ds%d/r%g", mode, neRiskHash(), lod, i, j, ds, L.picRing())
+	key := fmt.Sprintf("tree/x6-%s%s/%d/%d/%d/ds%d/r%g", mode, neRiskHash(), lod, i, j, ds, L.picRing())
 	ok := true
 	for _, k := range neTrsBlocksOf(L, w, s, e, n) {
 		g := "-"

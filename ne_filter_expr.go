@@ -469,7 +469,7 @@ func (e *neFiltExpr) withHR() *neFiltExpr {
 }
 
 // neFiltHRWords — hr=all in words.
-const neFiltHRWords = "incl. uncertain heights"
+const neFiltHRWords = "incl. uncertain"
 
 // neFiltHeightTerm — a condition on tree height: it reads only heights that
 // count (ne_tree_risk.go) unless the expression says hr=all.
