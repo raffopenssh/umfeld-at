@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,11 @@ const (
 func placeNotesFixture(t *testing.T) *http.ServeMux {
 	t.Helper()
 	dir := t.TempDir()
+	registerTunedSQLite()
+	loadTierConfig()
+	oPub := tierPublic
+	tierPublic = true
+	t.Cleanup(func() { tierPublic = oPub })
 	db, err := sql.Open(sqliteTunedDriver, filepath.Join(dir, "topo.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -267,3 +273,145 @@ func TestPlaceNotesPrivacy(t *testing.T) {
 }
 
 func mustJSON(v interface{}) []byte { b, _ := json.Marshal(v); return b }
+
+// A correction waits like any note, keeps the number, and the text it replaces is no longer served.
+func TestPlaceNotesVersions(t *testing.T) {
+	mux := placeNotesFixture(t)
+	rev := func(body string) map[string]interface{} {
+		t.Helper()
+		w, m := pnDo(mux, "POST", pnReview, body, tierHeader, "private")
+		if w.Code != 200 {
+			t.Fatalf("review %s: %d %s", body, w.Code, w.Body)
+		}
+		return m
+	}
+	get := func(q string) string {
+		w, _ := pnDo(mux, "GET", "/api/v1/notes?"+q, "")
+		return w.Body.String()
+	}
+	const first, second = "first-senders-receipt", "second-senders-receipt"
+	pnDo(mux, "POST", "/api/v1/notes", `{"id":"`+pnA+`","text":"A hut of 1893, trees 200 years old on the map.","source":"Piel 45","lang":"en"}`, "X-Idem", first)
+	rev(`{"action":"approve","n":[1]}`)
+
+	fix := `{"replaces":1,"rev":1,"text":"A hut of 1893, age of the trees not known.","source":"Piel 45","why":"the map does not show age"}`
+	if _, m := pnDo(mux, "POST", "/api/v1/notes", fix, "X-Idem", second); m["notes"].([]interface{})[0].(map[string]interface{})["state"] != "waiting" {
+		t.Fatalf("correction: %v", m)
+	}
+	if s := get("id=" + pnA); !strings.Contains(s, "200 years") || strings.Contains(s, "not known") {
+		t.Fatalf("a correction shows before review: %s", s)
+	}
+	if w, _ := pnDo(mux, "GET", pnReview, "", tierHeader, "private"); !strings.Contains(w.Body.String(), `"now":{`) || !strings.Contains(w.Body.String(), `"replaces":1`) {
+		t.Fatalf("the reviewer does not see both: %s", w.Body)
+	}
+	rev(`{"action":"approve","n":[2]}`)
+	s := get("n=1")
+	for _, w := range []string{`"n":1`, `"rev":2`, "not known", "the map does not show age", `"versions":[`} {
+		if !strings.Contains(s, w) {
+			t.Fatalf("version 2 lacks %s: %s", w, s)
+		}
+	}
+	if strings.Contains(s, "200 years") || strings.Count(get("bbox=14.6,47.5,14.7,47.7"), `"text"`) != 1 {
+		t.Fatalf("the superseded text is served: %s", s)
+	}
+	// written against an old version; the old text sent again; a number nobody has
+	for body, want := range map[string]string{
+		`{"replaces":1,"rev":1,"text":"Something else entirely."}`:                              "changed meanwhile",
+		`{"replaces":77,"text":"Something else entirely."}`:                                     "no published note",
+		`{"replaces":1,"id":"` + pnB + `","text":"Something else entirely."}`:                   "another place",
+		`{"id":"` + pnA + `","text":"A hut of 1893, trees 200 years old on the map."}`:          `"state":"known"`,
+		`{"replaces":1,"text":"A hut of 1893, age of the trees not known.","source":"Piel 45"}`: `"state":"known"`,
+	} {
+		if w, _ := pnDo(mux, "POST", "/api/v1/notes", body); !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s → %s", body, w.Body)
+		}
+	}
+	if _, m := pnDo(mux, "POST", "/api/v1/notes/mine", `{"receipt":"`+first+`"}`); m["notes"].([]interface{})[0].(map[string]interface{})["state"] != "replaced" {
+		t.Fatalf("the first sender: %v", m)
+	}
+	// revert and an operator's edit are versions, too; quiet is not
+	rev(`{"action":"revert","n":[1]}`)
+	if s := get("n=1"); !strings.Contains(s, `"rev":3`) || !strings.Contains(s, "200 years") || !strings.Contains(s, "back to version 1") {
+		t.Fatalf("revert: %s", s)
+	}
+	rev(`{"action":"edit","n":[1],"text":"A hut of 1893 and old trees.","why":"shorter"}`)
+	rev(`{"action":"edit","n":[1],"text":"A hut of 1893, and old trees.","quiet":true}`)
+	if s := get("n=1"); !strings.Contains(s, `"rev":4`) || !strings.Contains(s, "1893, and old") {
+		t.Fatalf("edit: %s", s)
+	}
+	// the first sender takes back every version made of their text; what is left waits for the operator
+	pnDo(mux, "POST", "/api/v1/notes/mine", `{"receipt":"`+first+`","withdraw":true}`)
+	if s := get("id=" + pnA); strings.Contains(s, "hut") {
+		t.Fatalf("still public: %s", s)
+	}
+	if w, _ := pnDo(mux, "GET", pnReview, "", tierHeader, "private"); !strings.Contains(w.Body.String(), "not known") || !strings.Contains(w.Body.String(), "was withdrawn") {
+		t.Fatalf("queue: %s", w.Body)
+	}
+	b, _ := os.ReadFile(placeNotesPath)
+	if bytes.Contains(b, []byte("200 years")) {
+		t.Fatal("a withdrawn text is still in the file")
+	}
+	rev(`{"action":"approve","n":[2]}`)
+	if rev(`{"action":"reject","n":[1]}`); strings.Contains(get("id="+pnA), "hut") {
+		t.Fatal("reject by number leaves a version")
+	}
+	if ns, _ := placeNotesQuery(placeNotes.db, ``); len(ns) != 0 {
+		t.Fatalf("rows left: %+v", ns)
+	}
+}
+
+// The same file delivered again: what changed is a correction of its note, the rest is known.
+func TestPlaceNotesMatch(t *testing.T) {
+	mux := placeNotesFixture(t)
+	file := func(a, b, c, opt string) string {
+		return `{"match":true` + opt + `,"notes":[{"bev_id":"` + pnA + `","text":"` + a + `"},{"bev_id":"` + pnA + `","text":"` + b + `"},{"bev_id":"` + pnB + `","text":"` + c + `"}]}`
+	}
+	const a, b, c = "Pasture since 1619, given up in 1896 or so.", "Quite another story about a bridge and its builder.", "The gorge was cut by the stream long ago."
+	send := func(body string) string {
+		w, _ := pnDo(mux, "POST", "/api/v1/notes", body, tierHeader, "private")
+		return w.Body.String()
+	}
+	send(file(a, b, c, ""))
+	pnDo(mux, "POST", pnReview, `{"action":"approve","n":[1,2]}`, tierHeader, "private")
+	b2, c2 := strings.Replace(b, "its builder", "its first builder", 1), strings.Replace(c, "long ago", "slowly", 1)
+	if s := send(file(a, b2, c2, `,"dry":true`)); !strings.Contains(s, `"replaces":2`) || strings.Count(s, `"now":{`) != 2 || !strings.Contains(s, `"known":1`) {
+		t.Fatalf("dry: %s", s)
+	}
+	if n := PlaceNotesStats()["pending"]; n != 1 {
+		t.Fatalf("a dry run wrote: %v", n)
+	}
+	send(file(a, b2, c2, ""))
+	ns, _ := placeNotesQuery(placeNotes.db, `WHERE status='pending' ORDER BY n`)
+	if len(ns) != 2 || ns[0].N != 3 || ns[0].Text != c2 || ns[1].Replaces != 2 || ns[1].Text != b2 {
+		t.Fatalf("queue: %+v", ns)
+	}
+	if s := send(file(a, b2, c2, "")); !strings.Contains(s, `"known":3`) {
+		t.Fatalf("again: %s", s)
+	}
+	// once the correction is published, the file from before it is old news, not a correction back
+	pnDo(mux, "POST", pnReview, `{"action":"approve","n":[`+fmt.Sprint(ns[1].N)+`]}`, tierHeader, "private")
+	if s := send(file(a, b, c2, "")); !strings.Contains(s, `"known":3`) {
+		t.Fatalf("the old file: %s", s)
+	}
+}
+
+// A store written before versions existed opens, keeps its numbers and is at version 1.
+func TestPlaceNotesMigrate(t *testing.T) {
+	mux := placeNotesFixture(t)
+	db, _ := sql.Open(sqliteTunedDriver, placeNotesPath)
+	for _, s := range []string{
+		`CREATE TABLE notes (n INTEGER PRIMARY KEY AUTOINCREMENT, topo_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+			lon REAL NOT NULL, lat REAL NOT NULL, near TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'pending', via TEXT NOT NULL DEFAULT 'api', day TEXT NOT NULL, decided TEXT NOT NULL DEFAULT '', receipt TEXT NOT NULL, acct TEXT NOT NULL DEFAULT '')`,
+		`INSERT INTO notes(n,topo_id,lon,lat,text,status,day,decided,receipt) VALUES(7,'` + pnA + `',14.62,47.6,'An old note.','approved','2026-12-01','2026-12-02','x')`,
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	PlaceNotesReload()
+	w, _ := pnDo(mux, "GET", "/api/v1/notes?n=7", "")
+	if s := w.Body.String(); !strings.Contains(s, `"rev":1`) || !strings.Contains(s, `"since":"2026-12-02"`) {
+		t.Fatalf("migrated: %s", s)
+	}
+}

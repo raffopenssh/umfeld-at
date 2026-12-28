@@ -11,20 +11,43 @@ scripts/notes                    what waits, flags first to look at
 scripts/notes approve 12 14-20   publish · `approve clean` = everything without a flag
 scripts/notes reject 13          delete (a published one, too) · edit 14 --text … · review = one by one
 scripts/notes import f.geojson   a delivered file into the queue (`--approve`: publish what has no flag)
+scripts/notes import f.geojson --dry      the same file with corrections: word diff against what is here, nothing written
+scripts/notes history 12 · revert 12 [1]  its versions with diffs · an earlier one again
 ```
 Live at once; a browser keeps a map answer ≤ 2 min. In a Shelley chat: "show me the waiting notes" → the same
 commands. How many wait: `place_notes` on `$P/api/v1/debug/inflight`. Read for: the right place (same-named
 places are the usual mistake), persons, parcel data, copied prose, working remarks of an agent.
 A flag never blocks, it only keeps a note out of `clean`.
 
+## Versions
+
+- A note keeps its number (`n`) and place for life; `rev` counts its versions. One version is public at a time.
+- A correction comes from a reader (*suggest a change*), the API (`replaces` + `rev`), a file sent again, or the
+  operator (`edit`, `revert`). All but the operator's wait for review; the public note stays as it is meanwhile.
+- `rev` is the version the writer had in front of them: not the current one any more → refused, *changed
+  meanwhile*. If the note changes while a correction waits, the review flags it.
+- Public: number of versions, days, and `why` in the words of whoever changed it. **Not** the old text — a
+  statement withdrawn as wrong should not stay citable. The operator sees all (`history`, with word diffs).
+- `edit --quiet` changes the current version in place (typo, or words that must not stay in the history).
+- Withdrawing deletes every version built on that sender's text. If the current one was theirs, the version
+  before it goes back to **review**, not to the map. `reject <number>` deletes the note with all versions.
+- **A file delivered again** (`import`): matched by place and wording (≥ half the words in common, most alike
+  first), so ids in the file are not needed; unchanged = known, changed = correction, and a text that was already
+  replaced stays known. A complete rewrite is not recognised and arrives as a new note. Safest is the round trip:
+  `export` carries `n` and `rev`, and `import` then knows exactly which note and version was edited. A place
+  missing from the file is not deleted.
+
+Table: one row per version, `head` = the number (row number of version 1), `status` pending | approved |
+superseded, unique index "one approved per head". A store from before versions is migrated on opening.
+
 ## API
 
 | Route | |
 |---|---|
 | `POST /api/v1/notes` | one note, `{"notes":[…]}` or a FeatureCollection (≤ 500, ≤ 1 MB) → 202, a state per note, one `receipt` |
-| `GET /api/v1/notes?bbox=\|id=\|lon=&lat=[&radius=]` | the published ones (`format=geojson`) |
+| `GET /api/v1/notes?bbox=\|id=\|lon=&lat=[&radius=]\|n=` | the published ones (`format=geojson`); `n=` with `versions[]` |
 | `POST /api/v1/notes/mine` | receipt in the body or an issued key in the header → state, `withdraw:true` |
-| `$P/api/v1/notes/review` | private tier: list, approve, edit, reject |
+| `$P/api/v1/notes/review` | private tier: list, approve, edit, reject, revert |
 
 Also: `notes[]` on `/toponyms/{id}`; `/toponyms/view` rows end in `row, notes` and give a noted name priority.
 
@@ -46,6 +69,9 @@ day or reporter id; no text in the journal (`TestPlaceNotesPrivacy`). Rejected, 
 - Tap / click a name → its cell is pinned, the card says what the place is, then the note (four lines, *read on*),
   sources underneath. Hover peeks. A **noted** name goes ahead of a tree under it; one without a note does not.
   Tapping it again lets go.
+- The name a card speaks of is drawn full and bold from the tap until the card goes (`nbMark`).
+- *suggest a change* under an unfolded note: its words in the box, a line for the why; *version 2 · day · why* under
+  the sources of a changed one.
 - *add a note* for the name, *add a note to this spot* for the tapped coordinate. The draft survives a closed
   card; sending goes through the outbox core of the tree reports (`neg-nq`), receipts stay in `neg-nb`:
   *yours · waiting for review · take back*.

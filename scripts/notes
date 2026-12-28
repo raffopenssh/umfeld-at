@@ -9,15 +9,21 @@ live at once (browsers keep a map's answer for up to 2 minutes).
   notes published                what is public
   notes show <n>                 one note, whole
   notes approve <n>… | clean     publish; `clean` = every waiting note without a flag
-  notes reject <n>…              delete (works on a published note, too)
-  notes edit <n> [--text T] [--source S] [--title T]    shorten / correct; stays where it is
+  notes reject <n>…              delete (a correction alone; a published note with all its versions)
+  notes edit <n> [--text T] [--source S] [--title T] [--why W] [--quiet]
+                                 correct; on a published note this is a new version (--quiet: in place, for a typo)
+  notes history <n>              every version, what changed, when and why
+  notes revert <n> [rev]         the version before (or that one) again, as a new version
   notes review                   one by one: a(pprove) r(eject) e(dit) s(kip) q(uit)
-  notes import <file.geojson|json> [--approve]   put a file in the queue; --approve publishes what has no flag
-  notes export                   the published notes as GeoJSON
+  notes import <file.geojson|json> [--dry] [--why W] [--approve]
+                                 a file into the queue. Sent again after corrections: what changed becomes a new
+                                 version of its note, the rest is known. --dry shows the differences and writes
+                                 nothing; --approve publishes what has no flag
+  notes export                   the published notes as GeoJSON, with number and version: edit it, import it
 
 <n> takes ranges: 12 14 20-31. `no source` alone is a hint, not a flag. --json for machines.
 """
-import json, os, re, subprocess, sys, tempfile, textwrap, urllib.error, urllib.request
+import difflib, json, os, re, subprocess, sys, tempfile, textwrap, urllib.error, urllib.request
 
 ENV = os.environ.get("ACCT_ENV", "/etc/umfeld-at.env")
 
@@ -81,18 +87,82 @@ def flags(n):
     return [f for f in n.get("flags", []) if f != "no source"]
 
 
+TTY = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+
+
+def diff(a, b):
+    """word diff on one paragraph: [-gone-] {+new+}, in colour on a terminal; long equal runs are cut"""
+    a, b, out = (a or "").split(), (b or "").split(), []
+    ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    for i, (op, i1, i2, j1, j2) in enumerate(ops):
+        if op == "equal":
+            w = a[i1:i2]
+            head, tail = (0 if i == 0 else 8), (0 if i == len(ops) - 1 else 8)
+            if len(w) > head + tail + 4:
+                w = w[:head] + ["…"] + (w[-tail:] if tail else [])
+            out += w
+            continue
+        if i2 > i1:
+            t = " ".join(a[i1:i2])
+            out.append("\033[31;9m%s\033[0m" % t if TTY else "[-%s-]" % t)
+        if j2 > j1:
+            t = " ".join(b[j1:j2])
+            out.append("\033[32m%s\033[0m" % t if TTY else "{+%s+}" % t)
+    return " ".join(out)
+
+
+def para(s):
+    print(textwrap.fill(s, 100, initial_indent="    ", subsequent_indent="    ", break_long_words=False, break_on_hyphens=False))
+
+
+def changes(old, new):
+    for f in ("title", "text", "source"):
+        if (old.get(f) or "") != (new.get(f) or ""):
+            para(("" if f == "text" else f + ": ") + diff(old.get(f), new.get(f)))
+
+
 def show(n, whole=False):
     where = n.get("name") or n.get("title") or "spot"
     if not n.get("id"):
         where += " (near %s, %.5f %.5f)" % (n.get("near", "?"), n["lat"], n["lon"])
     extra = ["%s · %s" % (n["day"], n["via"])] + (["account"] if n.get("account") else []) + (["%d published here" % n["others"]] if n.get("others") else [])
+    if n.get("replaces"):
+        extra.insert(0, "correction of #%d" % n["replaces"])
+    elif n.get("rev", 0) > 1:
+        extra.append("version %d" % n["rev"])
     print("#%d  %s  [%s]" % (n["n"], where, " · ".join(extra)))
+    if n.get("why"):
+        para("why: " + n["why"])
+    if n.get("now"):
+        changes(n["now"], n)
+        for f in n.get("flags", []):
+            print("    ! " + f)
+        print()
+        return
     text = n["text"] if whole or len(n["text"]) < 260 else n["text"][:250] + " …"
     print(textwrap.fill(text, 100, initial_indent="    ", subsequent_indent="    "))
     if n.get("source"):
         print(textwrap.fill("sources: " + n["source"], 100, initial_indent="    ", subsequent_indent="    "))
     for f in n.get("flags", []):
         print("    ! " + f)
+    print()
+
+
+def history(n):
+    vs = call("GET", "/review?n=%d" % n)["notes"]
+    vs = [x for x in vs if x.get("versions")]
+    if not vs:
+        die("no published note #%d" % n)
+    print("#%d  %s" % (n, vs[0].get("name") or vs[0].get("title") or "spot"))
+    vs = vs[0]["versions"]
+    for i, v in enumerate(vs):
+        print("  version %d · %s%s%s" % (v["rev"], v["since"], " · current" if v.get("current") else "", " · " + v["why"] if v.get("why") else ""))
+        if i + 1 < len(vs):
+            changes(vs[i + 1], v)
+        else:
+            para(v["text"])
+            if v.get("source"):
+                para("sources: " + v["source"])
     print()
 
 
@@ -108,14 +178,14 @@ def act(action, ns, **kw):
     return done
 
 
-def edit_in_editor(n):
+def edit_in_editor(n, **kw):
     with tempfile.NamedTemporaryFile("w+", suffix=".txt") as f:
         f.write(n["text"] + "\n\nsources: " + n.get("source", "") + "\n")
         f.flush()
         subprocess.call([os.environ.get("EDITOR", "vi"), f.name])
         s = open(f.name).read()
     text, _, src = s.rpartition("\nsources:")
-    act("edit", [n["n"]], text=text or s, source=src.strip())
+    act("edit", [n["n"]], text=text or s, source=src.strip(), **kw)
 
 
 def review():
@@ -137,22 +207,51 @@ def review():
                 break
 
 
-def do_import(path, approve):
+def do_import(path, approve, dry, why):
     d = json.load(open(path))
     items = d.get("features") if d.get("type") == "FeatureCollection" else d.get("notes", [d])
     key = "features" if d.get("type") == "FeatureCollection" else "notes"
+    published = {n["n"]: n for n in call("GET", "/review?status=approved")["notes"]}
+    send = []
+    for it in items:  # from `notes export`: the number says which note it is, the version which one was edited
+        p = dict(it.get("properties") or {}) if key == "features" else dict(it)
+        n, same = p.pop("n", None), 0
+        if n is not None and p.get("rev"):
+            cur = published.get(n)
+            same = cur and all((cur.get(f) or "") == " ".join((p.get(f) or "").split()) for f in ("text", "source", "title"))
+            if cur and not same:
+                p["replaces"] = n
+                if p.get("why") == cur.get("why"):
+                    p.pop("why", None)  # the reason of the version before
+        if same:
+            continue
+        if not p.get("replaces"):
+            p.pop("rev", None)
+            p.pop("why", None)
+        send.append(dict(it, properties=p) if key == "features" else p)
     got = []
-    for i in range(0, len(items), 400):
-        body = {key: items[i:i + 400]}
+    for i in range(0, len(send), 400):
+        body = {key: send[i:i + 400], "match": True, "dry": dry}
+        if why:
+            body["why"] = why
         if key == "features":
             body["type"] = "FeatureCollection"
         got += call("POST", "", body)["notes"]
+    waiting = [g for g in got if g["state"] == "waiting"]
     for g in got:
         if g["state"] == "refused":
             print("refused  %s: %s" % (g.get("name", g.get("id", "?")), g["error"]))
-    new = {g["n"] for g in got if g.get("n") and g["state"] == "waiting"}
-    print("%d in the file · %d new · %d known already · %d refused" % (len(got), len(new), sum(g["state"] == "known" for g in got), sum(g["state"] == "refused" for g in got)))
-    if approve:
+    for g in waiting:
+        if g.get("now"):
+            print("%s  %s" % ("correction of #%d" % g["replaces"] if g.get("replaces") else "waiting note rewritten", g.get("name", "")))
+            changes(g["now"], g["new"])
+    fixes = [g for g in waiting if g.get("replaces")]
+    again = [g for g in waiting if g.get("now") and not g.get("replaces")]
+    print("%d in the file · %d corrections · %d waiting ones rewritten · %d new · %d known already · %d refused%s" % (
+        len(items), len(fixes), len(again), len(waiting) - len(fixes) - len(again), len(items) - len(send) + sum(g["state"] == "known" for g in got),
+        sum(g["state"] == "refused" for g in got), " — dry run, nothing written" if dry else ""))
+    new = {g["n"] for g in waiting if g.get("n")} - {g.get("n") for g in again}
+    if approve and not dry:
         ok = [n["n"] for n in pending() if n["n"] in new and not flags(n)]
         print("%d published · %d wait for a look (notes)" % (act("approve", ok) if ok else 0, len(new) - len(ok)))
 
@@ -180,26 +279,41 @@ def main():
     elif cmd in ("approve", "reject"):
         print("%d %s" % (act(cmd, numbers(rest)), {"approve": "published", "reject": "deleted"}[cmd]))
     elif cmd == "edit":
-        kw, ns = {}, []
+        kw, opt, ns = {}, {}, []
         while rest:
             x = rest.pop(0)
-            if x in ("--text", "--source", "--title"):
+            if x == "--quiet":
+                opt["quiet"] = True
+            elif x == "--why":
+                opt["why"] = rest.pop(0) if rest else die(x + " needs a value", 2)
+            elif x in ("--text", "--source", "--title"):
                 kw[x[2:]] = rest.pop(0) if rest else die(x + " needs a value", 2)
             else:
                 ns.append(x)
         ns = numbers(ns)
         if kw:
-            act("edit", ns, **kw)
+            act("edit", ns, **kw, **opt)
         else:
-            edit_in_editor(call("GET", "/review?n=%d" % ns[0])["notes"][0])
+            edit_in_editor(call("GET", "/review?n=%d" % ns[0])["notes"][0], **opt)
         show(call("GET", "/review?n=%d" % ns[0])["notes"][0], True)
+    elif cmd == "history":
+        history(numbers(rest)[0])
+    elif cmd == "revert" and rest:
+        n = numbers(rest)
+        act("revert", n[:1], rev=n[1] if len(n) > 1 else 0)
+        history(n[0])
     elif cmd == "review":
         review()
     elif cmd == "import" and rest:
-        do_import([x for x in rest if not x.startswith("--")][0], "--approve" in rest)
+        why = ""
+        if "--why" in rest:
+            i = rest.index("--why")
+            why = rest[i + 1] if len(rest) > i + 1 else die("--why needs a value", 2)
+            del rest[i:i + 2]
+        do_import([x for x in rest if not x.startswith("--")][0], "--approve" in rest, "--dry" in rest, why)
     elif cmd == "export":
         ns = call("GET", "/review?status=approved")["notes"]
-        keep = ("n", "id", "name", "title", "near", "text", "source", "lang", "since")
+        keep = ("n", "id", "name", "title", "near", "text", "source", "lang", "since", "rev", "changed", "why")
         print(json.dumps({"type": "FeatureCollection", "license": "CC-BY-4.0", "features": [
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [n["lon"], n["lat"]]}, "properties": {k: n[k] for k in keep if k in n}} for n in ns]}, ensure_ascii=False, indent=1))
     else:

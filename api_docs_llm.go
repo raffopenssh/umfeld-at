@@ -194,7 +194,7 @@ Worked example — "trees of 40 m and more in the Bewahrungszone of Nationalpark
   GET /api/v1/osm/point?lon=&lat=     distances to road, rail, transit, water, settlement + remoteness 0–100
   GET /api/v1/osm/geometry?bbox=w,s,e,n[&cat=road,rail,water,water_area,transit,place][&major=1]      raw OSM geometry as GeoJSON
   GET /api/v1/toponyms/near?lon=&lat=[&radius=] · /search?q= · /{id} · /api/v1/kg/{kg}/toponyms       233 k official names (BEV)
-  GET /api/v1/notes?bbox=|id=|lon=&lat=     notes on places · POST /api/v1/notes {"id"|"lon","lat","text","source"} suggests one (a person reads it first; receipt to follow or withdraw)
+  GET /api/v1/notes?bbox=|id=|lon=&lat=     notes on places · POST /api/v1/notes {"id"|"lon","lat","text","source"} suggests one (a person reads it first; receipt to follow or withdraw; {"replaces":n,"rev"} = a correction)
   GET /api/v1/legal/kg/{kg} · /legal/search?q=|context=                                              Landesrecht (RIS) naming land in a KG
   GET /api/v1/search/address_osm?q=    Nominatim (1 req/s)
   Every answer names its source: meta.license / attribution in the body, X-Data-Attribution in the header — keep it with the data.

@@ -8,7 +8,7 @@ import (
 
 // TestGlyphPlace: the pure parts of the notes on places, and the hooks in the page that lead to them.
 func TestGlyphPlace(t *testing.T) {
-	for _, w := range []string{"nbTap(e,p,true)", "nbTap(e,p,false)", "nbFree(p)", "nbHover(e,p)", "nbSync()", "s+=nbCard(", "headers:obHdr(it)", "tn.L=L", "p.nn?'<tspan"} {
+	for _, w := range []string{"nbTap(e,p,true)", "nbTap(e,p,false)", "nbFree(p)", "nbHover(e,p)", "nbSync()", "s+=nbCard(", "headers:obHdr(it)", "tn.L=L", "nbMark()", "b.replaces=o.n;b.rev=o.rev", "p.nn?'<tspan"} {
 		if !strings.Contains(neGlyphScript, w) {
 			t.Errorf("page wiring lost: %s", w)
 		}

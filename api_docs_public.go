@@ -363,12 +363,18 @@ GET /api/v1/toponyms/search?q=Lignitzalpe[&layer=&kg=&gemeinde=&district=&state=
 A short plain text on what is worth knowing about a place: history, use, the origin of a name. Pinned to an
 official name or to ANY coordinate in Austria. A person reads every suggestion before it is shown.
 GET  /api/v1/notes?bbox=w,s,e,n | ?id={toponym id} | ?lon=&lat=[&radius=]  [&format=geojson]      published notes
+GET  /api/v1/notes?n=12   one note + versions[] {rev, since, why, current}; a note keeps its number, rev counts its versions
 POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang":"de"}
                           {"lon":14.6,"lat":47.6,"title":"old lime kiln","text":"…"}      any spot
                           {"notes":[…]} or a GeoJSON FeatureCollection (points, the same fields as properties): up to 500
+                          {"replaces":12,"rev":1,"text":"…","source":"…","why":"what changed"}      a correction
     → 202 {notes:[{n, id, name, state, error?}], receipt}; state = waiting | published | known | refused.
     text 8–1500 characters, plain; source ≤ 400; title ≤ 80 (bare spots). Prefer id over lon/lat when the
     place has a name: find it with /toponyms/near or /search and check gemeinde — same-named places are common.
+    A correction becomes the next version once a person has read it; until then the note stays as it is. Send the
+    WHOLE new text and source, and the rev you read: if the note has changed since, it is refused with
+    "changed meanwhile" — read it again. Place, title and language are kept. why ≤ 200, shown with the note.
+    Do not send a second note to correct a first one.
     Header X-Idem: 16–64 random characters of yours = the receipt; repeating the POST with it adds nothing.
     X-Export-Key (header only) lifts the hourly limits; with an issued key the key alone manages the notes.
 POST /api/v1/notes/mine   {"receipt":"…"[,"n":12][,"withdraw":true]}      where is it now; take it back

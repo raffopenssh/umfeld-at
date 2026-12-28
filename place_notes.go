@@ -2,7 +2,7 @@
 // coordinate in Austria. Anybody may suggest one, nobody but the operator publishes one.
 //
 //	POST /api/v1/notes            suggest: one note, {"notes":[…]} or a GeoJSON FeatureCollection → 202, a receipt
-//	GET  /api/v1/notes?bbox=|id=|lon=&lat=[&radius=]   what is published (json | geojson)
+//	GET  /api/v1/notes?bbox=|id=|lon=&lat=[&radius=]|n=   what is published (json | geojson); n= with its versions
 //	POST /api/v1/notes/mine       the sender's side: {"receipt":…} or an issued key in the header → state, withdraw
 //	     /api/v1/notes/review     PRIVATE tier: list · approve · edit · reject (scripts/notes is the client)
 //
@@ -12,6 +12,11 @@
 // on the row (accounts.go), so the key alone lists and withdraws what it sent; a free key lifts the limits
 // and leaves nothing behind, like everywhere else (free_key.go). Rejected, withdrawn and unreviewed-for-90-days
 // rows are DELETED and overwritten (secure_delete, rollback journal), not flagged.
+//
+// Versions. A note keeps its number for life; a correction ({"replaces":n,…}, an operator's edit, a revert) is a
+// new row that waits like any suggestion and, once approved, supersedes the one before it: `head` = the number,
+// `rev` = 1, 2, 3 …, one approved row per head. A superseded text is kept for the operator (diff, revert) and not
+// served: the public sees that there were versions, when and why, but not a statement that was found wrong.
 //
 // Store: data/place_notes.db — its own file, because data/toponyms.db is replaced whole by every import.
 // A toponym note hangs on the BEV GLOBALID, which survives imports; its position is read from the live index.
@@ -50,6 +55,7 @@ const (
 	placeNoteTextMin    = 8
 	placeNoteSourceMax  = 400
 	placeNoteTitleMax   = 80
+	placeNoteWhyMax     = 200
 	placeNoteBatch      = 500
 	placeNoteBody       = 1 << 20
 	placeNotePerPlace   = 20 // waiting at one anchor
@@ -74,11 +80,18 @@ type placeNote struct {
 	Text     string  `json:"text"`
 	Source   string  `json:"source,omitempty"`
 	Lang     string  `json:"lang,omitempty"`
-	Since    string  `json:"since,omitempty"` // day of publication
-	Row      uint32  `json:"row,omitempty"`   // the toponym in the live index (= /toponyms/view row), 0 = none
+	Since    string  `json:"since,omitempty"`    // day of first publication
+	Rev      int     `json:"rev,omitempty"`      // version, from 1; 0 = never published
+	Changed  string  `json:"changed,omitempty"`  // day this version was published, from version 2 on
+	Why      string  `json:"why,omitempty"`      // what this version changed, in the words of who changed it
+	Replaces int64   `json:"replaces,omitempty"` // a waiting correction: the number of the note it is for
+	Row      uint32  `json:"row,omitempty"`      // the toponym in the live index (= /toponyms/view row), 0 = none
 	status   string
 	day, via string
 	acct     string
+	head     int64 // the note this row is a version of (= its own row number for a first version)
+	base     int   // the version a correction was written against, 0 = not said
+	receipt  string
 }
 
 var placeNotes struct {
@@ -161,12 +174,14 @@ func placeNoteRefuse(n *placeNote) string {
 		return "source: ≤ " + strconv.Itoa(placeNoteSourceMax) + " characters"
 	case c(n.Title) > placeNoteTitleMax:
 		return "title: ≤ " + strconv.Itoa(placeNoteTitleMax) + " characters"
+	case c(n.Why) > placeNoteWhyMax:
+		return "why: ≤ " + strconv.Itoa(placeNoteWhyMax) + " characters"
 	case n.Lang != "" && !placeNoteLangRe.MatchString(n.Lang):
 		return "lang: a two- or three-letter code"
-	case placeNoteURLRe.MatchString(n.Text + " " + n.Title):
+	case placeNoteURLRe.MatchString(n.Text + " " + n.Title + " " + n.Why):
 		return "links belong in source, not in text"
 	}
-	all := n.Title + "\n" + n.Text + "\n" + n.Source
+	all := n.Title + "\n" + n.Text + "\n" + n.Source + "\n" + n.Why
 	if placeNoteMailRe.MatchString(all) || placeNoteTelRe.MatchString(all) {
 		return "no mail addresses or phone numbers — notes are public"
 	}
@@ -179,7 +194,7 @@ func placeNoteRefuse(n *placeNote) string {
 // placeNoteFlags — what the reviewer should look at.
 func placeNoteFlags(n *placeNote) []string {
 	var f []string
-	all := n.Title + "\n" + n.Text + "\n" + n.Source
+	all := n.Title + "\n" + n.Text + "\n" + n.Source + "\n" + n.Why
 	for _, w := range placeNoteWorkRe.FindAllString(all, 3) {
 		f = append(f, "working remark: "+w)
 	}
@@ -224,7 +239,9 @@ func placeNotesOpenLocked() (*sql.DB, error) {
 			text TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT '',
 			status TEXT NOT NULL DEFAULT 'pending', via TEXT NOT NULL DEFAULT 'api',
 			day TEXT NOT NULL, decided TEXT NOT NULL DEFAULT '',
-			receipt TEXT NOT NULL, acct TEXT NOT NULL DEFAULT '')`,
+			receipt TEXT NOT NULL, acct TEXT NOT NULL DEFAULT '',
+			head INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 0, base INTEGER NOT NULL DEFAULT 0,
+			why TEXT NOT NULL DEFAULT '', first TEXT NOT NULL DEFAULT '')`,
 		`CREATE INDEX IF NOT EXISTS notes_receipt ON notes(receipt)`,
 		`CREATE INDEX IF NOT EXISTS notes_acct ON notes(acct) WHERE acct <> ''`,
 		`CREATE INDEX IF NOT EXISTS notes_topo ON notes(topo_id)`,
@@ -234,8 +251,44 @@ func placeNotesOpenLocked() (*sql.DB, error) {
 			return nil, err
 		}
 	}
+	if err := placeNotesMigrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	placeNotes.db = db
 	return db, nil
+}
+
+// placeNotesMigrate — a store from before versions: every note is its own head, a published one is version 1.
+func placeNotesMigrate(db *sql.DB) error {
+	var has int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name='head'`).Scan(&has); err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var do []string
+	if has == 0 {
+		do = []string{
+			`ALTER TABLE notes ADD COLUMN head INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE notes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE notes ADD COLUMN base INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE notes ADD COLUMN why TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE notes ADD COLUMN first TEXT NOT NULL DEFAULT ''`,
+			`UPDATE notes SET head=n`,
+			`UPDATE notes SET rev=1, first=decided WHERE status='approved'`,
+		}
+	}
+	for _, s := range append(do, `CREATE INDEX IF NOT EXISTS notes_head ON notes(head)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS notes_current ON notes(head) WHERE status='approved'`) {
+		if _, err := tx.Exec(s); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func placeNotesDB() (*sql.DB, error) {
@@ -244,9 +297,13 @@ func placeNotesDB() (*sql.DB, error) {
 	return placeNotesOpenLocked()
 }
 
-const placeNoteCols = `n, topo_id, name, title, lon, lat, near, text, source, lang, status, via, day, decided, acct`
+const placeNoteCols = `n, topo_id, name, title, lon, lat, near, text, source, lang, status, via, day, decided, acct, head, rev, base, why, first, receipt`
 
-func placeNotesQuery(db *sql.DB, where string, args ...interface{}) ([]placeNote, error) {
+type placeQuerier interface {
+	Query(string, ...interface{}) (*sql.Rows, error)
+}
+
+func placeNotesQuery(db placeQuerier, where string, args ...interface{}) ([]placeNote, error) {
 	rows, err := db.Query(`SELECT `+placeNoteCols+` FROM notes `+where, args...)
 	if err != nil {
 		return nil, err
@@ -255,8 +312,18 @@ func placeNotesQuery(db *sql.DB, where string, args ...interface{}) ([]placeNote
 	var out []placeNote
 	for rows.Next() {
 		var n placeNote
-		if err := rows.Scan(&n.N, &n.TopoID, &n.Name, &n.Title, &n.Lon, &n.Lat, &n.Near, &n.Text, &n.Source, &n.Lang, &n.status, &n.via, &n.day, &n.Since, &n.acct); err != nil {
+		var decided string
+		if err := rows.Scan(&n.N, &n.TopoID, &n.Name, &n.Title, &n.Lon, &n.Lat, &n.Near, &n.Text, &n.Source, &n.Lang, &n.status, &n.via, &n.day, &decided, &n.acct,
+			&n.head, &n.Rev, &n.base, &n.Why, &n.Since, &n.receipt); err != nil {
 			return nil, err
+		}
+		if n.Rev > 1 {
+			n.Changed = decided
+		}
+		if n.status == "approved" {
+			n.N = n.head // a published note is known by its number, whichever version it is in
+		} else if n.head != n.N {
+			n.Replaces = n.head
 		}
 		out = append(out, n)
 	}
@@ -351,7 +418,7 @@ func PlaceNotesReload() {
 			log.Printf("📝 notes: %d unreviewed for %d days, deleted", k, placeNoteExpireDays)
 		}
 	}
-	pub, err := placeNotesQuery(db, `WHERE status='approved' ORDER BY n LIMIT ?`, placeNotePubMax)
+	pub, err := placeNotesQuery(db, `WHERE status='approved' ORDER BY head LIMIT ?`, placeNotePubMax)
 	if err != nil {
 		log.Printf("📝 notes: read: %v", err)
 		return
@@ -362,7 +429,7 @@ func PlaceNotesReload() {
 	byID, byRow, size := map[string][]int{}, map[uint32]uint8{}, 0
 	for i := range pub {
 		n := &pub[i]
-		size += len(n.Text) + len(n.Source) + len(n.Name) + len(n.Title) + len(n.Near) + 260
+		size += len(n.Text) + len(n.Source) + len(n.Name) + len(n.Title) + len(n.Near) + len(n.Why) + 340
 		if n.TopoID == "" {
 			continue
 		}
@@ -492,6 +559,9 @@ type placeIn struct {
 	Sources  string   `json:"sources"`
 	Lang     string   `json:"lang"`
 	Language string   `json:"language"`
+	Replaces int64    `json:"replaces"`
+	Rev      int      `json:"rev"`
+	Why      string   `json:"why"`
 }
 
 func placeFirst(s ...string) string {
@@ -504,7 +574,7 @@ func placeFirst(s ...string) string {
 }
 
 // placeNoteParse — a note, {"notes":[…]} or a FeatureCollection of points → items.
-func placeNoteParse(raw []byte) (items []placeIn, via string, err error) {
+func placeNoteParse(raw []byte) (items []placeIn, match placeMatch, why string, err error) {
 	var env struct {
 		Type     string            `json:"type"`
 		Notes    []json.RawMessage `json:"notes"`
@@ -516,19 +586,21 @@ func placeNoteParse(raw []byte) (items []placeIn, via string, err error) {
 				Coordinates json.RawMessage `json:"coordinates"`
 			} `json:"geometry"`
 		} `json:"features"`
-		Via string `json:"via"`
+		Match bool   `json:"match"`
+		Dry   bool   `json:"dry"`
+		Why   string `json:"why"`
 	}
 	if err = json.Unmarshal(raw, &env); err != nil {
-		return nil, "", errors.New("body must be JSON: a note, {\"notes\":[…]} or a GeoJSON FeatureCollection")
+		return nil, match, "", errors.New("body must be JSON: a note, {\"notes\":[…]} or a GeoJSON FeatureCollection")
 	}
-	via = env.Via
+	match, why = placeMatch{env.Match, env.Dry}, env.Why
 	switch {
 	case env.Type == "FeatureCollection":
 		for i, f := range env.Features {
 			var it placeIn
 			if len(f.Properties) > 0 {
 				if e := json.Unmarshal(f.Properties, &it); e != nil {
-					return nil, "", fmt.Errorf("features[%d].properties: id, name, title, text, source, lang are strings", i)
+					return nil, match, "", fmt.Errorf("features[%d].properties: id, name, title, text, source, lang are strings", i)
 				}
 			}
 			if it.ID == "" && it.BevID == "" {
@@ -540,7 +612,7 @@ func placeNoteParse(raw []byte) (items []placeIn, via string, err error) {
 			if f.Geometry != nil {
 				var c []float64
 				if f.Geometry.Type != "Point" || json.Unmarshal(f.Geometry.Coordinates, &c) != nil || len(c) < 2 {
-					return nil, "", fmt.Errorf("features[%d]: geometry must be a Point", i)
+					return nil, match, "", fmt.Errorf("features[%d]: geometry must be a Point", i)
 				}
 				it.Lon, it.Lat = &c[0], &c[1]
 			}
@@ -550,27 +622,35 @@ func placeNoteParse(raw []byte) (items []placeIn, via string, err error) {
 		for i, b := range env.Notes {
 			var it placeIn
 			if e := json.Unmarshal(b, &it); e != nil {
-				return nil, "", fmt.Errorf("notes[%d]: %v", i, e)
+				return nil, match, "", fmt.Errorf("notes[%d]: %v", i, e)
 			}
 			items = append(items, it)
 		}
 	default:
 		var it placeIn
 		if e := json.Unmarshal(raw, &it); e != nil {
-			return nil, "", errors.New("id, name, title, text, source, lang are strings; lon, lat are numbers")
+			return nil, match, "", errors.New("id, name, title, text, source, lang are strings; lon, lat are numbers")
 		}
 		items = []placeIn{it}
 	}
-	return items, via, nil
+	return items, match, why, nil
 }
 
 type placeOut struct {
 	N     int64  `json:"n,omitempty"`
 	ID    string `json:"id,omitempty"`
 	Name  string `json:"name,omitempty"`
-	State string `json:"state"` // waiting · published · known (the same words are here already) · refused
+	State string `json:"state"` // waiting · published · replaced · known (the same words are here already) · refused
 	Error string `json:"error,omitempty"`
+
+	Replaces int64      `json:"replaces,omitempty"`
+	Now      *placeNote `json:"now,omitempty"` // match mode: what the note says today …
+	New      *placeNote `json:"new,omitempty"` // … and what it would say
 }
+
+// placeMatch — the operator's re-delivery of a file ("match" on the private tier, scripts/notes import): an item
+// without a number that says nearly the same as a note at its place is a correction of that note.
+type placeMatch struct{ on, dry bool }
 
 func handlePlaceNotes(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -606,7 +686,7 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "body too large (≤ 1 MB)", http.StatusRequestEntityTooLarge)
 		return
 	}
-	items, via, err := placeNoteParse(raw)
+	items, match, why, err := placeNoteParse(raw)
 	if err != nil {
 		apiError(w, err.Error(), 400)
 		return
@@ -621,6 +701,15 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := placeNoteWho(r)
+	if !who.priv {
+		match = placeMatch{}
+	}
+	if why != "" {
+		for i := range items {
+			items[i].Why = placeFirst(items[i].Why, why)
+		}
+	}
+	via := "import"
 	receipt := strings.TrimSpace(r.Header.Get("X-Idem"))
 	if receipt != "" && !placeReceiptRe.MatchString(receipt) {
 		apiError(w, "X-Idem: 16–64 random characters of A–Z a–z 0–9 - _", 400)
@@ -636,7 +725,7 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Idem-Replayed", "1")
 			out := make([]placeOut, len(old))
 			for i, n := range old {
-				out[i] = placeOut{N: n.N, ID: n.TopoID, Name: placeFirst(n.Name, n.Title), State: placeState(n.status)}
+				out[i] = placeOut{N: n.N, ID: n.TopoID, Name: placeFirst(n.Name, n.Title), State: placeState(n.status), Replaces: n.Replaces}
 			}
 			placeNoteAnswer(w, who, receipt, out)
 			return
@@ -672,10 +761,8 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		if s := r.Header.Get("Sec-Fetch-Site"); s == "same-origin" {
 			via = "page"
 		}
-	} else {
-		via = "import"
 	}
-	out, stored, err := placeNotesInsert(db, items, placeNoteHash(receipt), who.acct, via)
+	out, stored, err := placeNotesInsert(db, items, placeNoteHash(receipt), who.acct, via, match)
 	if err != nil {
 		log.Printf("📝 notes: write failed") // the error may quote a value
 		apiError(w, "could not be stored — nothing was kept, please try again", 500)
@@ -694,8 +781,11 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func placeState(status string) string {
-	if status == "approved" {
+	switch status {
+	case "approved":
 		return "published"
+	case "superseded":
+		return "replaced"
 	}
 	return "waiting"
 }
@@ -724,7 +814,7 @@ func placeNoteAnswer(w http.ResponseWriter, who placeWho, receipt string, out []
 	writeJSON(w, code, m)
 }
 
-func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string) ([]placeOut, int, error) {
+func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string, match placeMatch) ([]placeOut, int, error) {
 	var ids []string
 	for _, it := range items {
 		if id := placeTopoID(placeFirst(it.ID, it.BevID)); id != "" {
@@ -735,17 +825,26 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 	if err != nil {
 		return nil, 0, err
 	}
+	current := map[int64]*placeNote{}
+	placeNotes.RLock()
+	for i := range placeNotes.pub {
+		current[placeNotes.pub[i].N] = &placeNotes.pub[i] // read-only, replaced whole
+	}
+	placeNotes.RUnlock()
 	out := make([]placeOut, len(items))
 	notes := make([]placeNote, len(items))
 	for i, it := range items {
 		n := placeNote{TopoID: placeTopoID(placeFirst(it.ID, it.BevID)), Title: placeNoteClean(it.Title), Text: placeNoteClean(placeFirst(it.Text, it.Note, it.History)),
-			Source: placeNoteClean(placeFirst(it.Source, it.Sources)), Lang: strings.ToLower(strings.TrimSpace(placeFirst(it.Lang, it.Language)))}
+			Source: placeNoteClean(placeFirst(it.Source, it.Sources)), Lang: strings.ToLower(strings.TrimSpace(placeFirst(it.Lang, it.Language))),
+			Why: placeNoteClean(it.Why), Replaces: it.Replaces, base: it.Rev}
 		if n.Source == "" {
 			n.Text, n.Source = placeNoteSplit(n.Text)
 		}
 		bad := placeNoteRefuse(&n)
 		switch {
 		case bad != "":
+		case n.Replaces != 0:
+			bad = placeCorrects(&n, current[n.Replaces])
 		case n.TopoID != "":
 			t, ok := topos[n.TopoID]
 			if !ok {
@@ -781,23 +880,34 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 			}
 			n.Near = name
 		}
-		out[i] = placeOut{ID: n.TopoID, Name: placeFirst(n.Name, n.Title), State: "waiting"}
+		out[i] = placeOut{ID: n.TopoID, Name: placeFirst(n.Name, n.Title), State: "waiting", Replaces: n.Replaces}
 		if bad != "" {
 			out[i].State, out[i].Error = "refused", bad
 		}
 		notes[i] = n
+	}
+	fix := map[int]int64{} // match mode: item → the waiting row it rewrites
+	if match.on {
+		if fix, err = placeNotesMatch(db, notes, out, current); err != nil {
+			return nil, 0, err
+		}
+	}
+	for i := range notes {
+		if notes[i].Replaces == 0 {
+			notes[i].Why = "" // a first version changes nothing
+		}
 	}
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, 0, err
 	}
 	defer tx.Rollback()
-	dup, err := tx.Prepare(`SELECT status, text FROM notes WHERE topo_id=? AND (topo_id<>'' OR (lon=? AND lat=?))`)
+	dup, err := tx.Prepare(`SELECT status, text, source, title, head FROM notes WHERE topo_id=? AND (topo_id<>'' OR (lon=? AND lat=?))`)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer dup.Close()
-	ins, err := tx.Prepare(`INSERT INTO notes(topo_id,name,title,lon,lat,near,text,source,lang,via,day,receipt,acct) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	ins, err := tx.Prepare(`INSERT INTO notes(topo_id,name,title,lon,lat,near,text,source,lang,via,day,receipt,acct,head,base,why) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -814,11 +924,16 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 		}
 		wait := 0
 		for rows.Next() {
-			var st, tx string
-			if rows.Scan(&st, &tx) != nil {
+			var st, text, source, title string
+			var head int64
+			if rows.Scan(&st, &text, &source, &title, &head) != nil {
 				continue
 			}
-			if tx == n.Text {
+			if n.Replaces == 0 {
+				if text == n.Text { // a superseded text, too: an old file sent again does not bring back what was corrected
+					out[i].State = "known"
+				}
+			} else if head == n.Replaces && st != "superseded" && text == n.Text && source == n.Source && title == n.Title {
 				out[i].State = "known"
 			}
 			if st == "pending" {
@@ -829,18 +944,223 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 		if out[i].State == "known" {
 			continue
 		}
+		if id := fix[i]; id != 0 {
+			if _, err := tx.Exec(`UPDATE notes SET text=?, source=?, why=?, day=? WHERE n=? AND status='pending'`, n.Text, n.Source, n.Why, day, id); err != nil {
+				return nil, 0, err
+			}
+			out[i].N = id
+			continue
+		}
 		if wait >= placeNotePerPlace {
 			out[i].State, out[i].Error = "refused", "many suggestions for this place are waiting already"
 			continue
 		}
-		res, err := ins.Exec(n.TopoID, n.Name, n.Title, n.Lon, n.Lat, n.Near, n.Text, n.Source, n.Lang, via, day, receiptHash, acct)
+		res, err := ins.Exec(n.TopoID, n.Name, n.Title, n.Lon, n.Lat, n.Near, n.Text, n.Source, n.Lang, via, day, receiptHash, acct, n.Replaces, n.base, n.Why)
 		if err != nil {
 			return nil, 0, err
 		}
 		out[i].N, _ = res.LastInsertId()
 		stored++
 	}
+	if match.dry {
+		for i := range out {
+			out[i].N = 0
+		}
+		return out, 0, nil // rolled back
+	}
+	if _, err := tx.Exec(`UPDATE notes SET head=n WHERE head=0`); err != nil {
+		return nil, 0, err
+	}
 	return out, stored, tx.Commit()
+}
+
+// placeCorrects — n is a new version of cur: same place; title and language stay unless given.
+func placeCorrects(n, cur *placeNote) string {
+	switch {
+	case cur == nil:
+		return "replaces: no published note has this number (one that still waits: withdraw it and send it again)"
+	case n.base != 0 && n.base != cur.Rev:
+		return fmt.Sprintf("changed meanwhile: version %d is the current one — read it (GET /api/v1/notes?n=%d) and send your correction to that", cur.Rev, cur.N)
+	case n.TopoID != "" && n.TopoID != cur.TopoID:
+		return "replaces: that note is about another place — a correction keeps the place"
+	}
+	n.TopoID, n.Name, n.Near, n.Lon, n.Lat, n.Row, n.base = cur.TopoID, cur.Name, cur.Near, cur.Lon, cur.Lat, cur.Row, cur.Rev
+	n.Title, n.Lang = placeFirst(n.Title, cur.Title), placeFirst(n.Lang, cur.Lang)
+	return ""
+}
+
+// placeAlike — share of common words (Dice over the word multiset), 0…1.
+func placeAlike(a, b string) float64 {
+	fa, fb := strings.Fields(a), strings.Fields(b)
+	if len(fa)+len(fb) == 0 {
+		return 1
+	}
+	m, k := map[string]int{}, 0
+	for _, w := range fa {
+		m[w]++
+	}
+	for _, w := range fb {
+		if m[w] > 0 {
+			m[w]--
+			k++
+		}
+	}
+	return 2 * float64(k) / float64(len(fa)+len(fb))
+}
+
+// placeNotesMatch — which item corrects which note at the same place: the most alike pair first, from 0.5 on, each
+// note once. A published one gets a correction (Replaces), a first version that still waits is rewritten in place.
+func placeNotesMatch(db *sql.DB, notes []placeNote, out []placeOut, current map[int64]*placeNote) (map[int]int64, error) {
+	key := func(n *placeNote) string {
+		if n.TopoID != "" {
+			return n.TopoID
+		}
+		return fmt.Sprintf("%.5f,%.5f", n.Lon, n.Lat)
+	}
+	wait, err := placeNotesQuery(db, `WHERE status='pending' AND head=n AND rev=0`)
+	if err != nil {
+		return nil, err
+	}
+	at := map[string][]*placeNote{}
+	for _, c := range current {
+		at[key(c)] = append(at[key(c)], c)
+	}
+	for i := range wait {
+		at[key(&wait[i])] = append(at[key(&wait[i])], &wait[i])
+	}
+	old, err := placeNotesQuery(db, `WHERE status='superseded'`)
+	if err != nil {
+		return nil, err
+	}
+	was := map[string]bool{}
+	for i := range old {
+		was[key(&old[i])+old[i].Text] = true
+	}
+	type pair struct {
+		i int
+		c *placeNote
+		s float64
+	}
+	var ps []pair
+	for i := range notes {
+		if out[i].State == "refused" || notes[i].Replaces != 0 || was[key(&notes[i])+notes[i].Text] {
+			continue // a text that was replaced already is known, not a correction back
+		}
+		for _, c := range at[key(&notes[i])] {
+			if s := placeAlike(c.Text, notes[i].Text); s >= 0.5 {
+				if c.Text == notes[i].Text {
+					s = 2
+				}
+				ps = append(ps, pair{i, c, s})
+			}
+		}
+	}
+	sort.Slice(ps, func(a, b int) bool {
+		if ps[a].s != ps[b].s {
+			return ps[a].s > ps[b].s
+		}
+		return ps[a].i < ps[b].i || ps[a].i == ps[b].i && ps[a].c.N < ps[b].c.N
+	})
+	fix, usedI, usedC := map[int]int64{}, map[int]bool{}, map[int64]bool{}
+	for _, p := range ps {
+		if usedI[p.i] || usedC[p.c.N] {
+			continue
+		}
+		usedI[p.i], usedC[p.c.N] = true, true
+		n := &notes[p.i]
+		if n.Text == p.c.Text && (n.Source == p.c.Source || n.Source == "") {
+			continue // known
+		}
+		now, is := *p.c, *n
+		out[p.i].Now, out[p.i].New = &now, &is
+		if p.c.status == "pending" {
+			fix[p.i] = p.c.N
+			continue
+		}
+		n.Replaces = p.c.N
+		if bad := placeCorrects(n, p.c); bad != "" {
+			return nil, errors.New(bad)
+		}
+		out[p.i].Replaces = n.Replaces
+	}
+	return fix, nil
+}
+
+// ── versions ──
+
+// placePublish — a waiting row becomes the current version of its note.
+func placePublish(tx *sql.Tx, n int64, today string) (bool, error) {
+	var head int64
+	err := tx.QueryRow(`SELECT head FROM notes WHERE n=? AND status='pending'`, n).Scan(&head)
+	if err == sql.ErrNoRows {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	var rev int
+	var first string
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(rev),0), COALESCE(MIN(NULLIF(first,'')),?) FROM notes WHERE head=?`, today, head).Scan(&rev, &first); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`UPDATE notes SET status='superseded' WHERE head=? AND status='approved'`, head); err != nil {
+		return false, err
+	}
+	_, err = tx.Exec(`UPDATE notes SET status='approved', decided=?, rev=?, first=? WHERE n=?`, today, rev+1, first, n)
+	return err == nil, err
+}
+
+// placeNewVersion — the operator's own version (edit, revert). It stays with the sender of the text it is made
+// from: their receipt still takes it back.
+func placeNewVersion(tx *sql.Tx, from *placeNote, why, today string) error {
+	res, err := tx.Exec(`INSERT INTO notes(topo_id,name,title,lon,lat,near,text,source,lang,via,day,receipt,acct,head,base,why) VALUES(?,?,?,?,?,?,?,?,?,'edit',?,?,?,?,?,?)`,
+		from.TopoID, from.Name, from.Title, from.Lon, from.Lat, from.Near, from.Text, from.Source, from.Lang, today, from.receipt, from.acct, from.head, from.Rev, why)
+	if err != nil {
+		return err
+	}
+	id, _ := res.LastInsertId()
+	_, err = placePublish(tx, id, today)
+	return err
+}
+
+// placeWithdraw — a sender's rows go for good. A note that loses its current version leaves the map; the version
+// before it returns to the review queue, because nobody but the operator publishes.
+func placeWithdraw(tx *sql.Tx, where string, args []interface{}, today string) error {
+	cur, err := placeNotesQuery(tx, `WHERE status='approved' AND `+where, args...)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM notes WHERE `+where, args...); err != nil {
+		return err
+	}
+	for _, n := range cur {
+		if _, err := tx.Exec(`UPDATE notes SET status='pending', day=? WHERE n=(SELECT n FROM notes WHERE head=? AND status='superseded' ORDER BY rev DESC LIMIT 1)`, today, n.head); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type placeVersion struct {
+	Rev    int    `json:"rev"`
+	Since  string `json:"since"`
+	Why    string `json:"why,omitempty"`
+	Now    bool   `json:"current,omitempty"`
+	Text   string `json:"text,omitempty"` // private tier only
+	Source string `json:"source,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Via    string `json:"via,omitempty"`
+}
+
+func placeVersions(db *sql.DB, head int64, priv bool) ([]placeVersion, error) {
+	ns, err := placeNotesQuery(db, `WHERE head=? AND status IN ('approved','superseded') ORDER BY rev DESC`, head)
+	out := make([]placeVersion, len(ns))
+	for i, n := range ns {
+		out[i] = placeVersion{Rev: n.Rev, Since: placeFirst(n.Changed, n.Since), Why: n.Why, Now: n.status == "approved"}
+		if priv {
+			out[i].Text, out[i].Source, out[i].Title, out[i].Via = n.Text, n.Source, n.Title, n.via
+		}
+	}
+	return out, err
 }
 
 // ── read ──
@@ -865,7 +1185,16 @@ func handlePlaceNotesGet(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.ParseFloat(strings.TrimSpace(q.Get(k)), 64)
 		return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0)
 	}
+	var versions []placeVersion
 	switch {
+	case q.Get("n") != "":
+		k, _ := strconv.ParseInt(q.Get("n"), 10, 64)
+		if i := sort.Search(len(pub), func(i int) bool { return pub[i].N >= k }); i < len(pub) && pub[i].N == k {
+			hit = append(hit, pub[i])
+			if db, err := placeNotesDB(); err == nil {
+				versions, _ = placeVersions(db, k, false)
+			}
+		}
 	case q.Get("id") != "":
 		for i, id := range strings.Split(q.Get("id"), ",") {
 			if i >= 100 {
@@ -913,7 +1242,7 @@ func handlePlaceNotesGet(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.SliceStable(hit, func(i, j int) bool { return d[hit[i].N] < d[hit[j].N] })
 	default:
-		apiError(w, "which notes? bbox=west,south,east,north · id= (a toponym) · lon=&lat=[&radius=250]", 400)
+		apiError(w, "which notes? bbox=west,south,east,north · id= (a toponym) · lon=&lat=[&radius=250] · n= (one note and its versions)", 400)
 		return
 	}
 	total := len(hit)
@@ -942,7 +1271,11 @@ func handlePlaceNotesGet(w http.ResponseWriter, r *http.Request) {
 	for i := range hit {
 		hit[i].Lon, hit[i].Lat = round7(hit[i].Lon), round7(hit[i].Lat)
 	}
-	apiResponse(w, r, map[string]interface{}{"notes": hit, "total": total}, meta)
+	m := map[string]interface{}{"notes": hit, "total": total}
+	if len(versions) > 0 {
+		m["versions"] = versions
+	}
+	apiResponse(w, r, m, meta)
 }
 
 // ── the sender's side ──
@@ -992,8 +1325,8 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 		where = `receipt IN (?` + strings.Repeat(",?", len(args)-1) + `)`
 	}
 	if in.N > 0 {
-		where += ` AND n=?`
-		args = append(args, in.N)
+		where += ` AND (n=? OR head=?)`
+		args = append(args, in.N, in.N)
 	}
 	placeNotes.wmu.Lock()
 	defer placeNotes.wmu.Unlock()
@@ -1008,7 +1341,10 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(ns) > 0 {
-			if _, err := db.Exec(`DELETE FROM notes WHERE `+where, args...); err != nil {
+			err := placeTx(db, func(tx *sql.Tx) error {
+				return placeWithdraw(tx, where, args, time.Now().UTC().Format("2006-01-02"))
+			})
+			if err != nil {
 				apiError(w, "could not be withdrawn — please try again", 500)
 				return
 			}
@@ -1021,7 +1357,6 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 	type row struct {
 		placeNote
 		State string `json:"state"`
-		Hash  string `json:"-"`
 	}
 	out := make([]row, len(ns))
 	for i, n := range ns {
@@ -1037,7 +1372,9 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 // ── review (private tier) ──
 
 // handlePlaceNotesReview — GET ?status=pending|approved[&n=] · POST {"action":"approve|reject|edit","n":[…],"text":,"source":,"title":}
-// reject deletes, a published note as well. text/source/title with exactly one n rewrite it (approve or edit).
+// reject deletes, a published note with all its versions as well. text/source/title with exactly one n rewrite it:
+// a waiting one in place (approve or edit), a published one as a new version ("why"; "quiet":true = in place, for a
+// slip or for words that must not stay in the history). {"action":"revert","n":[12],"rev":1} = that version again.
 func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 	if !isPrivateTier(r) {
 		tierNotFound(w)
@@ -1057,7 +1394,7 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 		}
 		where, args := `WHERE status=? ORDER BY n LIMIT 10000`, []interface{}{st}
 		if n, err := strconv.ParseInt(q.Get("n"), 10, 64); err == nil {
-			where, args = `WHERE n=?`, []interface{}{n}
+			where, args = `WHERE (n=? AND status='pending') OR (head=? AND status='approved') ORDER BY status`, []interface{}{n, n}
 		}
 		ns, err := placeNotesQuery(db, where, args...)
 		if err != nil {
@@ -1065,6 +1402,16 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		placeBind(ns)
+		cur := map[int64]placeNote{}
+		placeNotes.RLock()
+		for i := range ns {
+			if h := ns[i].Replaces; h != 0 {
+				if k := sort.Search(len(placeNotes.pub), func(j int) bool { return placeNotes.pub[j].N >= h }); k < len(placeNotes.pub) && placeNotes.pub[k].N == h {
+					cur[h] = placeNotes.pub[k]
+				}
+			}
+		}
+		placeNotes.RUnlock()
 		type row struct {
 			placeNote
 			Status  string   `json:"status"`
@@ -1073,11 +1420,27 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 			Account bool     `json:"account,omitempty"`
 			Flags   []string `json:"flags,omitempty"`
 			Others  int      `json:"others,omitempty"` // published at the same toponym
+
+			Now      *placeNote     `json:"now,omitempty"`      // a correction: the current version
+			Versions []placeVersion `json:"versions,omitempty"` // with n=
 		}
 		out := make([]row, len(ns))
 		for i := range ns {
 			n := ns[i]
 			out[i] = row{placeNote: n, Status: n.status, Day: n.day, Via: n.via, Account: n.acct != "", Flags: placeNoteFlags(&n)}
+			if n.Replaces != 0 {
+				if c, ok := cur[n.Replaces]; !ok {
+					out[i].Flags = append(out[i].Flags, "the note it corrects is gone")
+				} else if out[i].Now = &c; n.base != 0 && n.base != c.Rev {
+					out[i].Flags = append(out[i].Flags, fmt.Sprintf("written against version %d, now %d", n.base, c.Rev))
+				}
+			}
+			if n.status == "pending" && n.Rev > 0 {
+				out[i].Flags = append(out[i].Flags, "an earlier version: the one after it was withdrawn")
+			}
+			if q.Get("n") != "" {
+				out[i].Versions, _ = placeVersions(db, n.head, true)
+			}
 			for _, o := range placeNotesFor(n.TopoID) {
 				if n.TopoID != "" && o.N != n.N {
 					out[i].Others++
@@ -1097,6 +1460,9 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 		Text   *string `json:"text"`
 		Source *string `json:"source"`
 		Title  *string `json:"title"`
+		Why    string  `json:"why"`
+		Quiet  bool    `json:"quiet"`
+		Rev    int     `json:"rev"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		apiError(w, "body must be JSON", 400)
@@ -1107,92 +1473,124 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "n: 1–5000 numbers (exactly one with text, source or title)", 400)
 		return
 	}
-	placeNotes.wmu.Lock()
-	defer placeNotes.wmu.Unlock()
-	tx, err := db.Begin()
-	if err != nil {
-		apiError(w, err.Error(), 500)
-		return
-	}
-	defer tx.Rollback()
-	if edits && in.Action != "reject" {
-		ns, err := func() ([]placeNote, error) {
-			rows, err := tx.Query(`SELECT text, source, title, lang FROM notes WHERE n=?`, in.N[0])
-			if err != nil {
-				return nil, err
-			}
-			defer rows.Close()
-			var out []placeNote
-			for rows.Next() {
-				var n placeNote
-				if err := rows.Scan(&n.Text, &n.Source, &n.Title, &n.Lang); err != nil {
-					return nil, err
-				}
-				out = append(out, n)
-			}
-			return out, nil
-		}()
-		if err != nil || len(ns) == 0 {
-			apiError(w, "no such note", 404)
-			return
-		}
-		n := ns[0]
-		for _, e := range []struct{ to, by *string }{{&n.Text, in.Text}, {&n.Source, in.Source}, {&n.Title, in.Title}} {
-			if e.by != nil {
-				*e.to = placeNoteClean(*e.by)
-			}
-		}
-		if bad := placeNoteRefuse(&n); bad != "" {
-			apiError(w, bad, 400)
-			return
-		}
-		if _, err := tx.Exec(`UPDATE notes SET text=?, source=?, title=? WHERE n=?`, n.Text, n.Source, n.Title, in.N[0]); err != nil {
-			apiError(w, err.Error(), 500)
-			return
-		}
-	}
-	stmt, args := "", []interface{}{}
 	switch in.Action {
-	case "approve":
-		stmt, args = `UPDATE notes SET status='approved', decided=? WHERE status='pending' AND n=?`, []interface{}{time.Now().UTC().Format("2006-01-02")}
-	case "reject":
-		stmt = `DELETE FROM notes WHERE n=?`
+	case "approve", "reject":
 	case "edit":
 		if !edits {
 			apiError(w, "edit: text, source or title", 400)
 			return
 		}
-	default:
-		apiError(w, "action: approve | reject | edit", 400)
-		return
-	}
-	var done int64
-	if stmt != "" {
-		st, err := tx.Prepare(stmt)
-		if err != nil {
-			apiError(w, err.Error(), 500)
+	case "revert":
+		if edits || len(in.N) != 1 {
+			apiError(w, "revert: one n, optionally rev", 400)
 			return
 		}
-		defer st.Close()
-		for _, n := range in.N {
-			res, err := st.Exec(append(append([]interface{}{}, args...), n)...)
-			if err != nil {
-				apiError(w, err.Error(), 500)
-				return
-			}
-			k, _ := res.RowsAffected()
-			done += k
-		}
-	} else {
-		done = 1
+	default:
+		apiError(w, "action: approve | reject | edit | revert", 400)
+		return
 	}
-	if err := tx.Commit(); err != nil {
+	placeNotes.wmu.Lock()
+	defer placeNotes.wmu.Unlock()
+	today, why, done := time.Now().UTC().Format("2006-01-02"), placeNoteClean(in.Why), 0
+	err = placeTx(db, func(tx *sql.Tx) error {
+		if edits && in.Action != "reject" {
+			ns, err := placeNotesQuery(tx, `WHERE (n=? AND status='pending') OR (head=? AND status='approved') ORDER BY status='pending' DESC LIMIT 1`, in.N[0], in.N[0])
+			if err != nil {
+				return err
+			} else if len(ns) == 0 {
+				return placeSay{404, "no such note"}
+			}
+			n, old := ns[0], ns[0]
+			for _, e := range []struct{ to, by *string }{{&n.Text, in.Text}, {&n.Source, in.Source}, {&n.Title, in.Title}} {
+				if e.by != nil {
+					*e.to = placeNoteClean(*e.by)
+				}
+			}
+			if why != "" {
+				n.Why = why
+			}
+			if bad := placeNoteRefuse(&n); bad != "" {
+				return placeSay{400, bad}
+			}
+			if n.status == "approved" && !in.Quiet {
+				if n.Text != old.Text || n.Source != old.Source || n.Title != old.Title {
+					done = 1
+					return placeNewVersion(tx, &n, why, today)
+				}
+				return nil
+			}
+			id := `n=?`
+			if n.status == "approved" {
+				id = `status='approved' AND head=?`
+			}
+			if _, err := tx.Exec(`UPDATE notes SET text=?, source=?, title=?, why=? WHERE `+id, n.Text, n.Source, n.Title, n.Why, in.N[0]); err != nil {
+				return err
+			}
+			if in.Action == "edit" {
+				done = 1
+			}
+		}
+		switch in.Action {
+		case "approve":
+			for _, n := range in.N {
+				ok, err := placePublish(tx, n, today)
+				if err != nil {
+					return err
+				} else if ok {
+					done++
+				}
+			}
+		case "reject":
+			for _, n := range in.N { // a correction alone, or the note of this number with everything that hangs on it
+				res, err := tx.Exec(`DELETE FROM notes WHERE head=? OR (n=? AND status='pending')`, n, n)
+				if err != nil {
+					return err
+				}
+				if k, _ := res.RowsAffected(); k > 0 {
+					done++
+				}
+			}
+		case "revert":
+			ns, err := placeNotesQuery(tx, `WHERE head=? AND status='superseded' AND (?=0 OR rev=?) ORDER BY rev DESC LIMIT 1`, in.N[0], in.Rev, in.Rev)
+			if err != nil {
+				return err
+			} else if len(ns) == 0 {
+				return placeSay{404, "no such earlier version"}
+			}
+			done = 1
+			return placeNewVersion(tx, &ns[0], placeFirst(why, fmt.Sprintf("back to version %d", ns[0].Rev)), today)
+		}
+		return nil
+	})
+	if say, ok := err.(placeSay); ok {
+		apiError(w, say.msg, say.code)
+		return
+	} else if err != nil {
 		apiError(w, err.Error(), 500)
 		return
 	}
 	PlaceNotesReload()
 	log.Printf("📝 notes: %s ×%d", in.Action, done)
 	writeJSON(w, 200, map[string]interface{}{"action": in.Action, "done": done, "notes": PlaceNotesStats()})
+}
+
+type placeSay struct {
+	code int
+	msg  string
+}
+
+func (e placeSay) Error() string { return e.msg }
+
+func placeTx(db *sql.DB, f func(*sql.Tx) error) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // placeNotesForget — an account is closed (scripts/acct unlink): its notes stay, the link goes.
