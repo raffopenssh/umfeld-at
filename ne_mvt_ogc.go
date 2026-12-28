@@ -38,7 +38,7 @@ const (
 	neOGCLimitDef    = 10000
 	neOGCLimitMax    = 50000
 	neOGCPieceStep   = 0.0125 // a quarter of the peer's tile: a closed stand stays under its 100 000-row answer
-	neOGCRow         = 13     // lon, lat int32 (1e-6°) · h uint8 (¼ m) · crown uint16 (0.1 m²) · species/vitality nibbles · position frame (neOGCFrames, 0 = p0)
+	neOGCRow         = 14     // lon, lat int32 (1e-6°) · h uint8 (¼ m) · crown uint16 (0.1 m²) · species/vitality nibbles · position frame (neOGCFrames, 0 = p0) · height risk (1 = high: uncertain, steep terrain)
 	neOGCHead        = 16     // a cached piece starts with its download time and the end of its max-age (unix s, int64 LE each): tree_frames.go
 )
 
@@ -180,13 +180,13 @@ func neTreeTagN() int {
 	return len(neTreeTags)
 }
 
-func neOGCPieceKey(gen int64, i, j int) string { return fmt.Sprintf("treep/g%d/%d/%d", gen, i, j) }
+func neOGCPieceKey(gen int64, i, j int) string { return fmt.Sprintf("treep/2g%d/%d/%d", gen, i, j) }
 
 // neTreeTileURL — a 0.025° tile of the peer, byte for byte the URL the page
 // asks it with (ne_glyph.go APEX + APEX_Q; the query string is part of the
 // peer's cache key and ETag). No limit=: the default is the maximum.
 func neTreeTileURL(api string, w, s, step float64) string {
-	return fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.4f,%.4f,%.4f,%.4f&min_height=3&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code", api, w, s, w+step, s+step)
+	return fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.4f,%.4f,%.4f,%.4f&min_height=3&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code,h_risk", api, w, s, w+step, s+step)
 }
 
 // neTreeMaxAge — the peer's Cache-Control max-age, 5 min … 1 day.
@@ -240,6 +240,7 @@ func neOGCPack(tc *neLayerTreeCols, fr map[string]byte, w, s, step float64) []by
 		if k < len(c.KG) && fr != nil {
 			rec[12] = fr[c.KG[k]]
 		}
+		rec[13] = byte(neRiskBit(c.high(k)))
 		rows = append(rows, rec[:]...)
 	}
 	return rows
@@ -347,7 +348,7 @@ func neOGCTreesCollection(base, qs string) map[string]interface{} {
 	pr := peers()
 	return map[string]interface{}{
 		"id": "trees", "title": "Trees (LiDAR apices)", "itemType": "feature",
-		"description": "Every tree found by LiDAR (h ≥ 3 m) as a point: name (label), h (m), crown_d (m), species, vitality. Ask with bbox= (≤ " + strconv.Itoa(int(neOGCTreesMaxKm2)) + " km²); without it a few trees come back as a sample of the fields. ht=lo..hi limits the height. Source: " + pr.ObsName + " (CC BY 4.0), BEV.",
+		"description": "Every tree found by LiDAR (h ≥ 3 m) as a point: name (label), h (m; null where the ground is too steep for a reliable height, h_note says so), crown_d (m), species, vitality. Ask with bbox= (≤ " + strconv.Itoa(int(neOGCTreesMaxKm2)) + " km²); without it a few trees come back as a sample of the fields. ht=lo..hi limits the height (trees of uncertain height are left out; include_high_risk=1 keeps them). Source: " + pr.ObsName + " (CC BY 4.0), BEV.",
 		"extent":      map[string]interface{}{"spatial": map[string]interface{}{"bbox": [][4]float64{neMVTAustria}, "crs": "http://www.opengis.net/def/crs/OGC/1.3/CRS84"}},
 		"crs":         []string{"http://www.opengis.net/def/crs/OGC/1.3/CRS84"},
 		"links": []map[string]string{
@@ -540,6 +541,7 @@ func handleNEOGCTreeItems(w http.ResponseWriter, r *http.Request, self string, k
 		return
 	}
 	hlo, hhi, hasHt := neLayerHtRange(neTreeHtOf(q.Get("ht"), q.Get("f")))
+	hr := neTreeHR(q) // hr=all / include_high_risk=1: uncertain heights stay inside a height window
 	qlo, qhi := byte(0), byte(255)
 	if hasHt && !sample { // the sample shows the fields whatever the filter
 		qlo, qhi = byte(math.Min(255, math.Max(0, math.Ceil(hlo*4)))), byte(math.Min(255, math.Max(0, math.Floor(hhi*4))))
@@ -602,7 +604,7 @@ scan:
 			lon := int32(binary.LittleEndian.Uint32(rows[o:]))
 			lat := int32(binary.LittleEndian.Uint32(rows[o+4:]))
 			h := rows[o+8]
-			if lon < bw || lon > be || lat < bs || lat > bn || h < qlo || h > qhi {
+			if lon < bw || lon > be || lat < bs || lat > bn || h < qlo || h > qhi || hasHt && !sample && rows[o+13] != 0 && !hr {
 				continue
 			}
 			if pass != nil && !pass.pass(float64(lon)/1e6, float64(lat)/1e6) {
@@ -611,7 +613,7 @@ scan:
 			if !tm.in(float64(lon)/1e6, float64(lat)/1e6) {
 				continue
 			}
-			if sv := rows[o+11]; sample && (sv>>4 == 0 || sv&15 == 0 || rows[o+9]|rows[o+10] == 0) {
+			if sv := rows[o+11]; sample && (rows[o+13] != 0 || sv>>4 == 0 || sv&15 == 0 || rows[o+9]|rows[o+10] == 0) {
 				continue // the sample: trees with every field said, so each gets its type
 			}
 			if seen++; seen <= offset {
@@ -625,7 +627,7 @@ scan:
 				buf.WriteByte(',')
 			}
 			n++
-			neOGCTreeFeature(&buf, lon, lat, h, binary.LittleEndian.Uint16(rows[o+9:]), rows[o+11], rows[o+12])
+			neOGCTreeFeature(&buf, lon, lat, h, binary.LittleEndian.Uint16(rows[o+9:]), rows[o+11], rows[o+12], rows[o+13] != 0)
 		}
 	}
 	buf.WriteString(`],"numberReturned":`)
@@ -661,14 +663,20 @@ scan:
 // name = the label a field app shows ("26 m" / "26 m spruce"). frame = the
 // position frame of this copy (tree_frames.go): it comes back with an edit
 // and tells the peer which positions the file was made from.
-func neOGCTreeFeature(buf *bytes.Buffer, lon, lat int32, h byte, crown uint16, sv, fr byte) {
+func neOGCTreeFeature(buf *bytes.Buffer, lon, lat int32, h byte, crown uint16, sv, fr byte, risky bool) {
 	hm := float64(h) / 4
 	sp, vi := neOGCSpecies.word(sv>>4), neOGCVitality.word(sv&15)
 	name := strconv.FormatFloat(math.Round(hm), 'f', 0, 64) + " m"
-	if sp != "" {
+	hs, note := strconv.FormatFloat(hm, 'f', 2, 64), "null"
+	if risky { // the tree stands, its height is not a figure (ne_tree_risk.go)
+		name, hs, note = "tree, height uncertain", "null", strconv.Quote(neTreeUncertain(hm))
+		if sp != "" {
+			name = sp + ", height uncertain"
+		}
+	} else if sp != "" {
 		name += " " + sp
 	}
-	fmt.Fprintf(buf, `{"type":"Feature","id":"t%d_%d","geometry":{"type":"Point","coordinates":[%.6f,%.6f]},"properties":{"name":%q,"h":%.2f`, lon, lat, float64(lon)/1e6, float64(lat)/1e6, name, hm)
+	fmt.Fprintf(buf, `{"type":"Feature","id":"t%d_%d","geometry":{"type":"Point","coordinates":[%.6f,%.6f]},"properties":{"name":%q,"h":%s,"h_note":%s`, lon, lat, float64(lon)/1e6, float64(lat)/1e6, name, hs, note)
 	if crown > 0 {
 		fmt.Fprintf(buf, `,"crown_d":%.1f`, 2*math.Sqrt(float64(crown)/10/math.Pi))
 	} else {

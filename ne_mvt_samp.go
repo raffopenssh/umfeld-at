@@ -120,6 +120,7 @@ type neSamp struct {
 	cols   map[string][]byte
 	th     *neTreeH // apex height lists per sample row (nil when the peer's sample carried none)
 	built  time.Time
+	rk     atomic.Pointer[neRisk] // risk(): the height rule laid over the rows
 }
 
 func (s *neSamp) col(id string) []byte { return s.cols[id] }
@@ -211,7 +212,7 @@ var (
 
 // mask — the full row mask for e, cached per state + canonical form.
 func (s *neSamp) mask(e *neFiltExpr) []uint8 {
-	key := s.Hdr.State + "/" + e.Canonical()
+	key := s.Hdr.State + "/" + e.riskKey()
 	if b, ok := neSampMaskLRU.get(key); ok && len(b) == s.Hdr.N {
 		return b
 	}
@@ -1327,7 +1328,7 @@ func neSampNormIDs(ids []uint64, cols map[string][]byte) []int {
 
 // fold9 — matching samples per res-9 parent (0..7) for an expression; cached per state + canonical form.
 func (s *neSamp) fold9(e *neFiltExpr) []uint8 {
-	key := s.Hdr.State + "/" + e.Canonical()
+	key := s.Hdr.State + "/" + e.riskKey()
 	if b, ok := neSampFoldLRU.get(key); ok && len(b) == len(s.ids9) {
 		return b
 	}
@@ -1353,12 +1354,12 @@ func (s *neSamp) fold9(e *neFiltExpr) []uint8 {
 // shows until the cell-exact veil tiles have answered. Same LRU, key suffix
 // "/tn", u16 LE per parent.
 func (s *neSamp) fold9Trees(e *neFiltExpr) []uint8 {
-	key := s.Hdr.State + "/" + e.Canonical() + "/tn"
+	key := s.Hdr.State + "/" + e.riskKey() + "/tn"
 	if b, ok := neSampFoldLRU.get(key); ok && len(b) == 2*len(s.ids9) {
 		return b
 	}
 	mask := neFiltEval(s, e)
-	tc := neNewTreeCounter(s.th, s.col("tn"), e)
+	tc := neNewTreeCounter(s.th, s.col("tn"), neRiskOf(s, e), e)
 	out := make([]uint8, 2*len(s.ids9))
 	for i := range s.ids9 {
 		c := 0
@@ -1449,7 +1450,7 @@ func (s *neSamp) rowsNear(w, so, e, n float64) []int {
 
 // asBin — the store seen as a bin (neStatsAddCols reads b.Cols[id][k]); n2ks differs in width and is not read there.
 func (s *neSamp) asBin() *neFidxBin {
-	return &neFidxBin{N: s.Hdr.N, Cols: s.cols, TH: s.th, Hdr: neFidxHdr{N2K: s.Hdr.N2K}}
+	return &neFidxBin{N: s.Hdr.N, Cols: s.cols, TH: s.th, samp: s, Hdr: neFidxHdr{N2K: s.Hdr.N2K}}
 }
 
 // ── national figures from the sample (docs/ne-filter.md §8 step 4) ─────────
@@ -1460,7 +1461,7 @@ func (s *neSamp) asBin() *neFidxBin {
 // for numbers 16 equal-width bins over [min,max] in raw units (`edges` raw).
 // Cached per store state in neSampFoldLRU.
 func neSampHist(sp *neSamp) map[string]interface{} {
-	key := "hist/" + sp.Hdr.State
+	key := "hist/" + sp.Hdr.State + "~r" + neRiskHash()
 	if b, ok := neSampFoldLRU.get(key); ok {
 		var m map[string]interface{}
 		if json.Unmarshal(b, &m) == nil {
@@ -1473,6 +1474,17 @@ func neSampHist(sp *neSamp) map[string]interface{} {
 		c := sp.col(f.ID)
 		if c == nil {
 			continue
+		}
+		if rk := sp.risk(); rk != nil && (f.ID == "ht" || f.ID == "hc") { // what the filter reads: heights that count
+			c2 := append([]byte(nil), c...)
+			for k := range c2 {
+				if f.ID == "ht" {
+					c2[k] = rk.top(k)
+				} else if rk.high(k) {
+					c2[k] = byte(f.Nodata)
+				}
+			}
+			c = c2
 		}
 		f := f
 		sz := neFidxColSize(f.Dtype)

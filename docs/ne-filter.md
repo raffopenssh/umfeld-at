@@ -918,3 +918,24 @@ Report: selection ∩ filter (a protected area ∩ a Gemeinde, `f=ht>=40`) read 
 | The block waited for the full figures although the filter row's light count (cells · area · trees) had landed | shown as soon as it arrives, marked `…`; the full rows join it | `ivWhole`, `ivRes` |
 
 Measured (same unit, new expression): 4.4 s → 0.9 s; a repeated ask 1 s → 2 ms.
+
+## Tree heights that are not heights — `hr=all` (`ne_tree_risk.go`, 2026-12-28)
+
+A tree height is surface minus terrain under the crown top; on a cliff that terrain is the cliff foot. The
+observed-layer peer publishes a rule (`/trees/slope-risk`: field, two thresholds, named exceptions, released
+cells). We already hold the field (`sl90`), so the rule is applied **when a height is read** — bins, blocks and
+the sample stay as they are, a new rule needs no rebuild and no download.
+
+- Rule: conditional GET every 6 h, disk copy `data/ne_mvt/slope_risk.json`, thresholds never hard-coded. Order:
+  class by slope → `exceptions` (one `tree_h` entry of a cell) → `cells_released`. 255 = not rated = counts.
+- View: `neFidxBin.risk()` / `neSamp.risk()` → `*neRisk` (nil = every height counts): `high`, `list`, `top`, `count`.
+- `ht`, `htmax`, `hc` see reliable heights only; without a height term nothing is filtered. `hr=all` (word
+  `uncertain-heights`, canonical last) switches the rule off for the expression and is sent to the peer as
+  `include_high_risk=1`. The filter row offers it as *+ uncertain heights* beside a height term.
+- Counts and the mean keep the trees; tallest, bands, rankings, the walk and spikes of `;spots`, *tallest near* do not.
+  `trees_high_risk_n` says how many. The peer's totals already leave them out: never subtract again.
+- Keys: `expr.riskKey()` instead of `Canonical()` in every cache key; rendered tiles carry the rule hash through
+  `neFidxBoxState`. NEVER put it in `neFidxState` (that would rebuild every bin).
+- Worker: `RISK` from `/ne/filter/fields` → `height_risk`; parity in `TestNERisk*`.
+- Page: one grey (`AP_UNC`, `neTrsUncertain`) for rings, cells and swatches; the card says *height uncertain (steep
+  terrain)*, shows the LiDAR figure as a measurement, and *height is right* reports to the peer (`trHiOk`).

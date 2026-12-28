@@ -131,6 +131,8 @@ NE (`docs/ne-cells.md`, `docs/ne-change.md`, `docs/ne-public-api.md`)
 7d. A key travels only in a request HEADER; no URL, file, `Location` or log we produce holds one (sole exception: the activation link, key in the FRAGMENT — `scripts/acct links`, the export menu's *link to this view*) — they carry a link token
    (`export_link.go`: `exportCredOf` is the ONE resolver, `linkArtefact` for anything written into an answer, `linkRouteKind` the route list);
    a new export route needs a row in `billingRoutes` (`TestBillingRoutes`, `TestNoKeyInArtefacts`). docs/accounts.md §Link tokens.
+7e. Tree heights on steep terrain are uncertain (`ne_tree_risk.go`, ne-filter.md last section): a new reader of `ht`/`TH`
+   takes them through `risk()`, a cache key over an expression uses `riskKey()`; the peer's totals are already without them.
 8. Change: `digest_ap` lives in `ne_cells/change.py` only (`pack.py` untouched); the chunk log
    stores rows with register bytes zero and never a K row; no delta reads `gk`/`n_parc`;
    `{kg}.chunks.zst` is append-only; public figures count `confirmed` only; lossy builds are

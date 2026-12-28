@@ -47,7 +47,7 @@ import (
 )
 
 const (
-	neTrsFields    = "tree_n,tree_h_max"
+	neTrsFields    = "tree_n,tree_h_max,slope_p90"
 	neTrsMaxMB     = 96
 	neTrsStale     = 10 * time.Minute // a block whose gen is not the manifest's is asked again after this
 	neTrsSteps     = 16               // height colours (the page's TH_N)
@@ -62,11 +62,13 @@ type neTrsBlock struct {
 	x, y   []uint16 // wooded cells only: frame units past (ox, oy), 1/neTrsQ
 	ht     []uint8  // tallest apex, 0.5 m (255 unknown)
 	tn     []uint8
+	sl     []uint8       // slope_p90: whether the height counts (ne_tree_risk.go)
+	rk     *neRisk       // the rule laid over the block (under neTrsMu)
 	hex    [6][2]float64 // hexagon offsets in frame units
 	cells  int           // all cells of the block
 }
 
-func (b *neTrsBlock) bytes() int { return 112 + 6*cap(b.x) }
+func (b *neTrsBlock) bytes() int { return 160 + 7*cap(b.x) }
 
 const neTrsQ = 400.0 // position steps per frame unit (a block is < 160 units: fits 16 bits; 1/4 px at the deepest LOD)
 
@@ -255,11 +257,11 @@ func neTrsBuild(bins map[string]*neFidxSrtm, gen string, w, s float64) *neTrsBlo
 			}
 		}
 	}
-	b.x, b.y, b.ht, b.tn = make([]uint16, 0, nw), make([]uint16, 0, nw), make([]uint8, 0, nw), make([]uint8, 0, nw)
+	b.x, b.y, b.ht, b.tn, b.sl = make([]uint16, 0, nw), make([]uint16, 0, nw), make([]uint8, 0, nw), make([]uint8, 0, nw), make([]uint8, 0, nw)
 	q := func(v float64) uint16 { return uint16(math.Max(0, math.Min(65535, math.Round(v*neTrsQ)))) }
 	for _, v := range bins {
 		b.cells += len(v.ids)
-		tn, ht := v.cols["tree_n"], v.cols["tree_h_max"]
+		tn, ht, sl := v.cols["tree_n"], v.cols["tree_h_max"], v.cols["slope_p90"]
 		if len(tn) < len(v.ids) || len(ht) < len(v.ids) {
 			continue
 		}
@@ -273,6 +275,11 @@ func neTrsBuild(bins map[string]*neFidxSrtm, gen string, w, s float64) *neTrsBlo
 			b.y = append(b.y, q(fy-b.oy))
 			b.ht = append(b.ht, ht[k])
 			b.tn = append(b.tn, tn[k])
+			if k < len(sl) {
+				b.sl = append(b.sl, sl[k])
+			} else {
+				b.sl = append(b.sl, 255)
+			}
 		}
 	}
 	// one hexagon for the block: res-12 cells keep their shape and turn over 0.1°
@@ -296,7 +303,7 @@ func neTrsPalette(mode string) color.Palette {
 		for _, c := range neGlyphTreeRGB {
 			p = append(p, color.NRGBA{c[0], c[1], c[2], 255})
 		}
-		return p
+		return append(p, neTrsUncertain)
 	}
 	ramp := &neGlyphThRampL
 	if mode == "d" {
@@ -306,7 +313,43 @@ func neTrsPalette(mode string) color.Palette {
 		c := neGlyphThRampAt(ramp, neGlyphThMinM+(neGlyphThMaxM-neGlyphThMinM)*float64(i)/float64(neTrsSteps-1))
 		p = append(p, color.NRGBA{c[0], c[1], c[2], 255})
 	}
-	return p
+	return append(p, neTrsUncertain)
+}
+
+// neTrsUncertain — the ink of trees whose height is uncertain (steep terrain): a grey no height class
+// has, legible on both papers; the last palette entry. The page's rings use the same (ne_glyph_risk.go).
+var neTrsUncertain = color.NRGBA{140, 144, 150, 255}
+
+// risk — the height rule laid over the block; cells the document names are found by their place.
+func (b *neTrsBlock) risk(bi, bj int) *neRisk {
+	ru := neRiskCur.Load()
+	if ru == nil || len(b.sl) != len(b.ht) {
+		return nil
+	}
+	neTrsMu.Lock()
+	r := b.rk
+	neTrsMu.Unlock()
+	if r != nil && r.ru == ru {
+		return r
+	}
+	r = neRiskOver(ru, b.sl, b.ht, nil)
+	for i := bi*4 - 1; i <= bi*4+4; i++ {
+		for j := bj*4 - 1; j <= bj*4+4; j++ {
+			for _, id := range ru.byBin[[2]int{i, j}] {
+				x, y := neGlyphProj(neCellCentre(id))
+				for k := range b.x {
+					if math.Abs(b.ox+float64(b.x[k])/neTrsQ-x) < 1.5/neTrsQ && math.Abs(b.oy+float64(b.y[k])/neTrsQ-y) < 1.5/neTrsQ {
+						r.name(ru, id, k)
+						break
+					}
+				}
+			}
+		}
+	}
+	neTrsMu.Lock()
+	b.rk = r
+	neTrsMu.Unlock()
+	return r
 }
 
 // neTrsInk — palette index of a height (raw 0.5 m).
@@ -327,6 +370,7 @@ func neTrsInk(mode string, h int) uint8 {
 type neTrsMeta struct {
 	n, cells, pend int
 	trees          int64
+	unc            int64 // of trees: height uncertain (steep terrain), in neither tmax nor th
 	tmax           int
 	th             [5]int
 }
@@ -336,7 +380,7 @@ func (m *neTrsMeta) String(ms int64) string {
 	for b := range th {
 		th[b] = strconv.Itoa(m.th[b])
 	}
-	return fmt.Sprintf("n=%d;ms=%d;obs=%d;trees=%d;tmax=%d;th=%s;pend=%d", m.n, ms, m.n, m.trees, m.tmax, strings.Join(th, ","), m.pend)
+	return fmt.Sprintf("n=%d;ms=%d;obs=%d;trees=%d;unc=%d;tmax=%d;th=%s;pend=%d", m.n, ms, m.n, m.trees, m.unc, m.tmax, strings.Join(th, ","), m.pend)
 }
 
 // neTrsDither — a stable 0..1 threshold per GLOBAL pixel (two tiles' rings agree).
@@ -393,28 +437,38 @@ func neTrsRender(g *neGlyphTileGeom, w, s, e, n float64, mode string, wait time.
 		if bw, bs := float64(q.bi)*0.1, float64(q.bj)*0.1; bw+1e-9 >= w && bw+0.1 <= e+1e-9 && bs+1e-9 >= s && bs+0.1 <= n+1e-9 {
 			m.cells += b.cells
 		}
+		rk := b.risk(q.bi, q.bj)
 		for k := range b.x {
 			fx, fy := b.ox+float64(b.x[k])/neTrsQ, b.oy+float64(b.y[k])/neTrsQ
 			if fx < x0 || fx > x1 || fy < y0 || fy > y1 {
 				continue
 			}
 			h := int(b.ht[k])
+			unc := h != 255 && rk != nil && rk.top(k) == 255 // the trees are there, their height is not reliable
 			if h == 255 {
 				h = 6
 			}
 			if fx >= cx0 && fx < cx1 && fy >= cy0 && fy < cy1 {
 				m.n++
 				m.trees += int64(b.tn[k])
-				if h > m.tmax {
-					m.tmax = h
+				if unc {
+					m.unc += int64(b.tn[k])
+				} else {
+					if h > m.tmax {
+						m.tmax = h
+					}
+					m.th[neGlyphTreeBand(h)]++
 				}
-				m.th[neGlyphTreeBand(h)]++
 			}
 			cx, cy := (fx-g.x0)*px, (fy-g.y0)*px
 			for v := 0; v < 6; v++ {
 				poly[v] = [2]float64{cx + hx[v], cy + hy[v]}
 			}
-			neFillPoly(img, poly[:], neTrsInk(mode, h))
+			ink := neTrsInk(mode, h)
+			if unc {
+				ink = uint8(len(img.Palette) - 1)
+			}
+			neFillPoly(img, poly[:], ink)
 		}
 	}
 	return img, gens
@@ -504,7 +558,7 @@ func neTrsPaintNat(img *image.Paletted, g *neGlyphTileGeom, bi, bj int, mode str
 // neTrsKey — the tile's cache key from the manifest's block gens ("" when a block has none: not kept).
 func neTrsKey(L neGlyphLOD, lod, i, j int, mode string, ds int) (string, bool) {
 	w, s, e, n := neGlyphTileBox(L, i, j)
-	key := fmt.Sprintf("tree/x4%s/%d/%d/%d/ds%d/r%g", mode, lod, i, j, ds, L.picRing())
+	key := fmt.Sprintf("tree/x5%s%s/%d/%d/%d/ds%d/r%g", mode, neRiskHash(), lod, i, j, ds, L.picRing())
 	ok := true
 	for _, k := range neTrsBlocksOf(L, w, s, e, n) {
 		g := "-"
@@ -737,7 +791,7 @@ func neTrsPic(g *neGlyphTileGeom, w, s, e, n float64, heights bool) (img *image.
 const neTrsDiskVer = "TRB1"
 
 func neTrsDiskKey(bi, bj int, gen string) string {
-	return fmt.Sprintf("trsblk/1/%d/%d/%s", bi, bj, gen)
+	return fmt.Sprintf("trsblk/2/%d/%d/%s", bi, bj, gen)
 }
 
 func neTrsDiskPut(bi, bj int, b *neTrsBlock) {
@@ -749,7 +803,7 @@ func neTrsDiskPut(bi, bj int, b *neTrsBlock) {
 		return
 	}
 	n := len(b.x)
-	out := make([]byte, 0, 4+16+96+8+6*n)
+	out := make([]byte, 0, 4+16+96+8+7*n)
 	out = append(out, neTrsDiskVer...)
 	f := func(v float64) { out = binary.LittleEndian.AppendUint64(out, math.Float64bits(v)) }
 	f(b.ox)
@@ -768,6 +822,7 @@ func neTrsDiskPut(bi, bj int, b *neTrsBlock) {
 	}
 	out = append(out, b.ht...)
 	out = append(out, b.tn...)
+	out = append(out, b.sl...)
 	select {
 	case neGlyphTileDiskQ <- [2]string{neGlyphTileHash(neTrsDiskKey(bi, bj, b.gen)), string(out)}:
 	default:
@@ -799,7 +854,7 @@ func neTrsDiskGet(bi, bj int) *neTrsBlock {
 	b.cells = int(binary.LittleEndian.Uint32(d[112:]))
 	n := int(binary.LittleEndian.Uint32(d[116:]))
 	d = d[120:]
-	if n < 0 || len(d) != 6*n {
+	if n < 0 || len(d) != 7*n {
 		return nil
 	}
 	b.x, b.y = make([]uint16, n), make([]uint16, n)
@@ -809,6 +864,7 @@ func neTrsDiskGet(bi, bj int) *neTrsBlock {
 	}
 	b.ht = append([]uint8(nil), d[4*n:5*n]...)
 	b.tn = append([]uint8(nil), d[5*n:6*n]...)
+	b.sl = append([]uint8(nil), d[6*n:7*n]...)
 	neTrsDiskHit.Add(1)
 	if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
 		now := time.Now()

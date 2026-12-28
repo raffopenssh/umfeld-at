@@ -63,15 +63,36 @@ type neTreeAgg struct {
 	rng    bool               // counted inside a height window
 	cells  int                // cells added
 	listed int                // … of them counted from an apex list
+	high   int64              // trees of uncertain height (ne_tree_risk.go): in n and sum, in no band, never the tallest; left out of n too inside a height window
 	est    bool               // the peer's national table: bands as given, sum and top in 0.25 m
 }
 
-// addList — the apices of cell k (lo..hi raw when rng).
-func (t *neTreeAgg) addList(th *neTreeH, k, lo, hi int, rng bool) {
+// addList — the apices of cell k (lo..hi raw when rng). rk: whose heights count (nil: all).
+func (t *neTreeAgg) addList(th *neTreeH, rk *neRisk, k, lo, hi int, rng bool) {
 	t.cells++
 	t.listed++
 	t.rng = t.rng || rng
-	l := th.H[th.Off[k]:th.Off[k+1]]
+	l := rk.list(th, k)
+	if left := th.n(k) - len(l); left > 0 { // Σ of the cell minus Σ of those that count
+		for _, h := range th.H[th.Off[k]:th.Off[k+1]] {
+			if !rng {
+				t.sum += int64(h)
+			} else if int(h) < lo || int(h) > hi {
+				left--
+			}
+		}
+		for _, h := range l {
+			if !rng {
+				t.sum -= int64(h)
+			} else if int(h) < lo || int(h) > hi {
+				left++
+			}
+		}
+		t.high += int64(left)
+		if !rng {
+			t.n += int64(left)
+		}
+	}
 	for _, h := range l {
 		v := int(h)
 		if rng && (v < lo || v > hi) {
@@ -97,7 +118,7 @@ func (t *neTreeAgg) addCount(n int) {
 }
 
 func (t *neTreeAgg) scale(f int64) {
-	t.n, t.sum = t.n*f, t.sum*f
+	t.n, t.sum, t.high = t.n*f, t.sum*f, t.high*f
 	t.cells, t.listed = t.cells*int(f), t.listed*int(f)
 	for b := range t.bands {
 		t.bands[b] *= f
@@ -165,9 +186,14 @@ func (t *neTreeAgg) mvt(f *mvtFeature, areaHa float64, rng bool) {
 			}
 		}
 		// the two storeys the landing page's height colours read (ne_glyph_th.go): 9 of 10 / a quarter of the tree tops stand below
-		bo := t.bandsOut()
-		f.num("ht_p90", neRound(neStandsQ(bo[:], t.topM(), .9), 1))
-		f.num("ht_p25", neRound(neStandsQ(bo[:], t.topM(), .25), 1))
+		if t.top > 0 { // 0 = every tree here is of uncertain height
+			bo := t.bandsOut()
+			f.num("ht_p90", neRound(neStandsQ(bo[:], t.topM(), .9), 1))
+			f.num("ht_p25", neRound(neStandsQ(bo[:], t.topM(), .25), 1))
+		}
+	}
+	if t.high > 0 {
+		f.i64("tn_high_risk", t.high)
 	}
 }
 
@@ -183,18 +209,20 @@ func (t *neTreeAgg) figures(f map[string]interface{}, areaHa float64, approx boo
 	}
 	if m, ok := t.meanM(); ok {
 		f["trees.height_mean_m"] = neRound(m, 1)
-		if !approx {
+		if !approx && t.top > 0 {
 			f["trees.tallest_m"] = t.topM()
 		}
 	}
 	for b, c := range t.bandsOut() {
 		f["trees_height_n."+neTreeBandKeys[b]] = c
 	}
+	f["trees_high_risk_n"] = t.high // counted in trees_n (outside a height window), in no band, not the tallest
 }
 
 // neMVTTreeFields — the attribute names above, for TileJSON / archive metadata.
 func neMVTTreeFields(fields map[string]string) {
 	fields["tn_ha"], fields["ht_mean"] = "Number", "Number"
+	fields["tn_high_risk"] = "Number"
 	fields["ht_p90"], fields["ht_p25"] = "Number", "Number"
 	for _, e := range neTreeBandEdgesM {
 		fields["tn_"+strconv.Itoa(e)] = "Number"

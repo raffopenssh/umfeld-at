@@ -185,7 +185,7 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		if !ok {
 			return true
 		}
-		body, whole, err = neLayerTrees(z, x, y, r.URL.Query().Get("ht"), r.URL.Query().Get("f"), um)
+		body, whole, err = neLayerTrees(z, x, y, r.URL.Query().Get("ht"), neTreeFiltHR(r.URL.Query()), um)
 		ctype, cache, gz = "application/vnd.mapbox-vector-tile", "public, max-age=3600", true
 		if !whole {
 			cache = "no-store"
@@ -512,19 +512,24 @@ func neLayerReliefBake(pngb []byte) ([]byte, error) {
 
 // neLayerTreeCols — the peer's /trees/bbox?format=columns answer.
 type neLayerTreeCols struct {
-	Truncated bool              `json:"truncated"`
-	Ready     *bool             `json:"ready"`
-	Frames    map[string]string `json:"frames"` // KG → position frame, only KGs that moved (tree_frames.go)
-	Columns   struct {
-		KG       []string  `json:"kg_code"`
-		Lon      []float64 `json:"lon"`
-		Lat      []float64 `json:"lat"`
-		H        []float64 `json:"h_m"`
-		Crown    []float64 `json:"crown_m2"`
-		Species  []string  `json:"species"`
-		Vitality []string  `json:"vitality"`
-	} `json:"columns"`
+	Columns   neLayerTreeColumns `json:"columns"`
+	Truncated bool               `json:"truncated"`
+	Ready     *bool              `json:"ready"`
+	Frames    map[string]string  `json:"frames"` // KG → position frame, only KGs that moved (tree_frames.go)
 }
+
+type neLayerTreeColumns struct {
+	KG       []string  `json:"kg_code"`
+	Lon      []float64 `json:"lon"`
+	Lat      []float64 `json:"lat"`
+	H        []float64 `json:"h_m"`
+	Crown    []float64 `json:"crown_m2"`
+	Species  []string  `json:"species"`
+	Vitality []string  `json:"vitality"`
+	Risk     []string  `json:"h_risk"`
+}
+
+func (c *neLayerTreeColumns) high(k int) bool { return k < len(c.Risk) && c.Risk[k] == "high" }
 
 // frameIdx — KG → index in neOGCFrames for the KGs this answer names a frame
 // for; nil when it names none (every row is in p0).
@@ -583,15 +588,16 @@ const (
 )
 
 func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, error) {
+	hr := neTreeHR(url.Values{"f": {filt}})
 	pr := peers()
 	if pr.ObsAPI == "" {
 		return nil, true, nil
 	}
 	hlo, hhi, hasHt := neLayerHtRange(neTreeHtOf(ht, filt))
 	treeFrameCheck(false)
-	key := fmt.Sprintf("tree/%s/g%d/%d/%d/%d", time.Now().UTC().Format("20060102"), treeFrameGen.Load(), z, x, y)
+	key := fmt.Sprintf("tree2/%s/g%d/%d/%d/%d", time.Now().UTC().Format("20060102"), treeFrameGen.Load(), z, x, y)
 	if hasHt {
-		key += fmt.Sprintf("/%g..%g", hlo, hhi)
+		key += fmt.Sprintf("/%g..%g/hr%v", hlo, hhi, hr)
 	}
 	w, s, e, n := mvtTileBox(z, x, y)
 	if um.apart(w, s, e, n) {
@@ -617,7 +623,7 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 	if z >= neLayerTreesZ {
 		// from the pieces (ne_mvt_ogc.go): the peer's own 0.025° tiles under the URL the page asks them
 		// with, so its cache answers, and four tiles here share one download
-		gz, whole, err := neLayerTreesPieces(z, x, y, w-mx, s-my, e+mx, n+my, hlo, hhi, hasHt, pass, tm)
+		gz, whole, err := neLayerTreesPieces(z, x, y, w-mx, s-my, e+mx, n+my, hlo, hhi, hasHt, hr, pass, tm)
 		if err != nil {
 			return nil, false, err
 		}
@@ -636,8 +642,8 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 	if hasHt && z < neLayerTreesZ { // far tiles: only the tall trees are asked for (the 0.5 m rounding below still decides)
 		minH = max(3, int(math.Floor(hlo-0.5)))
 	}
-	url := fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.6f,%.6f,%.6f,%.6f&min_height=%d&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code&limit=100000", pr.ObsAPI, w-mx, s-my, e+mx, n+my, minH)
-	b, code, err := neLayerPeerGet(url, 24<<20)
+	purl := fmt.Sprintf("%s/api/v1/trees/bbox?bbox=%.6f,%.6f,%.6f,%.6f&min_height=%d&format=columns&fields=lon,lat,h_m,crown_m2,species,vitality,kg_code,h_risk&limit=100000", pr.ObsAPI, w-mx, s-my, e+mx, n+my, minH)
+	b, code, err := neLayerPeerGet(purl, 24<<20)
 	if err != nil {
 		return nil, false, err
 	}
@@ -658,7 +664,10 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 		if i >= len(c.Lat) || i >= len(c.H) {
 			break
 		}
-		h := c.H[i]
+		h, risky := c.H[i], c.high(i)
+		if risky && hasHt && !hr { // a height window reads heights that count
+			continue
+		}
 		// 0.5 m steps, the quantisation of the cell filter (neFiltBounds): a 34.8 m tree is a 35 m apex
 		if q := math.Round(h * 2); hasHt && (q < math.Ceil(hlo*2) || q > math.Floor(hhi*2)) {
 			continue
@@ -672,7 +681,7 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 		px, py := mvtProject(z, x, y, c.Lon[i], c.Lat[i])
 		f := l.feature(uint64(i + 1))
 		f.geom = append(f.geom, 1<<3|1, zz32(int32(math.Round(px))), zz32(int32(math.Round(py))))
-		f.num("h", math.Round(h*10)/10)
+		neTreeHeightAttr(f, h, risky)
 		if i < len(c.Crown) && c.Crown[i] > 0 {
 			f.num("crown_m2", math.Round(c.Crown[i]*10)/10)
 			f.num("crown_d", math.Round(2*math.Sqrt(c.Crown[i]/math.Pi)*10)/10)
@@ -788,7 +797,8 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hlo, hhi, hasHt := neLayerHtRange(neTreeHtOf(q.Get("ht"), q.Get("f")))
-	key := fmt.Sprintf("treej/%s/g%d/%.5f,%.5f,%.5f,%.5f/%v/%g..%g", time.Now().UTC().Format("20060102"), treeFrameGen.Load(), box[0], box[1], box[2], box[3], hasHt, hlo, hhi)
+	hr := neTreeHR(q)
+	key := fmt.Sprintf("treej2/%s/g%d/%.5f,%.5f,%.5f,%.5f/%v%v/%g..%g", time.Now().UTC().Format("20060102"), treeFrameGen.Load(), box[0], box[1], box[2], box[3], hasHt, hr, hlo, hhi)
 	pass, perr := neTreePassFor(q.Get("f"), box[0], box[1], box[2], box[3])
 	if perr != nil {
 		w.Header().Set("Retry-After", "5")
@@ -869,7 +879,7 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 				lon := int32(binary.LittleEndian.Uint32(rows[o:]))
 				lat := int32(binary.LittleEndian.Uint32(rows[o+4:]))
 				h := rows[o+8]
-				if lon < bw || lon >= be || lat < bs || lat >= bn || h < qlo || h > qhi {
+				if lon < bw || lon >= be || lat < bs || lat >= bn || h < qlo || h > qhi || hasHt && !hr && rows[o+13] != 0 {
 					continue
 				}
 				if unit != nil {
@@ -897,7 +907,12 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 					buf.WriteByte(',')
 				}
 				n++
-				fmt.Fprintf(&buf, `{"type":"Feature","geometry":{"type":"Point","coordinates":[%.6f,%.6f]},"properties":{"h":%.2f`, float64(lon)/1e6, float64(lat)/1e6, float64(h)/4)
+				fmt.Fprintf(&buf, `{"type":"Feature","geometry":{"type":"Point","coordinates":[%.6f,%.6f]},"properties":{`, float64(lon)/1e6, float64(lat)/1e6)
+				if rows[o+13] != 0 {
+					fmt.Fprintf(&buf, `"h":null,"h_note":%q`, neTreeUncertain(float64(h)/4))
+				} else {
+					fmt.Fprintf(&buf, `"h":%.2f`, float64(h)/4)
+				}
 				if cr := float64(binary.LittleEndian.Uint16(rows[o+9:])) / 10; cr > 0 {
 					fmt.Fprintf(&buf, `,"crown_d":%.1f,"crown_m2":%.1f`, 2*math.Sqrt(cr/math.Pi), cr)
 				}
@@ -1145,7 +1160,7 @@ func neGunzip(gz []byte) ([]byte, error) {
 }
 
 // neLayerTreesPieces — the tree tile (z ≥ 14) from the packed pieces of its box.
-func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt bool, pass *neTreePass, tm *neMVTTreeMask) ([]byte, bool, error) {
+func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt, hr bool, pass *neTreePass, tm *neMVTTreeMask) ([]byte, bool, error) {
 	i0, i1 := int(math.Floor(w/neOGCPieceStep)), int(math.Floor(e/neOGCPieceStep))
 	j0, j1 := int(math.Floor(s/neOGCPieceStep)), int(math.Floor(n/neOGCPieceStep))
 	type res struct {
@@ -1187,7 +1202,10 @@ func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt bool, p
 			if lon < w || lon > e || lat < s || lat > n {
 				continue
 			}
-			h := float64(rec[8]) / 4
+			h, risky := float64(rec[8])/4, rec[13] != 0
+			if risky && hasHt && !hr {
+				continue
+			}
 			// 0.5 m steps, the quantisation of the cell filter (neFiltBounds): a 34.8 m tree is a 35 m apex
 			if q := math.Round(h * 2); hasHt && (q < math.Ceil(hlo*2) || q > math.Floor(hhi*2)) {
 				continue
@@ -1202,7 +1220,7 @@ func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt bool, p
 			id++
 			f := l.feature(id)
 			f.geom = append(f.geom, 1<<3|1, zz32(int32(math.Round(px))), zz32(int32(math.Round(py))))
-			f.num("h", math.Round(h*10)/10)
+			neTreeHeightAttr(f, h, risky)
 			if cr := float64(binary.LittleEndian.Uint16(rec[9:])) / 10; cr > 0 {
 				f.num("crown_m2", cr)
 				f.num("crown_d", math.Round(2*math.Sqrt(cr/math.Pi)*10)/10)

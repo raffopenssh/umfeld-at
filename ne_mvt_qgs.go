@@ -343,14 +343,17 @@ func neQGSTreeGraduated(heights bool) string {
 	n := len(lo)
 	rgb := func(c [3]uint8) string { return fmt.Sprintf("%d,%d,%d,255", c[0], c[1], c[2]) }
 	var b strings.Builder
-	b.WriteString(`<renderer-v2 type="graduatedSymbol" attr="h" graduatedMethod="GraduatedColor" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><ranges>`)
+	b.WriteString(`<renderer-v2 type="graduatedSymbol" attr="coalesce(&quot;h&quot;,1)" graduatedMethod="GraduatedColor" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><ranges>`)
 	for i := 0; i < n; i++ {
 		fmt.Fprintf(&b, `<range lower="%g" upper="%g" symbol="%d" label="%s" render="true" uuid="{00000000-0000-4000-8000-00000000a%03d}"/>`, lo[i], hi[i], i, html.EscapeString(label[i]), i)
 	}
+	// a tree without h: it stands on ground too steep for a height (ne_tree_risk.go) — on the map, in no class
+	fmt.Fprintf(&b, `<range lower="0" upper="2" symbol="%d" label="%s" render="true" uuid="{00000000-0000-4000-8000-00000000a%03d}"/>`, n, neQGSUncertain, n)
 	b.WriteString(`</ranges><symbols>`)
 	for i := 0; i < n; i++ {
 		b.WriteString(neQGSTreeRing(strconv.Itoa(i), col[i], neQGSTreeCorrLat))
 	}
+	b.WriteString(neQGSTreeRing(strconv.Itoa(n), [3]uint8{neTrsUncertain.R, neTrsUncertain.G, neTrsUncertain.B}, neQGSTreeCorrLat))
 	b.WriteString(`</symbols><source-symbol>` + neQGSTreeRing("0", col[n/2], neQGSTreeCorrLat) + `</source-symbol>`)
 	// the page's ramp, so the ramp control shows what is drawn
 	stops := ""
@@ -395,6 +398,9 @@ func neQGSTreeStylesF(heights, match bool) string {
 	return strings.Replace(s, `</styles></renderer>`, b.String()+`</styles></renderer>`, 1)
 }
 
+// neQGSUncertain — the legend word for a tree without a usable height.
+const neQGSUncertain = "height uncertain (steep terrain)"
+
 func neQGSTreeStyles(heights bool) string {
 	lo, hi, label, col := neQGSTreeClasses(heights)
 	var b strings.Builder
@@ -406,6 +412,7 @@ func neQGSTreeStyles(heights bool) string {
 		}
 		fmt.Fprintf(&b, `<style enabled="1" name="%s" layer="trees" geometry="0" expression="%s" min-zoom="-1" max-zoom="-1"><symbols>%s</symbols></style>`, html.EscapeString("tree · "+label[i]), html.EscapeString(expr), neQGSTreeRing("0", col[i], "1.48"))
 	}
+	fmt.Fprintf(&b, `<style enabled="1" name="tree · %s" layer="trees" geometry="0" expression="&quot;h&quot; IS NULL" min-zoom="-1" max-zoom="-1"><symbols>%s</symbols></style>`, neQGSUncertain, neQGSTreeRing("0", [3]uint8{neTrsUncertain.R, neTrsUncertain.G, neTrsUncertain.B}, "1.48"))
 	b.WriteString(`</styles></renderer>`)
 	return b.String()
 }
@@ -724,6 +731,7 @@ func neQGSTreeAliases(al func(f, n string)) {
 	al("ht", "ht · tallest tree (m)")
 	al("ht_mean", "mean tree height (m)")
 	al("ht_p90", "ht_p90 · top height: 9 of 10 trees are lower (m)")
+	al("tn_high_risk", "tn_high_risk · of tn: height uncertain (steep terrain), in no height figure")
 	al("ht_p25", "ht_p25 · lower storey: a quarter of the trees are lower (m)")
 	for b, e := range neTreeBandEdgesM {
 		n := fmt.Sprintf("trees %d m and taller", e)

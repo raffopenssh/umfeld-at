@@ -112,6 +112,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"link_tokens":           LinkTokenStats(),      // export_link.go: what links and files carry instead of a key; fan-out per token (bounded)
 			"free_keys":             FreeKeyStats(),        // free_key.go: minted / refused counters (nothing is stored)
 			"export_gate":           ExportGateStats(),     // export_gate.go: identities, budgets, top callers
+			"ne_tree_risk":          NERiskStats(),         // ne_tree_risk.go: the peer's height-risk rule (one snapshot)
 			"ne_als_gate":           NEAlsGateStats(),      // ne_als_gate.go: re-flown res-10 cells from the lidar peer (one snapshot)
 			"ne_glyph_dif":          NEGlyphDifStats(),     // ne_glyph_dif.go: lidar epoch per KG from the lidar peer (one table, 24 h)
 		}

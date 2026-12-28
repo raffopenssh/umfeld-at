@@ -168,7 +168,8 @@ Gemeinde or a protected site: every endpoint that takes adm= takes its code, and
     GET /api/v1/ne/stats/unit?adm=CODE&format=json|flat|csv[&f=<filter>]
           ONE row for the area: area_ha, declared_ha.* and observed_ha.* per land-use class, diff_ha.*,
           change_ha.*, canopy.cover_pct, height.*, ndvi.mean, structures_n, natura2000_ha, subsidy.*, and the
-          TREES: trees_n, trees.per_ha, trees.height_mean_m, trees.tallest_m, trees_height_n.<band> (3_5 … 55_up).
+          TREES: trees_n, trees.per_ha, trees.height_mean_m, trees.tallest_m, trees_height_n.<band> (3_5 … 55_up),
+          trees_high_risk_n (height uncertain on steep terrain: counted, in no band, not the tallest; hr=all in f= takes them in).
           f= narrows it to matching cells (f=forest, f=ht>=25, …; grammar below). Fields: /api/v1/docs/stats-envelope.md
     GET /api/v1/ne/mvt/trees.geojson?adm=CODE[&ht=lo..hi][&f=<filter>]
           EVERY TREE of the area as a point: h (m), crown_d (m), crown_m2, species, vitality, frame. A tree

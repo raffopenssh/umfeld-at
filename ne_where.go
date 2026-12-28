@@ -318,6 +318,10 @@ func neWhereVals(b *neFidxBin, k int, only map[string]bool) map[string]interface
 		for _, h := range b.TH.H[a:e] {
 			l = append(l, float64(h)*0.5)
 		}
+		if rk := b.risk(); rk != nil {
+			safe := len(rk.list(b.TH, k))
+			out["height_risk"] = map[string]interface{}{"v": map[string]interface{}{"cell_high": rk.high(k), "heights_used": safe, "heights_uncertain": len(l) - safe, "high_from_deg": rk.from}, "unit": "", "src": "slope-risk " + rk.ru.Rule + ": sl90 decides; ht/htmax/hc read the used heights only unless hr=all"}
+		}
 		out["ht_list"] = map[string]interface{}{"v": l, "unit": "m", "src": "srtm tree_h apex list (ht matches any apex in range)"}
 	}
 	return out

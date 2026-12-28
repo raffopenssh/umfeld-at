@@ -322,7 +322,7 @@ func handleNEGlyphFnat(w http.ResponseWriter, r *http.Request) {
 			apiError(w, "bbox too large for res=9 (≤ 2.5°); use the res-7 overview", 413)
 			return
 		}
-		key := fmt.Sprintf("fnat9/%s/%s/%.3f,%.3f,%.3f,%.3f", sp.Hdr.State, e.Canonical(), b[0], b[1], b[2], b[3])
+		key := fmt.Sprintf("fnat9/%s/%s/%.3f,%.3f,%.3f,%.3f", sp.Hdr.State, e.riskKey(), b[0], b[1], b[2], b[3])
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Header().Set("X-NE-Sample", strconv.Itoa(neSampK))
@@ -349,7 +349,7 @@ func handleNEGlyphFnat(w http.ResponseWriter, r *http.Request) {
 	if sp != nil {
 		state += "+" + sp.Hdr.State
 	}
-	key := "fnat/" + state + "/" + e.Canonical()
+	key := "fnat/" + state + "/" + e.riskKey()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	if b, ok := neGlyphTileLRU.get(key); ok {

@@ -324,6 +324,10 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   opacity from `;ortho=<0.1–1>`).
 - **Base map (OpenStreetMap)** — desaturated, on unless the photo is.
 
+    A tree on terrain too steep for a reliable height has `h` = null and says so in `h_note` (with the
+    measured figure). It is drawn grey and no height window keeps it; `include_high_risk=1` or `hr=all` in
+    the filter does. In the cell tiles `tn_high_risk` counts these trees: bands + `tn_high_risk` = `tn`.
+
 Project CRS is Web Mercator (EPSG:3857); measurement units m / ha; attribution in
 the project and layer metadata. Identify (ⓘ) a hexagon to read every attribute;
 the *Layer styling* panel edits the rules (add your own on any field below).

@@ -967,7 +967,7 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 			if filt {
 				mask = b.eval(expr)
 			}
-			tc := neNewTreeCounter(b.TH, b.col("tn"), expr)
+			tc := neNewTreeCounter(b.TH, b.col("tn"), neRiskOf(b, expr), expr)
 			htc := b.col("ht")
 			acc.treesRng = tc.rng
 			ids := make([]uint64, 0, b.N/4)
@@ -1010,7 +1010,7 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 					continue
 				}
 				if b.TH != nil {
-					acc.tr.addList(b.TH, k, tc.lo, tc.hi, tc.rng)
+					acc.tr.addList(b.TH, tc.rk, k, tc.lo, tc.hi, tc.rng)
 				} else {
 					acc.tr.addCount(0)
 				}
@@ -1095,7 +1095,7 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 	d, dsh, o, osh := sp.col("d"), sp.col("dsh"), sp.col("o"), sp.col("osh")
 	acc.states = []string{sp.Hdr.State}
 	acc.approx = true
-	tc := neNewTreeCounter(sp.th, sp.col("tn"), expr)
+	tc := neNewTreeCounter(sp.th, sp.col("tn"), neRiskOf(sp, expr), expr)
 	htc := sp.col("ht")
 	acc.treesRng = tc.rng
 	for _, k := range sp.rowsNear(bb[0], bb[1], bb[2], bb[3]) {
@@ -1126,7 +1126,7 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 		}
 		neStatsAddCols(acc, bin, k, wa)
 		if sp.th != nil {
-			acc.tr.addList(sp.th, int(k), tc.lo, tc.hi, tc.rng)
+			acc.tr.addList(sp.th, tc.rk, int(k), tc.lo, tc.hi, tc.rng)
 		} else {
 			acc.tr.addCount(0)
 		}
@@ -1381,11 +1381,7 @@ type neStatsEnvelope struct {
 // With a filter the matching cell list (the peers' unit, neStatsCellsBody)
 // comes back too, memoised beside the envelope.
 func neStatsOwnKey(u *neStatsUnit, expr *neFiltExpr) string {
-	canon := ""
-	if expr != nil {
-		canon = expr.Canonical()
-	}
-	return "own/" + u.kind + "/" + u.key + "/" + canon
+	return "own/" + u.kind + "/" + u.key + "/" + expr.riskKey()
 }
 
 // the memo's entries: u64 unix time + envelope JSON under <key>, and — filtered
@@ -1571,12 +1567,8 @@ func neStatsOwnWait(u *neStatsUnit, expr *neFiltExpr, d time.Duration) (*neStats
 	if code != 0 || e == nil || e.Coverage["exact"] != "pending" {
 		return e, code, cells
 	}
-	canon := ""
-	if expr != nil {
-		canon = expr.Canonical()
-	}
 	neStatsExactMu.Lock()
-	done := neStatsExactWait["own/"+u.kind+"/"+u.key+"/"+canon]
+	done := neStatsExactWait[neStatsOwnKey(u, expr)]
 	neStatsExactMu.Unlock()
 	if done != nil {
 		t := time.NewTimer(d)
@@ -2137,14 +2129,17 @@ func neStatsPeerFetch(p neStatsPeer, q string, year string) (map[string]interfac
 // tree figures count the apices ours do. ok=false: a window the peer cannot
 // express (ht=unk alone) — its tree figures are then not taken over.
 func neStatsTreeWindow(e *neFiltExpr) (string, bool) {
+	q := ""
+	if e != nil && e.HR { // hr=all: the uncertain heights count (ne_tree_risk.go)
+		q = "&include_high_risk=1"
+	}
 	lo, hi, rng := neFiltApexRange(e)
 	if !rng {
-		return "", true
+		return q, true
 	}
 	if lo > hi {
 		return "", false
 	}
-	q := ""
 	if lo > 6 {
 		q += "&min_height=" + strconv.FormatFloat(float64(lo)*0.5, 'f', -1, 64)
 	}
@@ -2166,13 +2161,13 @@ func neStatsPeerTrees(e *neStatsEnvelope, pe map[string]interface{}) {
 		return
 	}
 	for k := range e.Figures {
-		if k == "trees_n" || strings.HasPrefix(k, "trees.") || strings.HasPrefix(k, "trees_height_n.") {
+		if k == "trees_n" || k == "trees_high_risk_n" || strings.HasPrefix(k, "trees.") || strings.HasPrefix(k, "trees_height_n.") {
 			delete(e.Figures, k)
 		}
 	}
 	approx, _ := e.Coverage["approx"].(bool)
 	for k, v := range pf {
-		if k == "trees_n" || k == "trees_owned_n" || k == "trees.height_mean_m" || strings.HasPrefix(k, "trees_height_n.") || (k == "trees.tallest_m" && !approx) {
+		if k == "trees_n" || k == "trees_owned_n" || k == "trees_high_risk_n" || k == "trees.height_mean_m" || strings.HasPrefix(k, "trees_height_n.") || (k == "trees.tallest_m" && !approx) {
 			e.Figures[k] = v
 		}
 	}
@@ -2256,7 +2251,7 @@ func neStatsPeerSum(us []map[string]interface{}, key interface{}) map[string]int
 func neStatsAdditive(k string) bool {
 	// a KG's trees_n counts its border cells whole, in every KG touching them: no sum
 	// over KGs; trees_owned_n is the count that adds up
-	if k == "trees_n" || strings.HasPrefix(k, "trees_height_n.") {
+	if k == "trees_n" || k == "trees_high_risk_n" || strings.HasPrefix(k, "trees_height_n.") {
 		return false
 	}
 	if strings.HasSuffix(k, "_pct") || strings.HasSuffix(k, "_year") || strings.HasSuffix(k, "_m") || strings.HasSuffix(k, "_deg") || strings.Contains(k, ".mean") || strings.HasPrefix(k, "top_") || strings.HasPrefix(k, "gemeinde.") || strings.HasPrefix(k, "kg.") || k == "year" || k == "prev_year" {
@@ -2374,7 +2369,7 @@ func neStatsSortedKeys(m map[string]interface{}) []string {
 
 // neStatsTreeRank — the tree figures read count, density, heights, then the bands from low to high.
 func neStatsTreeRank(k string) int {
-	for i, n := range []string{"trees_n", "trees_owned_n", "trees.per_ha", "trees.height_mean_m", "trees.tallest_m"} {
+	for i, n := range []string{"trees_n", "trees_owned_n", "trees.per_ha", "trees.height_mean_m", "trees.tallest_m", "trees_high_risk_n"} {
 		if k == n {
 			return i
 		}
@@ -2437,6 +2432,12 @@ func handleNEStatsUnit(w http.ResponseWriter, r *http.Request, gateID string) {
 	if f := q.Get("f"); f != "" {
 		expr = neFiltParse(f)
 	}
+	if q.Get("include_high_risk") == "1" { // the peer's name for hr=all
+		if expr == nil {
+			expr = &neFiltExpr{}
+		}
+		expr = expr.withHR()
+	}
 	filt := expr != nil && !expr.empty()
 	wantPeer := map[string]bool{}
 	switch ps := q.Get("peers"); {
@@ -2476,6 +2477,9 @@ func handleNEStatsUnit(w http.ResponseWriter, r *http.Request, gateID string) {
 				if filt { // a filtered unit = its matching cells: the peers get the list, never the whole unit
 					m, err = neStatsPeerFetchCells(p, cells, year, win)
 				} else {
+					if p.id == "srtm" && expr != nil && expr.HR {
+						pq += "&include_high_risk=1"
+					}
 					m, err = neStatsPeerFetch(p, pq, year)
 				}
 				peerOut <- peerRes{p, ui, m, err}
@@ -2867,7 +2871,7 @@ func neStatsReadoutFigs(u *neStatsUnit, acc *neStatsAcc, approx, pending bool) m
 // neStatsReadout — (answer, 0) · (nil, 413) the unit is beyond the exact
 // count (the caller's sample path stands) · (nil, 503).
 func neStatsReadout(u *neStatsUnit, expr *neFiltExpr) (map[string]interface{}, int) {
-	key := "fc/" + u.kind + "/" + u.key + "/" + expr.Canonical()
+	key := "fc/" + u.kind + "/" + u.key + "/" + expr.riskKey()
 	if b, ok := neStatsLRU.get(key); ok && len(b) > 8 && time.Since(time.Unix(int64(binary.LittleEndian.Uint64(b)), 0)) < neStatsTTL {
 		var out map[string]interface{}
 		if json.Unmarshal(b[8:], &out) == nil {

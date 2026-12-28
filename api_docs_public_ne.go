@@ -240,7 +240,8 @@ GET /api/v1/ne/filter?bbox=w,s,e,n|kg=|adm=&f=[&format=count|cells|h3|geojson]
                                             res-10 cell, counts ×49: approx:true, sample:49, no cell list, k>= not applied);
                                             wider boxes with a cell list → 413. f = ",“-separated AND groups of "|"-separated OR terms: field=member[+member]
                                             (sets), field>=n · field<=n · field=lo..hi (numbers, physical units), bare field
-                                            (flags), field=unk (no value), k>=n (keep only match clusters ≥ n cells); named words
+                                            (flags), field=unk (no value), k>=n (keep only match clusters ≥ n cells), hr=all (take in tree
+                                            heights that are uncertain on steep terrain; ht/htmax/hc skip them otherwise); named words
                                             (steep, forest, settlement, protected, changed, …) expand to terms; unknown terms are
                                             reported in ignored[], never an error. count: {cells, match, ha, by_d{group: n},
                                             bins, partial_bins, expr (canonical), words, link (the landing page with ;f=)};

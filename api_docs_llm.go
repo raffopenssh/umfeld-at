@@ -127,6 +127,7 @@ Your own polygon (no key, no account)
 
   f = group(,group)*   group = term(|term)*      , AND · | OR
   term: field>=n · field<=n · field=lo..hi · field=a+b (set) · field (flag) · field=unk (no value) · k>=n (match clusters ≥ n cells)
+        hr=all (take in tree heights that are uncertain on steep terrain; without it they count as trees but match no height term)
   words expand (forest, steep, giants, organic, remote, protected, changed …); unknown terms come back in ignored[], never an error.
   ht>=40 · d=wald,sl>=20,as=s+sw+se · n2k,scov>=50 · d=acker+gruen,sub=none · ver=forest_loss|loss>=2020 · hb>=12,rd>=250
   Fields (plane ext = extended; live catalogue with national histograms: GET /api/v1/ne/filter/fields):
@@ -135,7 +136,7 @@ Your own polygon (no key, no account)
 
   figures   GET /api/v1/ne/stats/unit?<area>[&f=][&format=json|flat|csv][&keys=<prefix>,…]
             ONE ROW: cells_n area_ha unit_area_ha match_pct · declared_ha.<use> observed_ha.<use> diff_ha.<verdict> change_ha.<state> ·
-            trees_n trees.per_ha trees.height_mean_m trees.tallest_m trees_height_n.<band> · canopy.* height.* terrain.* ndvi.* ·
+            trees_n trees.per_ha trees.height_mean_m trees.tallest_m trees_height_n.<band> trees_high_risk_n · canopy.* height.* terrain.* ndvi.* ·
             subsidy_ha.<class> subsidy.claimed_pct natura2000_ha · peers' own figures as srtm.* / sub.* · unit.bbox · link (the map)
             kg=a,b = one row each; sel=/share= = one row. csv is ready for =IMPORTDATA. A very large unit answers from a 1-in-49
             sample first (coverage.approx=true) and cell-exact a minute later. Columns: /api/v1/docs/stats-envelope.md

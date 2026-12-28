@@ -137,6 +137,7 @@ func neCellsJSONRender(box [4]float64, res int, bins [][2]int, blobs [][]byte, s
 			if filt {
 				mask = b.eval(expr)
 			}
+			rk := neRiskOf(b, expr)
 			for k := 0; k < b.N; k++ {
 				if um == nil && mask != nil && (mask[k] == 0) != veil {
 					continue
@@ -155,7 +156,7 @@ func neCellsJSONRender(box [4]float64, res int, bins [][2]int, blobs [][]byte, s
 				if part {
 					f.flag("match", !veil)
 				}
-				neMVTCellAttrs(f, b, k)
+				neMVTCellAttrs(f, b, k, rk)
 				neMVTEpochs(f, b)
 				if a, err := h3.CellAreaM2(h3.Cell(ids[k])); err == nil {
 					f.num("area_m2", neRound(a, 1))

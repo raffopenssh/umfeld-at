@@ -278,7 +278,7 @@ func neGlyphFltRenderVec(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExp
 				continue
 			}
 			mask := b.eval(expr)
-			tc := neNewTreeCounter(b.TH, b.col("tn"), expr)
+			tc := neNewTreeCounter(b.TH, b.col("tn"), neRiskOf(b, expr), expr)
 			hex := b.Hdr.Hex
 			lat, E := b.lattice(), neFidxEdgeMap(b)
 			for k := 0; k < b.N; k++ {

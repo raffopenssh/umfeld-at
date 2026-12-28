@@ -311,7 +311,7 @@ func neGlyphFltImage(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, d
 				continue
 			}
 			mask := b.eval(expr)
-			tc := neNewTreeCounter(b.TH, b.col("tn"), expr)
+			tc := neNewTreeCounter(b.TH, b.col("tn"), neRiskOf(b, expr), expr)
 			hex := b.Hdr.Hex
 			var hx, hy [6]float64
 			for v := 0; v < 6; v++ {

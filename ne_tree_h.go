@@ -190,10 +190,12 @@ type neTreeCounter struct {
 	tn     []byte
 	lo, hi int
 	rng    bool
+	rk     *neRisk // whose heights count (nil: all)
 }
 
-func neNewTreeCounter(th *neTreeH, tn []byte, e *neFiltExpr) *neTreeCounter {
-	c := &neTreeCounter{th: th, tn: tn}
+// rk: the store's height rule (neRiskOf) — inside a height window only trees whose height counts are counted.
+func neNewTreeCounter(th *neTreeH, tn []byte, rk *neRisk, e *neFiltExpr) *neTreeCounter {
+	c := &neTreeCounter{th: th, tn: tn, rk: rk}
 	c.lo, c.hi, c.rng = neFiltApexRange(e)
 	return c
 }
@@ -201,7 +203,7 @@ func neNewTreeCounter(th *neTreeH, tn []byte, e *neFiltExpr) *neTreeCounter {
 func (c *neTreeCounter) at(k int) (n int, exact bool) {
 	if c.th != nil {
 		if c.rng {
-			return c.th.count(k, c.lo, c.hi), true
+			return c.rk.count(c.th, k, c.lo, c.hi), true
 		}
 		return c.th.n(k), true
 	}
@@ -226,7 +228,7 @@ func (c *neTreeCounter) all(k int) int {
 // cell's tallest (ht, the stored column) when it lies inside.
 func (c *neTreeCounter) top(k int, ht []byte) byte {
 	if c.th != nil {
-		l := c.th.H[c.th.Off[k]:c.th.Off[k+1]]
+		l := c.rk.list(c.th, k)
 		j := len(l)
 		if c.rng && c.hi < 254 {
 			j = sort.Search(len(l), func(x int) bool { return int(l[x]) > c.hi })
@@ -236,8 +238,15 @@ func (c *neTreeCounter) top(k int, ht []byte) byte {
 		}
 		return 0
 	}
-	if k < len(ht) && ht[k] != 255 && (!c.rng || (int(ht[k]) >= c.lo && int(ht[k]) <= c.hi)) {
-		return ht[k]
+	if k >= len(ht) {
+		return 0
+	}
+	v := ht[k]
+	if c.rk != nil {
+		v = c.rk.top(k)
+	}
+	if v != 255 && (!c.rng || (int(v) >= c.lo && int(v) <= c.hi)) {
+		return v
 	}
 	return 0
 }

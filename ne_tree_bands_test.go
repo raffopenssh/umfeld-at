@@ -30,7 +30,7 @@ func TestNETreeAgg(t *testing.T) {
 	th := neTreeHFromCounts([]byte{4, 0, 0, 0, 3, 0, 1, 0}, []byte{6, 10, 70, 90, 40, 40, 41, 120})
 	var a neTreeAgg
 	for k := 0; k < 4; k++ {
-		a.addList(th, k, 0, 0, false)
+		a.addList(th, nil, k, 0, 0, false)
 	}
 	if a.n != 8 || a.top != 120 || a.bands != [neTreeBands]int64{1, 1, 0, 0, 3, 0, 0, 1, 0, 1, 0, 1} || !a.detailed() {
 		t.Fatalf("agg %+v", a)
@@ -41,14 +41,14 @@ func TestNETreeAgg(t *testing.T) {
 	// apices exactly on a band edge: a third of them is the band below's (0.25 m heights in 0.5 m steps)
 	eg := neTreeHFromCounts([]byte{7, 0}, []byte{19, 20, 20, 20, 20, 20, 21})
 	var ea neTreeAgg
-	ea.addList(eg, 0, 0, 0, false)
+	ea.addList(eg, nil, 0, 0, 0, false)
 	if o := ea.bandsOut(); ea.bands[1] != 1 || ea.bands[2] != 6 || o[1] != 3 || o[2] != 4 {
 		t.Fatalf("edge split %v → %v", ea.bands, o)
 	}
 	// a height window counts only the apices inside it
 	var w neTreeAgg
 	for k := 0; k < 4; k++ {
-		w.addList(th, k, 40, 70, true)
+		w.addList(th, nil, k, 40, 70, true)
 	}
 	if w.n != 4 || w.top != 70 || w.bands[4] != 3 || w.bands[7] != 1 {
 		t.Fatalf("window %+v", w)
@@ -93,11 +93,11 @@ func TestNETreeAgg(t *testing.T) {
 	}
 	fg = map[string]interface{}{"trees_n": 8, "ndvi.mean": 1, "kg.n": 1}
 	a.figures(fg, 4, false)
-	if fg["trees.tallest_m"] != 60.0 || len(fg) != 3+3+neTreeBands {
+	if fg["trees.tallest_m"] != 60.0 || len(fg) != 3+4+neTreeBands {
 		t.Fatalf("figures %v", fg)
 	}
 	ks := strings.Join(neStatsSortedKeys(fg), " ")
-	if !strings.HasPrefix(ks, "ndvi.mean trees_n trees.per_ha trees.height_mean_m trees.tallest_m trees_height_n.3_5 trees_height_n.5_10 trees_height_n.10_15 ") || !strings.HasSuffix(ks, " trees_height_n.50_55 trees_height_n.55_up kg.n") {
+	if !strings.HasPrefix(ks, "ndvi.mean trees_n trees.per_ha trees.height_mean_m trees.tallest_m trees_high_risk_n trees_height_n.3_5 trees_height_n.5_10 trees_height_n.10_15 ") || !strings.HasSuffix(ks, " trees_height_n.50_55 trees_height_n.55_up kg.n") {
 		t.Fatalf("order %s", ks)
 	}
 	fg = map[string]interface{}{}
@@ -133,12 +133,12 @@ func TestNEMVTTreeAttrs(t *testing.T) {
 		t.Fatalf("aggregate under ht=25..40 %v", m)
 	}
 	f = l.feature(3)
-	neMVTCellAttrs(f, b, 0)
+	neMVTCellAttrs(f, b, 0, nil)
 	if m := treeFeatJSON(t, f); m["tn"] != 2.0 || m["ht_mean"] != 20.0 || m["ht"] != 30.0 {
 		t.Fatalf("cell %v", m)
 	}
 	f = l.feature(4)
-	neMVTCellAttrs(f, b, 1)
+	neMVTCellAttrs(f, b, 1, nil)
 	if m := treeFeatJSON(t, f); m["tn"] != 0.0 || m["ht_mean"] != nil {
 		t.Fatalf("empty cell %v", m)
 	}
@@ -216,6 +216,37 @@ func TestNENatTrees(t *testing.T) {
 		if a.n != 75 || a.bands[2] != 60 || a.bands[3] != 15 || a.top != 4*42 || a.sum != 60*49+15*71 {
 			t.Fatalf("res %d %+v", res, a)
 		}
+	}
+	// uncertain heights (steep terrain): trees and mean keep them, no band does; bands + high_risk = trees
+	hi := make([]byte, 2*n)
+	binary.LittleEndian.PutUint16(hi[2:], 5)
+	bands2 := append([]byte(nil), hh...)
+	binary.LittleEndian.PutUint16(bands2[2*(neTreeBands+3):], 0)
+	mk := func(bands []byte) []byte {
+		hdr, _ := json.Marshal(map[string]interface{}{"kind": "tree_hexes", "n": n, "res": 9, "gen": "g2", "ids": "delta_u64", "bands": neTreeBandKeys,
+			"columns": []map[string]interface{}{col("id", "u64", idc, 0), col("trees", "u32", tr, 0), col("tallest", "u8", top, 0.25), col("h_sum", "u32", hs, 0.25), col("bands", "u16", bands, 0), col("high_risk", "u16", hi, 0)}})
+		b := append([]byte("NEX1"), binary.LittleEndian.AppendUint32(nil, uint32(len(hdr)))...)
+		for _, x := range [][]byte{hdr, idc, tr, top, hs, bands, hi} {
+			b = append(b, x...)
+		}
+		return b
+	}
+	if _, _, err := neNatTreesParse(mk(hh)); err == nil {
+		t.Fatal("bands + high_risk above trees was taken")
+	}
+	if rows, h, err = neNatTreesParse(mk(bands2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := neNatTreesWrite(path, rows, h); err != nil {
+		t.Fatal(err)
+	}
+	if nt, err = neNatTreesOpen(path); err != nil {
+		t.Fatal(err)
+	}
+	a = neTreeAgg{}
+	nt.fill(&a, 9, ids[1])
+	if m, _ := a.meanM(); a.n != 25 || a.high != 5 || a.bands[3] != 0 || a.bands[2] != 20 || m != 13.4 {
+		t.Fatalf("uncertain heights %+v mean %v", a, m)
 	}
 	var nilT *neNatTrees
 	a = neTreeAgg{}

@@ -51,20 +51,20 @@ func TestNEFiltApexRange(t *testing.T) {
 	}
 	// counter: lists win, tn is the fallback, exactness reported
 	th := neTreeHFromCounts([]byte{2, 0}, []byte{50, 80})
-	c := neNewTreeCounter(th, []byte{9}, neFiltParse("ht=35..45"))
+	c := neNewTreeCounter(th, []byte{9}, nil, neFiltParse("ht=35..45"))
 	if n, ex := c.at(0); n != 1 || !ex {
 		t.Fatalf("range count %d %v", n, ex)
 	}
-	c = neNewTreeCounter(nil, []byte{9}, neFiltParse("ht=35..45"))
+	c = neNewTreeCounter(nil, []byte{9}, nil, neFiltParse("ht=35..45"))
 	if n, ex := c.at(0); n != 9 || ex {
 		t.Fatalf("tn fallback %d %v", n, ex)
 	}
-	c = neNewTreeCounter(th, nil, neFiltParse("sl>=20"))
+	c = neNewTreeCounter(th, nil, nil, neFiltParse("sl>=20"))
 	if n, ex := c.at(0); n != 2 || !ex {
 		t.Fatalf("whole-cell list count %d %v", n, ex)
 	}
 	// no expression at all (an unfiltered unit on the sample path) must not panic
-	c = neNewTreeCounter(th, nil, nil)
+	c = neNewTreeCounter(th, nil, nil, nil)
 	if n, ex := c.at(0); n != 2 || !ex {
 		t.Fatalf("nil expr count %d %v", n, ex)
 	}

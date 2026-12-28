@@ -28,7 +28,7 @@ import (
 	"github.com/uber/h3-go/v4"
 )
 
-const neFilterGrammar = "f=<group>(,<group>)*  group=<term>(|<term>)*  term=<field><op><value> · `,` AND between groups · `|` OR inside a group · ranges a..b / a.. / ..b (or >=a, <=b) · sets m1+m2 · flags bare · field=unk matches cells without a value · k>=n keeps match clusters of ≥ n cells · unknown fields and malformed terms are ignored one by one · a field named without a usable value (`ht`, `d=`) is not a filter: it is listed in incomplete[] with what to type"
+const neFilterGrammar = "f=<group>(,<group>)*  group=<term>(|<term>)*  term=<field><op><value> · `,` AND between groups · `|` OR inside a group · ranges a..b / a.. / ..b (or >=a, <=b) · sets m1+m2 · flags bare · field=unk matches cells without a value · k>=n keeps match clusters of ≥ n cells · tree heights on very steep ground (slope_p90 from the threshold in height_risk) are uncertain: ht, htmax, hc skip them, hr=all includes them · unknown fields and malformed terms are ignored one by one · a field named without a usable value (`ht`, `d=`) is not a filter: it is listed in incomplete[] with what to type"
 
 // handleNEFilterFields — GET /api/v1/ne/filter/fields
 func handleNEFilterFields(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +49,9 @@ func handleNEFilterFields(w http.ResponseWriter, r *http.Request) {
 		"bin_deg": neFidxBinDeg,
 		"index":   "/api/v1/ne/glyph/fidx?i=&j=&p=core|ext|th|all  (w = i·0.025, s = j·0.025; application/vnd.ne-fidx, see docs/ne-filter.md §3b; th = the apex height lists ht reads)",
 		"notice":  NENotice(),
+	}
+	if hr := neRiskCatalogue(); hr != nil {
+		out["height_risk"] = hr
 	}
 	if sp := neSampGet(); sp != nil && r.URL.Query().Get("hist") != "0" {
 		// national histograms per field from the 1-in-49 sample (counts ×49)

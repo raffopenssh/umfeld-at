@@ -70,7 +70,7 @@ func neFilterMetres(lon0, lat0, lon1, lat1 float64) (m, deg float64) {
 func neFilterViewAdd(out map[string]interface{}, expr *neFiltExpr, bins []neFilterViewBin, near string) {
 	trees, tx, match := 0, 0, 0
 	for _, vb := range bins {
-		tc := neNewTreeCounter(vb.bin.TH, vb.bin.col("tn"), expr)
+		tc := neNewTreeCounter(vb.bin.TH, vb.bin.col("tn"), neRiskOf(vb.bin, expr), expr)
 		for _, k := range vb.in {
 			if vb.m[k] == 0 {
 				continue
@@ -110,10 +110,10 @@ func neFilterViewAdd(out map[string]interface{}, expr *neFiltExpr, bins []neFilt
 	if n := len(expr.Groups); n > 0 && n <= neFilterViewMaxWhy {
 		why := make([]map[string]interface{}, 0, n)
 		for g := range expr.Groups {
-			alone := &neFiltExpr{Groups: [][]neFiltTerm{expr.Groups[g]}}
+			alone := &neFiltExpr{Groups: [][]neFiltTerm{expr.Groups[g]}, HR: expr.HR}
 			row := map[string]interface{}{"t": alone.Canonical(), "words": alone.Words(), "alone": neFilterViewCount(bins, alone)}
 			if n > 1 {
-				rest := &neFiltExpr{K: expr.K}
+				rest := &neFiltExpr{K: expr.K, HR: expr.HR}
 				for h := range expr.Groups {
 					if h != g {
 						rest.Groups = append(rest.Groups, expr.Groups[h])

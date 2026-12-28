@@ -302,7 +302,7 @@ func TestNEMVTProject(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("share project → %d %s", w.Code, body)
 		}
-		for _, want := range []string{`enabled="1" name="observed · forest (wald)"`, `enabled="0" name="declared · forest (wald)"` /* a filtered project: farther out the matches are dots at their share, under them the far veil */, `enabled="1" name="trees · mean height 12–22 m" layer=`, `class="CentroidFill"`, `name="Cells in the filter · far zooms (dot = share that passes)"`, `name="Filter veil · far zooms"`, `enabled="0" name="change · confirmed"`, `.pbf?f%3Dht%3E%3D20`, `name="Trees · crowns by height · ≥ 20 m" source="type=xyz`, `providerKey="ogr"`, `/api/v1/ne/mvt/ogc?ht=20..`, `ht=20..`, `type="graduatedSymbol" attr="h"`, `/api/v1/ne/mvt/pic/sub/{z}/{x}/{y}.png`, `/api/v1/ne/mvt/pic/observed/{z}/{x}/{y}.png`, `/api/v1/ne/mvt/relief/{z}/{x}/{y}.png`, `<blendMode>8</blendMode>`, `max-zoom="24"`, "-observed-trees-photo-subsidy-f-ht-ge-20-", `name="Filter veil" source="type=xyz`, `%26veil%3D1`, `name="Cells outside the filter"`, `&amp;f=ht%3E%3D20&amp;veil=1`, `name="Cells in the filter"`, `name="Trees as points · ≥ 20 m (current view)"`, `name="Land use · observed (LiDAR)"`, `set_color_part(&#39;`} {
+		for _, want := range []string{`enabled="1" name="observed · forest (wald)"`, `enabled="0" name="declared · forest (wald)"` /* a filtered project: farther out the matches are dots at their share, under them the far veil */, `enabled="1" name="trees · mean height 12–22 m" layer=`, `class="CentroidFill"`, `name="Cells in the filter · far zooms (dot = share that passes)"`, `name="Filter veil · far zooms"`, `enabled="0" name="change · confirmed"`, `.pbf?f%3Dht%3E%3D20`, `name="Trees · crowns by height · ≥ 20 m" source="type=xyz`, `providerKey="ogr"`, `/api/v1/ne/mvt/ogc?ht=20..`, `ht=20..`, `type="graduatedSymbol" attr="coalesce(&quot;h&quot;,1)"`, `/api/v1/ne/mvt/pic/sub/{z}/{x}/{y}.png`, `/api/v1/ne/mvt/pic/observed/{z}/{x}/{y}.png`, `/api/v1/ne/mvt/relief/{z}/{x}/{y}.png`, `<blendMode>8</blendMode>`, `max-zoom="24"`, "-observed-trees-photo-subsidy-f-ht-ge-20-", `name="Filter veil" source="type=xyz`, `%26veil%3D1`, `name="Cells outside the filter"`, `&amp;f=ht%3E%3D20&amp;veil=1`, `name="Cells in the filter"`, `name="Trees as points · ≥ 20 m (current view)"`, `name="Land use · observed (LiDAR)"`, `set_color_part(&#39;`} {
 			if !strings.Contains(body, want) && !strings.Contains(w.Header().Get("Content-Disposition"), want) {
 				t.Errorf("share project lacks %q", want)
 			}
@@ -377,19 +377,20 @@ func TestNEOGCTrees(t *testing.T) {
 		sp, vi             string
 	}
 	all := []tree{{16.17881, 48.25066, 26.25, 55.7, "spruce", "vital"}, {16.17886, 48.25070, 24.75, 48.5, "unknown", "vital"},
-		{16.17852, 48.25099, 9, 0, "pine", "dead"}, {16.3001, 48.3001, 31, 80, "larch", "stressed"}}
+		{16.17852, 48.25099, 9, 0, "pine", "dead"}, {16.3001, 48.3001, 31, 80, "larch", "stressed"}, {16.4001, 48.4001, 56.25, 80, "spruce", "cliff"}}
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
 		b, _ := neMVTParseBox(r.URL.Query().Get("bbox"))
 		var lon, lat, h, cr []float64
-		var sp, vi []string
+		var sp, vi, hr []string
 		for _, x := range all {
 			if x.lon >= b[0] && x.lon <= b[2] && x.lat >= b[1] && x.lat <= b[3] {
-				lon, lat, h, cr, sp, vi = append(lon, x.lon), append(lat, x.lat), append(h, x.h), append(cr, x.crown), append(sp, x.sp), append(vi, x.vi)
+				lon, lat, h, cr, sp, vi = append(lon, x.lon), append(lat, x.lat), append(h, x.h), append(cr, x.crown), append(sp, x.sp), append(vi, strings.Replace(x.vi, "cliff", "vital", 1))
+				hr = append(hr, map[bool]string{true: "high", false: "low"}[x.vi == "cliff"])
 			}
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{"ready": true, "columns": map[string]interface{}{"lon": lon, "lat": lat, "h_m": h, "crown_m2": cr, "species": sp, "vitality": vi}})
+		json.NewEncoder(w).Encode(map[string]interface{}{"ready": true, "columns": map[string]interface{}{"lon": lon, "lat": lat, "h_m": h, "crown_m2": cr, "species": sp, "vitality": vi, "h_risk": hr}})
 	}))
 	defer srv.Close()
 	pc0 := peers()
@@ -427,8 +428,19 @@ func TestNEOGCTrees(t *testing.T) {
 	n := func(m map[string]interface{}) int { f, _ := m["features"].([]interface{}); return len(f) }
 	box := "bbox=16.178,48.2505,16.179,48.251"
 	c, m, body := get(B + "/collections/trees/items?" + box)
-	if c != 200 || n(m) != 3 || !strings.Contains(body, `"id":"t16178810_48250660"`) || !strings.Contains(body, `"name":"26 m spruce","h":26.25,"crown_d":8.4,"species":"spruce","vitality":"vital"`) || !strings.Contains(body, `"name":"25 m","h":24.75,"crown_d":7.9,"species":null`) {
+	if c != 200 || n(m) != 3 || !strings.Contains(body, `"id":"t16178810_48250660"`) || !strings.Contains(body, `"name":"26 m spruce","h":26.25,"h_note":null,"crown_d":8.4,"species":"spruce","vitality":"vital"`) || !strings.Contains(body, `"name":"25 m","h":24.75,"h_note":null,"crown_d":7.9,"species":null`) {
 		t.Errorf("items → %d %s", c, body)
+	}
+	// a tree on a cliff: on the map without a height, out of every height window, back with include_high_risk=1
+	const cliff = "bbox=16.400,48.400,16.401,48.401"
+	if _, m, body = get(B + "/collections/trees/items?" + cliff); n(m) != 1 || !strings.Contains(body, `"h":null`) || !strings.Contains(body, "height uncertain (steep terrain)") {
+		t.Errorf("uncertain height → %s", body)
+	}
+	if _, m, body = get(B + "/collections/trees/items?" + cliff + "&ht=20.."); n(m) != 0 {
+		t.Errorf("uncertain height passes ht=20.. → %s", body)
+	}
+	if _, m, body = get(B + "/collections/trees/items?" + cliff + "&ht=20..&include_high_risk=1"); n(m) != 1 {
+		t.Errorf("include_high_risk=1 → %s", body)
 	}
 	h0 := hits
 	if _, m, _ = get(B + "/collections/trees/items?" + box + "&ht=20.."); n(m) != 2 || hits != h0 {

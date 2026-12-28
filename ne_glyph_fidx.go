@@ -180,8 +180,10 @@ type neFidxBin struct {
 	TH   *neTreeH // apex height lists (nil: not in this blob / not served yet)
 	effC string   // the effective gens of the peer body it was built from (ne_glyph_fidx_eff.go; never encoded)
 	effT string
-	noTH bool             // built from the prebuilt peer set while the lists are owed (never encoded; neFidxGet files it under the list-less state)
-	idx  map[uint32]int32 // (i<<16|j) → k, built lazily
+	rk   atomic.Pointer[neRisk] // risk(): the height rule laid over this bin
+	samp *neSamp                // a view of the national sample (asBin): its height rule applies
+	noTH bool                   // built from the prebuilt peer set while the lists are owed (never encoded; neFidxGet files it under the list-less state)
+	idx  map[uint32]int32       // (i<<16|j) → k, built lazily
 }
 
 func (b *neFidxBin) col(id string) []byte { return b.Cols[id] }
@@ -470,6 +472,7 @@ func neFidxBoxState(w, s, e, n float64) string {
 	h := sha256.New()
 	h.Write([]byte("nfx" + strconv.Itoa(neFidxVer) + ";" + neGlyphTileState(KGCodesInBBoxMem(w-neFidxHaloDeg, s-neFidxHaloDeg, e+neFidxHaloDeg, n+neFidxHaloDeg), true)))
 	h.Write([]byte(";sub=" + neSubReleaseSeen() + ";srtm=" + neFidxSrtmEpoch() + neFidxBoxBlockGens(w, s, e, n, neFidxStateTH()) + neFidxStateTH()))
+	h.Write([]byte(";risk=" + neRiskHash())) // painted pictures only: the bins themselves hold the heights as delivered
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 

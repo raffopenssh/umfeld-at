@@ -11,9 +11,10 @@
 // rebuildable — delete freely) mapped read-only: no heap, pages come and go
 // with the tiles that read them. Size line: debug/inflight → ne_mvt_nat_trees.
 //
-//	"NNT2" | u32 header_len | header JSON | pad to 8 |
+//	"NNT3" | u32 header_len | header JSON | pad to 8 |
 //	per level (res 9, 8, 7): n × u64 ids ascending |
-//	  n × 60 B rows (12 × u32 bands, u32 tallest × 0.25 m, u64 Σ heights × 0.25 m)
+//	  n × 64 B rows (12 × u32 bands, u32 tallest × 0.25 m, u64 Σ heights × 0.25 m,
+//	  u32 trees of uncertain height: counted, in no band and never the tallest — ne_tree_risk.go)
 package main
 
 import (
@@ -36,8 +37,8 @@ import (
 )
 
 const (
-	neNatTreesMagic = "NNT2"
-	neNatTreesRow   = 4*neTreeBands + 4 + 8
+	neNatTreesMagic = "NNT3"
+	neNatTreesRow   = 4*neTreeBands + 4 + 8 + 4
 	neNatTreesEvery = 3 * time.Hour
 	neNatTreesMax   = 128 << 20 // the peer's body, inflated
 )
@@ -100,6 +101,8 @@ func (t *neNatTrees) fill(a *neTreeAgg, res int, id uint64) {
 	}
 	a.top = int(binary.LittleEndian.Uint32(r[4*neTreeBands:]))
 	a.sum = int64(binary.LittleEndian.Uint64(r[4*neTreeBands+4:]))
+	a.high = int64(binary.LittleEndian.Uint32(r[4*neTreeBands+12:]))
+	a.n += a.high
 }
 
 // neNatTreesOpen — map a file written by neNatTreesWrite.
@@ -147,6 +150,7 @@ type neNatTreesRec struct {
 	bands [neTreeBands]uint32
 	top   uint32
 	hsum  uint64
+	high  uint32 // trees whose height is uncertain (in no band)
 }
 
 func neNatTreesFold(src map[uint64]*neNatTreesRec, res int) map[uint64]*neNatTreesRec {
@@ -162,6 +166,7 @@ func neNatTreesFold(src map[uint64]*neNatTreesRec, res int) map[uint64]*neNatTre
 			a.bands[b] += r.bands[b]
 		}
 		a.hsum += r.hsum
+		a.high += r.high
 		a.top = max(a.top, r.top)
 	}
 	return out
@@ -198,7 +203,7 @@ func neNatTreesParse(body []byte) (map[uint64]*neNatTreesRec, *neNatTreesHdr, er
 	if hdr.Kind != "tree_hexes" || hdr.Res != 9 || hdr.N <= 0 || !slices.Equal(hdr.Bands, neTreeBandKeys[:]) {
 		return nil, nil, fmt.Errorf("unexpected table: kind %q, res %d, n %d, bands %v", hdr.Kind, hdr.Res, hdr.N, hdr.Bands)
 	}
-	var ids, trees, top, hsum, bands []byte
+	var ids, trees, top, hsum, bands, high []byte
 	o := 8 + hl
 	for _, c := range hdr.Columns {
 		if c.Bytes < 0 || o+c.Bytes > len(body) {
@@ -217,6 +222,8 @@ func neNatTreesParse(body []byte) (map[uint64]*neNatTreesRec, *neNatTreesHdr, er
 			hsum = seg
 		case c.Name == "bands" && c.Dtype == "u16" && c.Bytes == 2*neTreeBands*hdr.N:
 			bands = seg
+		case c.Name == "high_risk" && c.Dtype == "u16" && c.Bytes == 2*hdr.N:
+			high = seg
 		}
 	}
 	if ids == nil || trees == nil || top == nil || hsum == nil || bands == nil {
@@ -239,11 +246,15 @@ func neNatTreesParse(body []byte) (map[uint64]*neNatTreesRec, *neNatTreesHdr, er
 			r.bands[b] = uint32(binary.LittleEndian.Uint16(bands[2*(k*neTreeBands+b):]))
 			n += r.bands[b]
 		}
+		if high != nil {
+			r.high = uint32(binary.LittleEndian.Uint16(high[2*k:]))
+			n += r.high
+		}
 		if n == 0 {
 			continue
 		}
 		if n != binary.LittleEndian.Uint32(trees[4*k:]) {
-			return nil, nil, fmt.Errorf("row %d: bands sum %d, trees %d", k, n, binary.LittleEndian.Uint32(trees[4*k:]))
+			return nil, nil, fmt.Errorf("row %d: bands + high_risk %d, trees %d", k, n, binary.LittleEndian.Uint32(trees[4*k:]))
 		}
 		rows[id] = &r
 		out.Trees += int64(n)
@@ -291,6 +302,7 @@ func neNatTreesWrite(path string, r9 map[uint64]*neNatTreesRec, hdr *neNatTreesH
 			}
 			binary.LittleEndian.PutUint32(at[4*neTreeBands:], r.top)
 			binary.LittleEndian.PutUint64(at[4*neTreeBands+4:], r.hsum)
+			binary.LittleEndian.PutUint32(at[4*neTreeBands+12:], r.high)
 		}
 		if _, err := f.Write(buf); err != nil {
 			f.Close()

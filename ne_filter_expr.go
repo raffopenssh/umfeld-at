@@ -303,7 +303,7 @@ func neFiltNorm(t string) string {
 }
 
 var neFiltWords = map[string]string{
-	"tall-trees": "ht>=20", "giants": "ht>=40", "treeless": "ht=unk", "remote": "rem>=60", "central": "rem<=20", "sparse": "canopy<=25", "dense": "canopy>=75",
+	"uncertain-heights": "hr=all", "tall-trees": "ht>=20", "giants": "ht>=40", "treeless": "ht=unk", "remote": "rem>=60", "central": "rem<=20", "sparse": "canopy<=25", "dense": "canopy>=75",
 	"steep": "sl>=20", "flat": "sl<=3", "high": "el>=1500", "low": "el<=400",
 	"south-facing": "as=s+sw+se", "north-facing": "as=n+nw+ne",
 	"tall": "hb>=12", "built": "bn>=1", "unbuilt": "bn=0", "wooded": "canopy>=50", "open": "canopy<=10",
@@ -330,11 +330,13 @@ type neFiltTerm struct {
 	Set  []string // set / bits / sites members, flag: empty
 	Unk  bool     // f=unk
 	Flag bool     // bare field
+	Raw  bool     // ht / htmax / hc under hr=all: uncertain heights count too (ne_tree_risk.go)
 }
 
 type neFiltExpr struct {
 	Groups     [][]neFiltTerm // conjunction of disjunctions
 	K          int            // post-filter: keep match clusters ≥ K cells (0 = off)
+	HR         bool           // hr=all: include uncertain tree heights (steep terrain, ne_tree_risk.go)
 	Ignored    []string
 	Incomplete []neFiltIncomplete // the subset of Ignored that names a real field without a usable value
 	Veil       bool               `json:"-"` // cell tiles only (mvt …?f=&veil=1): the complement — the cells the filter leaves out
@@ -452,6 +454,41 @@ func neFiltValues(fd *neFiltField) string {
 
 func (e *neFiltExpr) empty() bool { return len(e.Groups) == 0 && e.K == 0 }
 
+// withHR — the expression with every height counted (include_high_risk=1).
+func (e *neFiltExpr) withHR() *neFiltExpr {
+	c := e.Canonical()
+	if e.HR {
+		return e
+	}
+	if c == "" {
+		return &neFiltExpr{HR: true}
+	}
+	x := neFiltParse(c + ",hr=all")
+	x.Veil, x.Ignored, x.Incomplete = e.Veil, e.Ignored, e.Incomplete
+	return x
+}
+
+// neFiltHRWords — hr=all in words.
+const neFiltHRWords = "incl. uncertain heights"
+
+// neFiltHeightTerm — a condition on tree height: it reads only heights that
+// count (ne_tree_risk.go) unless the expression says hr=all.
+func neFiltHeightTerm(f string) bool { return f == "ht" || f == "htmax" || f == "hc" }
+
+// heightTerm — the expression asks for a tree height.
+func (e *neFiltExpr) heightTerm() bool {
+	if e != nil {
+		for _, g := range e.Groups {
+			for _, t := range g {
+				if neFiltHeightTerm(t.F) && !t.Unk {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // neFiltNeedsExt — does the expression touch an ext-plane column (the Worker fetches p=ext then)?
 func neFiltNeedsExt(e *neFiltExpr) bool {
 	for _, g := range e.Groups {
@@ -517,6 +554,10 @@ func neFiltParse(s string) *neFiltExpr {
 					}
 					continue
 				}
+				if term.F == "hr" {
+					e.HR = true
+					continue
+				}
 				terms = append(terms, term)
 			} else {
 				e.Ignored = append(e.Ignored, t)
@@ -527,6 +568,13 @@ func neFiltParse(s string) *neFiltExpr {
 		}
 		if len(terms) > 0 {
 			e.Groups = append(e.Groups, terms)
+		}
+	}
+	if e.HR {
+		for _, g := range e.Groups {
+			for i := range g {
+				g[i].Raw = neFiltHeightTerm(g[i].F)
+			}
 		}
 	}
 	return e
@@ -547,6 +595,9 @@ func neFiltParseTerm(t string) (neFiltTerm, bool) {
 		f = a
 	}
 	term.F = f
+	if f == "hr" {
+		return term, rest == "=all"
+	}
 	if f == "k" {
 		if strings.HasPrefix(rest, ">=") {
 			rest = rest[2:]
@@ -829,6 +880,9 @@ func (e *neFiltExpr) Canonical() string {
 	if e.K > 0 {
 		gs = append(gs, "k>="+strconv.Itoa(e.K))
 	}
+	if e.HR {
+		gs = append(gs, "hr=all")
+	}
 	return strings.Join(gs, ",")
 }
 
@@ -848,6 +902,9 @@ func (e *neFiltExpr) Words() string {
 	}
 	if e.K > 0 {
 		gs = append(gs, "clusters ≥ "+strconv.Itoa(e.K)+" cells")
+	}
+	if e.HR {
+		gs = append(gs, neFiltHRWords)
 	}
 	return strings.Join(gs, " · ")
 }
@@ -1054,6 +1111,13 @@ func neFiltTermFn(cols neFiltCols, t neFiltTerm) func(k int) bool {
 				return hi == math.MaxInt32 && lo <= 64
 			}
 			return v >= lo && v <= hi
+		}
+	}
+	if neFiltHeightTerm(fd.ID) && !t.Raw {
+		if rs, ok := cols.(neFiltRisky); ok {
+			if rk := rs.risk(); rk != nil {
+				return neRiskTermFn(cols, fd, c, rk, lo, hi)
+			}
 		}
 	}
 	if fd.Lists && hi != math.MaxInt32 {

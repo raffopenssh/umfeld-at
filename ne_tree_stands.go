@@ -52,8 +52,9 @@ type neStandsTotal struct {
 	MeanM    float64   `json:"mean_height_m"`
 	Ge30     int64     `json:"ge_30m"`
 	Ge40     int64     `json:"ge_40m"`
-	EdgesM   []float64 `json:"edges_m,omitempty"` // lower edges of the height bands
-	Bands    []int64   `json:"bands,omitempty"`   // tree tops per band (the last one is open)
+	EdgesM   []float64 `json:"edges_m,omitempty"`            // lower edges of the height bands
+	Bands    []int64   `json:"bands,omitempty"`              // tree tops per band (the last one is open)
+	High     int64     `json:"left_out_high_risk,omitempty"` // of trees: height uncertain (steep terrain), in no band and not the tallest
 }
 
 type neStandsSnap struct {
@@ -223,6 +224,7 @@ func neStandsFetch(done chan struct{}) {
 			AtLeast []int64 `json:"at_least"`
 			Bands   []int64 `json:"bands"`
 			Mean    float64 `json:"mean_height_m"`
+			High    int64   `json:"left_out_high_risk"`
 			Tallest struct {
 				M float64 `json:"tallest_m"`
 			} `json:"tallest"`
@@ -262,7 +264,7 @@ func neStandsFetch(done chan struct{}) {
 		P25     []float64     `json:"p25_m,omitempty"` // lower storey: a quarter of the tree tops stand below
 	}{Gen: hx.Gen, BuiltAt: hx.BuiltAt, Source: peers().ObsName, License: "CC-BY-4.0", Res: neGlyphRes,
 		Trees: make([]int64, n), Tallest: make([]int, n), Mean: make([]float64, n)}
-	doc.Total = neStandsTotal{Trees: a.Trees, Hexes: a.Hexes, TallestM: a.Tallest.M, MeanM: a.Mean}
+	doc.Total = neStandsTotal{Trees: a.Trees, Hexes: a.Hexes, TallestM: a.Tallest.M, MeanM: a.Mean, High: a.High}
 	if len(a.Bands) > 1 && len(a.Bands) == len(sum.Edges) {
 		doc.Total.EdgesM, doc.Total.Bands = sum.Edges, a.Bands
 	}
@@ -563,6 +565,7 @@ type neStandsArea struct {
 	Trees   int64   `json:"trees"`
 	Bands   []int64 `json:"bands"`
 	Mean    float64 `json:"mean_height_m"`
+	High    int64   `json:"left_out_high_risk"`
 	Tallest struct {
 		M float64 `json:"tallest_m"`
 	} `json:"tallest"`
@@ -617,6 +620,9 @@ func neStandsKG(kg string) ([]neStandsArea, []float64, int, error) {
 	a := neStandsArea{Trees: int64(n), Bands: make([]int64, neTreeBands)}
 	a.Mean, _ = f["trees.height_mean_m"].(float64)
 	a.Tallest.M, _ = f["trees.tallest_m"].(float64)
+	if v, ok := f["trees_high_risk_n"].(float64); ok {
+		a.High = int64(v)
+	}
 	edges := make([]float64, neTreeBands)
 	for b := range edges {
 		edges[b] = float64(neTreeBandEdgesM[b])
@@ -751,12 +757,14 @@ func neStandsUnit(w http.ResponseWriter, r *http.Request, sn *neStandsSnap, u st
 			Mean    float64   `json:"mean_height_m"`
 			Edges   []float64 `json:"edges_m"`
 			Bands   []int64   `json:"bands"`
+			High    int64     `json:"left_out_high_risk,omitempty"`
 		}
 		o.Gen, o.Edges, o.Bands = sn.Gen, edges, make([]int64, len(edges))
 		var ms float64
 		for _, a := range areas {
 			o.Trees += a.Trees
 			o.Hexes += a.Hexes
+			o.High += a.High
 			ms += a.Mean * float64(a.Trees)
 			o.Tallest = math.Max(o.Tallest, a.Tallest.M)
 			for i := 0; i < len(a.Bands) && i < len(o.Bands); i++ {

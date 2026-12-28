@@ -184,7 +184,7 @@ func TestNEFiltParseCanonical(t *testing.T) {
 	}
 	// every named word and preset parses cleanly
 	for w, f := range neFiltWords {
-		if e := neFiltParse(f); len(e.Ignored) > 0 || e.empty() {
+		if e := neFiltParse(f); len(e.Ignored) > 0 || e.empty() && !e.HR {
 			t.Errorf("word %q = %q does not parse", w, f)
 		}
 		if e := neFiltParse(w); len(e.Ignored) > 0 {

@@ -9,7 +9,7 @@ const ctx = { self: {}, console, URL, Map, Set, Math, JSON, Promise, TextDecoder
 ctx.fetch = () => Promise.reject(new Error('no fetch in harness'));
 ctx.self.postMessage = () => {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__h={parse,canonical,words,needsExt,evaluate,decode,FIELDS,WORDS,setCat:function(j){CAT=j;FIELDS={};j.fields.forEach(function(f){FIELDS[f.id]=f});WORDS=j.words||{}}};', ctx, { filename: 'ne_glyph_filter.js' });
+vm.runInContext(src + '\n;this.__h={parse,canonical,words,needsExt,evaluate,decode,FIELDS,WORDS,setCat:function(j){CAT=j;RISK=j.height_risk||null;FIELDS={};j.fields.forEach(function(f){FIELDS[f.id]=f});WORDS=j.words||{}}};', ctx, { filename: 'ne_glyph_filter.js' });
 const h = ctx.__h;
 h.setCat(job.fields);
 const out = { exprs: [], masks: [] };

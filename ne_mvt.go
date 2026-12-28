@@ -350,7 +350,14 @@ func neMVTBinLonLat(b *neFidxBin, k int) (float64, float64) {
 // ── attributes ───────────────────────────────────────────────────────────────
 
 // neMVTCellAttrs — every catalogue field of cell k, decoded (res 12).
-func neMVTCellAttrs(f *mvtFeature, b *neFidxBin, k int) {
+// A tree height on ground too steep for one is not an attribute (rk, nil =
+// every height counts): the cell says tn_high_risk instead.
+func neMVTCellAttrs(f *mvtFeature, b *neFidxBin, k int, rk *neRisk) {
+	if b.TH != nil && rk != nil {
+		if q := b.TH.n(k) - len(rk.list(b.TH, k)); q > 0 {
+			f.i64("tn_high_risk", int64(q))
+		}
+	}
 	for i := range neFiltFields {
 		fd := &neFiltFields[i]
 		c := b.Cols[fd.ID]
@@ -358,6 +365,12 @@ func neMVTCellAttrs(f *mvtFeature, b *neFidxBin, k int) {
 			continue
 		}
 		v := neFiltRaw(fd, c, k)
+		if fd.ID == "ht" && rk != nil {
+			v = int(rk.top(k))
+		}
+		if fd.ID == "hc" && rk.high(k) {
+			continue
+		}
 		if fd.ID == "tn" && b.TH != nil { // the apex list: the exact count (the column is a u8) and the mean height
 			if l := b.TH.H[b.TH.Off[k]:b.TH.Off[k+1]]; len(l) > 0 || v != fd.Nodata {
 				f.i64("tn", int64(len(l)))
@@ -463,12 +476,13 @@ type neMVTAgg struct {
 	tr          neTreeAgg // ne_tree_bands.go
 	thLo, thHi  int       // the filter's apex height window (thRng), raw 0.5 m
 	thRng       bool
+	hr          bool // hr=all: uncertain heights count (ne_tree_risk.go)
 }
 
 // neMVTAggNew — an empty aggregate; under a filter with a height term its tree
 // figures count the apices inside the term (like the unit stats), not under the veil.
 func neMVTAggNew(expr *neFiltExpr) *neMVTAgg {
-	a := &neMVTAgg{}
+	a := &neMVTAgg{hr: expr != nil && expr.HR}
 	if expr != nil && !expr.empty() && !expr.Veil {
 		a.thLo, a.thHi, a.thRng = neFiltApexRange(expr)
 	}
@@ -485,6 +499,10 @@ func neMVTAggAdd(a *neMVTAgg, b *neFidxBin, k int) {
 			return neFiltRaw(neFiltByID[id], c, k)
 		}
 		return neFiltByID[id].Nodata
+	}
+	var rk *neRisk // the heights that count; nil = all of them
+	if !a.hr {
+		rk = b.risk()
 	}
 	d, o := get("d"), get("o")
 	if d < 9 {
@@ -534,7 +552,11 @@ func neMVTAggAdd(a *neMVTAgg, b *neFidxBin, k int) {
 	if v := get("hb"); v != 255 && v > a.hb {
 		a.hb = v
 	}
-	if v := get("ht"); v != 255 && v > a.ht {
+	if v := get("ht"); rk != nil {
+		if t := int(rk.top(k)); t != 255 && t > a.ht {
+			a.ht = t
+		}
+	} else if v != 255 && v > a.ht {
 		a.ht = v
 	}
 	if v := get("h"); v != 255 && v > a.h {
@@ -562,7 +584,7 @@ func neMVTAggAdd(a *neMVTAgg, b *neFidxBin, k int) {
 		a.ver[v]++
 	}
 	if b.TH != nil {
-		a.tr.addList(b.TH, k, a.thLo, a.thHi, a.thRng)
+		a.tr.addList(b.TH, rk, k, a.thLo, a.thHi, a.thRng)
 	} else if c := b.Cols["tn"]; c != nil && c[k] != 255 {
 		a.tr.addCount(int(c[k]))
 	} else if a.tr.cells > 0 || c != nil {
@@ -635,8 +657,10 @@ func neMVTAggAttrs(f *mvtFeature, a *neMVTAgg, areaHa float64) {
 	if a.hb > 0 {
 		f.num("hb", float64(a.hb)*0.5)
 	}
-	if a.tr.est && a.tr.top > 0 && !a.thRng { // the national table's tallest apex (z 9–11), 0.25 m steps
-		f.num("ht", a.tr.topM())
+	if a.tr.est && !a.thRng { // the national table's tallest apex (z 9–11), 0.25 m steps; none = every height there is uncertain, never nat.bin's raw one
+		if a.tr.top > 0 {
+			f.num("ht", a.tr.topM())
+		}
 	} else if a.ht > 0 {
 		f.num("ht", float64(a.ht)*0.5)
 	}
@@ -938,6 +962,7 @@ func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []s
 			if filt {
 				mask = b.eval(expr)
 			}
+			rk := neRiskOf(b, expr)
 			for k := 0; k < b.N; k++ {
 				if um == nil && mask != nil && (mask[k] == 0) != veil {
 					continue
@@ -953,7 +978,7 @@ func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []s
 				f := layer.feature(ids[k])
 				f.str("h3", neCellHex(ids[k]))
 				f.i64("res", 12)
-				neMVTCellAttrs(f, b, k)
+				neMVTCellAttrs(f, b, k, rk)
 				neMVTEpochs(f, b)
 				proj(f, ids[k])
 				f.done()
@@ -1051,7 +1076,7 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask
 	}
 	if neMVTZoomRes(z) <= neNatRes {
 		if nat := neNatGet(); nat != nil { // low zooms: the national table, never a bin
-			key = fmt.Sprintf("nat2/%s%s/%d/%d/%d", nat.State, neNatTreesGet().state(), z, x, y) // nat2: seam-free (neMVTKeepBox)
+			key = fmt.Sprintf("nat3/%s%s~r%s/%d/%d/%d", nat.State, neNatTreesGet().state(), neRiskHash(), z, x, y) // nat2: seam-free (neMVTKeepBox)
 			if clip != nil {
 				key += fmt.Sprintf("/clip%.5f,%.5f,%.5f,%.5f", clip[0], clip[1], clip[2], clip[3])
 			}
@@ -1097,7 +1122,7 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask
 	if len(missing) > 0 {
 		return nil, "", prog, false, nil
 	}
-	extra := append([]string{}, states...)
+	extra := append([]string{"r" + neRiskHash()}, states...)
 	if clip != nil {
 		extra = append(extra, fmt.Sprintf("clip%.5f,%.5f,%.5f,%.5f", clip[0], clip[1], clip[2], clip[3]))
 	}

@@ -24,8 +24,8 @@ func TestNETrs(t *testing.T) {
 		if m != "p" {
 			want = 1 + neTrsSteps
 		}
-		if len(p) != want {
-			t.Errorf("palette %s: %d inks, want %d", m, len(p), want)
+		if len(p) != want+1 { // + the grey of an uncertain height, last
+			t.Errorf("palette %s: %d inks, want %d", m, len(p), want+1)
 		}
 		if lo, hi := neTrsInk(m, 0), neTrsInk(m, 200); lo != 1 || int(hi) != want-1 {
 			t.Errorf("ink %s: %d..%d, want 1..%d", m, lo, hi, want-1)

@@ -107,10 +107,7 @@ func neAreaOvKey(ov map[string]bool, u *neStatsUnit, expr *neFiltExpr, winS stri
 		return ""
 	}
 	sort.Strings(names)
-	canon := ""
-	if expr != nil {
-		canon = expr.Canonical()
-	}
+	canon := expr.riskKey()
 	key := u.kind + "/" + u.key + "|" + canon + "|" + strings.Join(names, ",") + "|" + winS
 	if raw {
 		key += "|raw"
@@ -130,10 +127,7 @@ func neAreaOv(ov map[string]bool, u *neStatsUnit, expr *neFiltExpr, win neChange
 		return nil
 	}
 	sort.Strings(names)
-	canon := ""
-	if expr != nil {
-		canon = expr.Canonical()
-	}
+	canon := expr.riskKey()
 	key := u.kind + "/" + u.key + "|" + canon + "|" + strings.Join(names, ",") + "|" + winS
 	if raw {
 		key += "|raw"
