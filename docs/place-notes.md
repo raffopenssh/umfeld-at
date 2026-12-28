@@ -69,6 +69,10 @@ day or reporter id; no text in the journal (`TestPlaceNotesPrivacy`). Rejected, 
 - Tap / click a name → its cell is pinned, the card says what the place is, then the note (four lines, *read on*),
   sources underneath. Hover peeks. A **noted** name goes ahead of a tree under it; one without a note does not.
   Tapping it again lets go.
+- Names are the names layer's (`;names`) **and** the labels of the spikes (`;spots`, large change): same dot, same tap
+  (`nbLabels`). On the words = the place,
+  ahead of a crown under them, note or not; on the spike = closes in, as before.
+- On a phone's sheet (full screen) the map moves up when the tapped name would lie under its card (`nbClear`).
 - The name a card speaks of is drawn full and bold from the tap until the card goes (`nbMark`).
 - *suggest a change* under an unfolded note: its words in the box, a line for the why; *version 2 · day · why* under
   the sources of a changed one.

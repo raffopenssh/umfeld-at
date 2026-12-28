@@ -7,7 +7,7 @@ package main
 //
 //   - a small accent dot behind a name that has a note, and a dot of the same kind where a note sits on a
 //     bare coordinate (full resolution);
-//   - a name on the map is a target: tap / click pins the cell the name stands on and the card says what the
+//   - a name on the map — of the names layer or a spike's label — is a target: tap / click pins the cell the name stands on and the card says what the
 //     place is, the note clamped to a few lines, its sources quiet underneath. Hover peeks (desktop);
 //   - the pinned cell shows any note that lies in it, so a shared link and a tap beside the name show it too;
 //   - `add a note` for the name — or for the very spot that was tapped. One box, one line for the source,
@@ -19,8 +19,8 @@ package main
 // nbClamp / nbHitIn are pure (TestGlyphPlace).
 const neGlyphPlaceCSS = `
 /* ── notes on places (ne_glyph_place.go) ── */
-g.tnm text tspan.nd{fill:var(--acc,#c2410c);fill-opacity:.95;font-style:normal;letter-spacing:0}
-g.tnm text.nbs{fill-opacity:1;stroke-opacity:1;font-weight:600}g.tnm text.nbs tspan{fill-opacity:1}
+g.tnm text tspan.nd,g.hotl text tspan.nd{fill:var(--acc,#c2410c);fill-opacity:.95;font-style:normal;letter-spacing:0}
+g.tnm text.nbs{fill-opacity:1;stroke-opacity:1;font-weight:600}g.tnm text.nbs tspan{fill-opacity:1}g.hotl text.nbs{font-weight:600}g.hotl text.nbs .ad{font-weight:400}
 g.nbg{pointer-events:none}g.nbg circle{fill:var(--acc,#c2410c);stroke:var(--bg);stroke-opacity:.9}g.nbg circle.my{fill:var(--bg);fill-opacity:.7;stroke:var(--acc,#c2410c);stroke-opacity:1}
 g.nbg circle.at{fill:none;stroke:var(--fg);stroke-opacity:.8}
 .glyph-main.js.nbo,.glyph-main.js.zoomed.nbo{cursor:pointer}
@@ -46,6 +46,8 @@ g.nbg circle.at{fill:none;stroke:var(--fg);stroke-opacity:.8}
 `
 
 const neGlyphPlaceCoreJS = `
+/* pure: how many px the map goes up so that a name (its middle at y) is read above a sheet whose top edge is at s, on a map from t; 0 = it is */
+function nbLift(y,t,s){return s-t<110||y<s-24?0:Math.round(y-(t+(s-t)*.45))}
 /* pure: does a text need the clamp (about four lines of the card)? */
 function nbClamp(s){return String(s||'').length>210}
 /* pure: the box [x,y,w,h] a point falls on, pad px units around it; of several the one whose middle is nearest. want(i) filters */
@@ -54,7 +56,7 @@ function nbHitIn(B,x,y,pad,want){var best=-1,bd=1/0,i,b,d;for(i=0;i<B.length;i++
 
 const neGlyphPlaceJS = neGlyphPlaceCoreJS + `
 /* ── notes on places (ne_glyph_place.go) ── */
-var NBU='/api/v1/notes',NB_MAX=1500,nb={at:null,tp:null,ed:null,dr:{},open:{},c:{},cn:0,l:null,tk:'',te:0,t:0,t0:0,g:null,gk:'',bx:null,bk:'',my:[],row:{},chk:{}};
+var NBU='/api/v1/notes',NB_MAX=1500,nb={at:null,tp:null,ed:null,dr:{},open:{},c:{},cn:0,l:null,tk:'',te:0,t:0,t0:0,g:null,gk:'',bx:null,bl:[],bk:null,my:[],row:{},chk:{}};
 try{nb.my=(JSON.parse(localStorage.getItem('neg-nb')||'[]')||[]).filter(function(m){return m&&m.id&&m.t})}catch(e){nb.my=[]}
 function nbSave(){try{if(nb.my.length)localStorage.setItem('neg-nb',JSON.stringify(nb.my.slice(-100)));else localStorage.removeItem('neg-nb')}catch(e){}}
 var NBK={s:'settlement',p:'summit',a:'landscape name',w:'water',g:'glacier',r:'field name',o:'named place'},NBF={7101:'town',7102:'market town',7103:'village',7104:'district',7111:'farmsteads',7302:'summit',7303:'part of a mountain',7304:'pass',7305:'valley',7301:'range',7511:'lake',7512:'lake',7513:'lake',7501:'river',7502:'river',7503:'stream',7504:'seasonal stream',7401:'glacier',7402:'glacier',7403:'glacier',7611:'named object',7701:'field name'};
@@ -76,16 +78,22 @@ function nbPaint(){if(!proj)return;var o='',cw=svgRect().width||W,ppu=cw/vb.w,dp
  if(hi.on){(nb.l||[]).forEach(function(p){if(!p.id&&ins(p)&&n++<200)o+=R(p,3.6,'',1.6)});nb.my.forEach(function(m){if(!m.row&&!m.pub&&proj){var q=xyOf(m.lon,m.lat);q={x:q[0],y:q[1]};if(ins(q))o+=R(q,3.6,'my',1.4)}});var a=nb.ed&&nb.ed.a;if(a&&!a.row)o+=R(a,7,'at',1.3)}
  if(o===nb.gk&&(!o||nb.g&&nb.g.parentNode===svg))return;if(!nb.g){if(!o)return;nb.g=document.createElementNS('http://www.w3.org/2000/svg','g');nb.g.setAttribute('class','nbg')}if(nb.g.parentNode!==svg)svg.appendChild(nb.g);nb.g.innerHTML=o;nb.gk=o}
 
-/* ── hit test: the names as they are drawn (their boxes, read once per painting), then the dots ── */
-function nbBoxes(){var L=tn.on&&tn.g&&tn.pk&&tn.pk!=='x'?tn.L:null;if(!L)return null;if(nb.bk!==tn.pk){nb.bk=tn.pk;nb.bx=L.map(function(p,i){var el=p.c?tn.g.childNodes[i]:null,b;if(!el)return null;try{b=el.getBBox()}catch(e){return null}return b.width?[b.x,b.y,b.width,b.height]:null})}return nb.bx}
-function nbAt(p,touch,only){var ppu=(svgRect().width||W)/vb.w,B=nbBoxes(),L=tn.L,i=B?nbHitIn(B,p[0],p[1],(touch?9:3)/ppu,function(j){return L[j].row&&(!only||L[j].nn)}):-1;if(i>=0){var q=L[i],l=lonlat(q.x,q.y);return{row:q.row,t:q.t,x:q.x,y:q.y,lon:l[0],lat:l[1],c:q.c0,e:q.m,nn:q.nn}}
+/* ── hit test: the names as they are drawn, on any sheet (their boxes, read once per painting), then the dots ── */
+/* every official name on the map, whoever drew it: the names layer, the spikes' labels (hot.L), the change spikes' (cs.L) → [{el,p}] */
+function nbLabels(){var o=[],add=function(g,L){(L||[]).forEach(function(q){var el=g&&g.childNodes[q.i];if(el)o.push({el:el,p:q.p,sp:1})})};if(tn.on&&tn.g&&tn.pk&&tn.pk!=='x'&&tn.L)tn.L.forEach(function(p,i){var el=p.c&&p.row?tn.g.childNodes[i]:null;if(el)o.push({el:el,p:p})});if(hot.on)add(hot.gl,hot.L);if(typeof cs==='object'&&cs.on&&cg.on)add(cs.gl,cs.L);return o}
+function nbBoxes(){var k=[tn.on&&tn.pk&&tn.pk!=='x'?tn.L:0,hot.on?hot.L:0,typeof cs==='object'&&cs.on&&cg.on?cs.L:0];if(!nb.bk||k.some(function(v,i){return v!==nb.bk[i]})){nb.bk=k;nb.bl=nbLabels();nb.bx=nb.bl.map(function(q){var b;try{b=q.el.getBBox()}catch(e){return null}return b.width?[b.x,b.y,b.width,b.height]:null})}return nb.bx}
+/* on the very words of a name (no finger's pad): then the tap is not the spike's under them */
+function nbOver(p){return nbHitIn(nbBoxes(),p[0],p[1],0)>=0}
+function nbAt(p,touch,only){var ppu=(svgRect().width||W)/vb.w,B=nbBoxes(),L=nb.bl,i=nbHitIn(B,p[0],p[1],(touch?9:3)/ppu,function(j){return !only||L[j].p.nn});if(i<0&&only)/* a spike's label is drawn over the crowns: on its very words the tap is the name's, note or not */i=nbHitIn(B,p[0],p[1],0,function(j){return L[j].sp});if(i>=0){var q=L[i].p,l=lonlat(q.x,q.y);return{row:q.row,t:q.t,x:q.x,y:q.y,lon:l[0],lat:l[1],c:q.c0,e:q.m,nn:q.nn}}
  if(!hi.on)return null;var best=null,bd=Math.pow((touch?16:9)/ppu,2);(nb.l||[]).forEach(function(n){if(n.id)return;var d=Math.pow(n.x-p[0],2)+Math.pow(n.y-p[1],2);if(d<bd){bd=d;best={x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1}}});return best}
 /* a tap: first = before the trees are asked — only a place that has something to say goes ahead of a tree standing under its name */
-function nbTap(e,p,first){if((ofl&&ofl.pk)||TR.pick)return false;var a=nbAt(p,e.pointerType!=='mouse',first);if(!a)return false;tapT=0;tapP=null;nbPin(a);if(e.pointerType==='mouse')main.focus({preventScroll:true});return true}
+function nbTap(e,p,first){if((ofl&&ofl.pk)||TR.pick)return false;var a=nbAt(p,e.pointerType!=='mouse',first);if(!a)return false;tapT=0;tapP=null;nb.ty=e.clientY;nbPin(a);if(e.pointerType==='mouse')main.focus({preventScroll:true});return true}
 /* the name a card speaks of stands out on the map, from the tap on (before the card has its data) until the card goes */
-function nbMark(){var a=nb.at,on=a&&a.row&&(pinned>=0||hi.pin||picked||Date.now()-nb.t0<1500)?a.row:0,L=tn.L,c=tn.g&&tn.g.childNodes,i;if(!c||!L||c.length!==L.length)return;for(i=0;i<L.length;i++)c[i].classList.toggle('nbs',!!on&&L[i].row===on)}
+function nbMark(){var a=nb.at,on=a&&a.row&&(pinned>=0||hi.pin||picked||Date.now()-nb.t0<1500)?a.row:0;nbLabels().forEach(function(q){q.el.classList.toggle('nbs',!!on&&q.p.row===on)})}
+/* a phone's sheet opens over the lower half of the map: the name that was tapped does not go under its own card */
+function nbClear(a){setTimeout(function(){if(nb.at!==a||drag||pinch||typeof sheet!=='function'||sheet()!=='b'||tip.classList.contains('min'))return;var r=svg.getBoundingClientRect(),k=r.width/vb.w,y=nb.ty||r.top+(a.y-vb.y)*k,d=nbLift(y,r.top,tip.getBoundingClientRect().top);if(d>0)zoomTo(vb.x,vb.y+d/k,vb.w,320)},260)}
 function nbPin(a){netTouch();var same=nb.at&&nbKey(nb.at)===nbKey(a)&&picked;if(same&&!nbEd()){nb.at=null;if(hi.on)hiUnpin();else{pinned=-1;hide();setHash()}return}nb.at=a;nb.tp=null;unpeek();nb.t0=Date.now();nbMark();if(a.row){var had=nb.row[a.row]&&nb.row[a.row].d;nbRow(a.row).p.then(function(d){if(!had&&d&&nb.at===a)nbRe(true)})}
- var hold=function(){if(nb.at===a&&nbNotes(a).length)mnAuto(false);/* a story is being read: the sheet does not fold under it */};
+ var hold=function(){if(nb.at===a&&nbNotes(a).length)mnAuto(false);nbClear(a);/* a story is being read: the sheet does not fold under it */};
  if(hi.on){var n=hi.pkN=(hi.pkN||0)+1;hi.want=null;hiAt([a.x,a.y],function(d){if(!hi.on||n!==hi.pkN||nb.at!==a)return;if(!d||d.off){offCard([a.x,a.y]);hold();return}var s=hi.pin&&hi.pin.cell===d.cell;hiShow(d,true);if(s)nbRe();hold()},true);return}
  var go=function(){if(!data)return;var i=near(a.x,a.y);if(i<0)return;var s=pinned===i;selectCell(i,false);if(s)nbRe();hold()};data?go():get().then(go)}
 /* an ordinary tap: the spot is remembered (a note may be pinned to it), the name of before is let go */
