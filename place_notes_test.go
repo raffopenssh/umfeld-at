@@ -49,7 +49,7 @@ func placeNotesFixture(t *testing.T) *http.ServeMux {
 	placeNotes.Lock()
 	oPath, oNotes := placeNotesPath, placeNotes.db
 	placeNotesPath, placeNotes.db = filepath.Join(dir, "notes.db"), nil
-	placeNotes.pub, placeNotes.byID, placeNotes.byRow, placeNotes.pend = nil, nil, nil, 0
+	placeNotes.pub, placeNotes.byID, placeNotes.byRow, placeNotes.topic, placeNotes.moved, placeNotes.src, placeNotes.pend = nil, nil, nil, nil, nil, nil, 0
 	placeNotes.Unlock()
 	feedbackRateMu.Lock()
 	feedbackRate = map[string]*neBucketT{}
@@ -62,7 +62,7 @@ func placeNotesFixture(t *testing.T) *http.ServeMux {
 		if placeNotes.db != nil {
 			placeNotes.db.Close()
 		}
-		placeNotesPath, placeNotes.db, placeNotes.pub, placeNotes.byID, placeNotes.byRow, placeNotes.pend = oPath, oNotes, nil, nil, nil, 0
+		placeNotesPath, placeNotes.db, placeNotes.pub, placeNotes.byID, placeNotes.byRow, placeNotes.topic, placeNotes.moved, placeNotes.src, placeNotes.pend = oPath, oNotes, nil, nil, nil, nil, nil, nil, 0
 		placeNotes.Unlock()
 		db.Close()
 	})

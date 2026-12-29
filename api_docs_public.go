@@ -356,8 +356,9 @@ GET /api/v1/toponyms/view?bbox=w,s,e,n[&r=0..8][&n=160]                         
 GET /api/v1/toponyms/search?q=Lignitzalpe[&layer=&kg=&gemeinde=&district=&state=&near=lon,lat&radius=&bbox=&min_score=]
     Fuzzy (trigram, stemmed: "Liegnitzalm" finds "Lignitzalpe"), score 1.0 exact … 0.55.
     Names repeat nationally ("Hochalm" = 1 099 rows) — constrain by area or near=.
-    /toponyms/view rows: [lon, lat, name, class, elevation_m, row, notes]; row = id for /toponyms/{row}
-    (this index only), notes = how many published notes the place has. /toponyms/{id} carries them as notes[].
+    /toponyms/view rows: [lon, lat, name, class, elevation_m, row, notes, topics]; row = id for /toponyms/{row}
+    (this index only), notes = how many published notes the place has,
+    topics = theirs as bits (1 history, 2 nature, 4 research, 8 trees, 16 names). /toponyms/{id} carries them as notes[].
 
 ## Notes on places — read them, suggest them (CC BY 4.0)
 
@@ -365,7 +366,7 @@ A short plain text on what is worth knowing about a place: history, use, the ori
 official name or to ANY coordinate in Austria. A person reads every suggestion before it is shown.
 GET  /api/v1/notes?bbox=w,s,e,n | ?id={toponym id} | ?lon=&lat=[&radius=]  [&format=geojson]      published notes
 GET  /api/v1/notes?n=12   one note + versions[] {rev, since, why, current}; a note keeps its number, rev counts its versions
-GET  /api/v1/notes/sources         the source list {key, short, cite, url?, notes}
+GET  /api/v1/notes/sources         the source list {key, short, cite, url?, doi?, type?, pdf?, notes}
 POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang":"de"}
                           {"lon":14.6,"lat":47.6,"title":"old lime kiln","text":"…"}      any spot
                           {"notes":[…]} or a GeoJSON FeatureCollection (points, the same fields as properties): up to 500
@@ -377,15 +378,25 @@ POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang
     WHOLE new text and source, and the rev you read: if the note has changed since, it is refused with
     "changed meanwhile" — read it again. Place, title and language are kept. why ≤ 200, shown with the note.
     Do not send a second note to correct a first one. Many at once: {"notes":[{"replaces":12,"rev":1,…},…],"why":"…"}.
-    "dry":true beside the note(s) checks everything and stores nothing: the states as they would be, error and hint per
-    note (hint: a short name nobody can look up).
+    "dry":true beside the note(s) stores nothing and shows each note as it would be read: state, error, hint, sources[],
+    parts[], chars (counted without brackets), flags (what the reviewer is told), unsourced[] = sentences without a [source].
     Sources. source = what the WHOLE note rests on. What ONE sentence rests on stands in brackets behind it, in text:
       "Farmed since 1619 [AZ 7]. Bare by 1743 [GW 38, 79; Müller 1987, S. 12]." Prefer brackets; they do not count
       against the 1500 characters. Full words always work. A short name + page works when it is in /notes/sources; to
-      add one, define it once beside the note(s): "sources":{"Mü87":"Müller 1987. Forstgeschichte. Graz"} (key 2–16
-      letters/digits, one source per key for good). Look in the list first. Never invent a page.
+      add one, define it once beside the note(s): "sources":{"Mü87":"Müller 1987. Forstgeschichte. Graz"} or
+      {"Mü87":{"cite","url","doi","type","pdf"}} (key 2–16 letters/digits, one source per key for good; url https; type =
+      archive study | peer-reviewed | thesis | report | map/photo | measurement | newspaper; pdf:true = pages count the file). Look in the list first. Never invent a page.
       Answers: text as written (send it back WITH its brackets); sources[] {key?, at?, short?, cite, url?, pdf?} = all of
       them resolved; parts[] {text, refs:[{i, at}]} = the text cut at its brackets, refs → sources[i]. pdf = pages of the file.
+    More, all optional; a correction that does not name a field keeps it, [] 0 "" clear it:
+      ids       ["…","…"] one note on several names of the same place (≤ 8, the first is its own); answers add places[]
+      texts     {"en":"…","de":"…"} one note in several languages, same n, rev and sources; answers add parts_by_lang and
+                behind[] = languages not changed since another was ("checked":["de"] says that one still holds).
+                {"replaces","rev","lang":"de","text"} changes that language alone
+      evidence  [{"key":"AZ","at":"7","quote":"…"}] the source's own words, ≤ 200 characters, one per page the note cites
+      topics    of history, nature, research, trees, names; read with GET /notes?…&topic=history,trees (any of them)
+      acc_m     bare spots: how exactly the position is known; radius_m: how far the thing extends (metres)
+    n is for life: a note merged into another one answers with that one and moved {from, to}.
     Header X-Idem: 16–64 random characters of yours = the receipt; repeating the POST with it adds nothing.
     X-Export-Key (header only) lifts the hourly limits; with an issued key the key alone manages the notes.
 POST /api/v1/notes/mine   {"receipt":"…"[,"n":12][,"withdraw":true]}      where is it now; take it back

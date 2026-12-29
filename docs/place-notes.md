@@ -1,7 +1,7 @@
 # Notes on places
 
 A short plain text pinned to an official name (BEV toponym) **or to any coordinate in Austria**. Anybody may
-suggest one; nothing is shown before the operator publishes it. Code: `place_notes.go` (API, store), `place_sources.go` (sources),
+suggest one; nothing is shown before the operator publishes it. Code: `place_notes.go` (API, store), `place_sources.go` (sources), `place_extras.go` (what a note carries beside its words),
 `ne_glyph_place.go` (map), `scripts/notes` (review).
 
 ## Review (operator)
@@ -14,6 +14,8 @@ scripts/notes import f.geojson   a delivered file into the queue (`--approve`: p
 scripts/notes import f.geojson --dry      the same file with corrections: word diff against what is here, nothing written
 scripts/notes sources            the source list, and what is cited but not in it
 scripts/notes sources set GW "Author 2005. Title. Place" [--pdf]   add, or correct under every note at once
+scripts/notes sources import list.json [--dry]   links, doi, type for the whole list; fields not in the file stay
+scripts/notes merge              notes that say the same on two names · `merge 12 34` · `merge all`
 scripts/notes history 12 · revert 12 [1]  its versions with diffs · an earlier one again
 ```
 Live at once; a browser keeps a map answer ≤ 2 min. In a Shelley chat: "show me the waiting notes" → the same
@@ -66,6 +68,32 @@ Three things, each optional, none in the way of the next:
 - **No sentence gets a source by guessing.** The first delivery cites per note, at its end; those stay whole-note sources
   until somebody who has the source open puts the bracket there (page, or a file re-imported with brackets).
 
+- **url, doi, type** of an entry: `url` https only, `doi` bare or as a link, `type` = archive study | peer-reviewed |
+  thesis | report | map/photo | measurement | newspaper. The link shown = `url`, else the doi's, else the one in the
+  citation. Unknown fields of an entry are refused. A listed entry is not changed by a note that brings the same key
+  along; the answer then says so in `sources_kept`. The operator amends it: what is not sent stays.
+
+## What a note may carry beside its words
+
+All optional, all part of a version. A correction that does not name a field keeps it; `[]`, `0` or a language set to
+`""` clears it.
+
+| Field | |
+|---|---|
+| `ids` | one note on ≤ 8 names, the first = its `id` (stays). Counted once, shown at each; the answer adds `places[]`. Flag when they lie > 1.5 km apart |
+| `texts` | `{"en":…, "de":…}` ≤ 6 languages, one `n`, one `rev`, one `sources[]`. `text`/`lang` = the main one (as before), `parts_by_lang` the brackets of the others. A change to one language alone lists the others in `behind` until they follow or `"checked":["de"]` says they still hold |
+| `evidence` | `[{key, at, quote}]`: ≤ 200 characters of the source, verbatim; one per page the note cites (else 400). Not counted in the 1500. When a correction drops the page, its quote goes too |
+| `acc_m`, `radius_m` | bare spots only: how exactly the position is known (≤ 5000), how far the thing extends (≤ 20 000) |
+| `topics` | history · nature · research · trees · names. `GET …&topic=history,trees` = any of them |
+
+**Dry run** (`"dry":true`) = the note as it would be read: `sources[]`, `parts[]`, `chars`, `flags` (what the review
+would show) and `unsourced[]` = sentences without a bracket, to know, never a refusal.
+
+**Merging.** Notes with the same words, sources and extras on several names become one: the lowest number stays at its
+version and takes the names; `?n=` of another answers with it and `moved{from,to}`; a correction sent to the old number
+goes to the new one; what waited is moved along. The senders' receipts read *merged*. There is no un-merge
+(`edit <n> --ids <first>` takes a name off).
+
 ## API
 
 | Route | |
@@ -73,10 +101,10 @@ Three things, each optional, none in the way of the next:
 | `POST /api/v1/notes` | one note, `{"notes":[…]}` or a FeatureCollection (≤ 500, ≤ 1 MB) → 202, a state per note, one `receipt` |
 | `GET /api/v1/notes?bbox=\|id=\|lon=&lat=[&radius=]\|n=` | the published ones (`format=geojson`); `n=` with `versions[]` |
 | `POST /api/v1/notes/mine` | receipt in the body or an issued key in the header → state, `withdraw:true` |
-| `GET /api/v1/notes/sources` | the source list; `$P/…` also what waits and what is unlisted, and `POST {"sources":{key: citation\|{cite,short,pdf}\|null}}` |
+| `GET /api/v1/notes/sources` | the source list; `$P/…` also what waits and what is unlisted, and `POST {"sources":{key: citation\|{cite,url,doi,type,short,pdf}\|null}}` |
 | `$P/api/v1/notes/review` | private tier: list, approve, edit, reject, revert |
 
-Also: `notes[]` on `/toponyms/{id}`; `/toponyms/view` rows end in `row, notes` and give a noted name priority.
+Also: `notes[]` on `/toponyms/{id}`; `/toponyms/view` rows end in `row, notes, topics` and give a noted name priority.
 
 - **Anchor:** `id` (GLOBALID) wins; else `lon`/`lat`, which must lie ≤ 3 km from an official name.
 - **`X-Idem`** (16–64 random characters) becomes the receipt; repeating a POST with it adds nothing.
@@ -84,7 +112,7 @@ Also: `notes[]` on `/toponyms/{id}`; `/toponyms/view` rows end in `row, notes` a
   (so the key alone lists and withdraws); a free key stores nothing; an unknown key is *said*, the note is taken
   anonymously. Notes are never billed. `scripts/acct close` cuts the link to the account.
 
-- **`"dry":true`** (anybody) checks and stores nothing; `hint` per note names short names that are not in the list.
+- **`"dry":true`** (anybody) checks and stores nothing, and shows the note as it would be read (above); `hint` per note names short names that are not in the list.
 - **Another agent reworks all notes** (sentence sources): read `/notes?bbox=`, send `{"notes":[{replaces, rev, text with
   brackets, source, why}…], "sources":{…}}`, dry first, ≤ 500 a request, with a free key (3000 notes per hour; 200
   without). Then `scripts/notes` shows word diffs; `approve clean` publishes what has no flag.
@@ -98,24 +126,29 @@ day or reporter id; no text in the journal (`TestPlaceNotesPrivacy`). Rejected, 
 ## In the map
 
 - An accent dot behind a name = it has a note; a dot alone = a note on a bare spot (full resolution).
-- Tap / click a name → its cell is pinned, the card says what the place is, then the note (four lines, *read on*),
+- Tap / click a name → its cell is pinned, the card says what the place is, then the note (four lines, *more*),
   sources underneath: *Hasitschka 2005, pp. 45, 55*, one tap further the whole citations with links. A sentence with
   its own source ends in a small number; hover names it, a tap opens the list at it. Hover on a name peeks. A **noted** name goes ahead of a tree under it; one without a note does not.
   Tapping it again lets go.
+- The title of a citation opens the source, a PDF at the cited page; its type is a grey word behind it. A tapped number
+  shows the quote for that sentence's page, the *sources* line does not.
+- A note in several languages opens in the reader's (browser languages); the others are one button away, and
+  *edit* changes the one shown. A topic under a note marks only its notes on the map; a pill at the top of the
+  map says so and lets go. A selected bare spot shows its extent (tint) and accuracy (thin ring).
 - Names are the names layer's (`;names`) **and** the labels of the spikes (`;spots`, large change): same dot, same tap
   (`nbLabels`). On the words = the place,
   ahead of a crown under them, note or not; on the spike = closes in, as before.
 - On a phone's sheet (full screen) the map moves up when the tapped name would lie under its card (`nbClear`).
 - The name a card speaks of is drawn full and bold from the tap until the card goes (`nbMark`).
-- *suggest a change* under an unfolded note: its words in the box, a line for the why; *version 2 · day · why* under
+- *edit* under an unfolded note: its words in the box, a line for the why; *v2 · day · why* under
   the sources of a changed one.
 - The box: the source field suggests listed sources while typing (author, title word, year or short name; those cited
-  nearby first, before anything is typed). *cite this sentence*, or typing `[`, does the same inside the text. A line
+  nearby first, before anything is typed). *cite*, or typing `[`, does the same inside the text. A line
   underneath says what the short names stand for, and which one nobody knows. The list is fetched once when a box
   opens and filtered on the device. ↑ ↓ Enter Esc; Enter never sends a half-typed source.
-- *add a note* for the name, *add a note to this spot* for the tapped coordinate. The draft survives a closed
+- *add note* for the name, *add note here* for the tapped coordinate. The draft survives a closed
   card; sending goes through the outbox core of the tree reports (`neg-nq`), receipts stay in `neg-nb`:
-  *yours · waiting for review · take back*.
+  *yours · in review · take back*.
 - `neGlyph` debugging: `nbState()`; pure parts `nbClamp`, `nbHitIn`, `nbTok`, `nbSug`, `nbCiteAt`, `nbNames` → `TestGlyphPlace`.
 
 `data/place_notes.db` is **not rebuildable**: keep it; never commit it.

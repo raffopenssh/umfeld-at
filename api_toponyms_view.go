@@ -232,7 +232,7 @@ func handleToponymView(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(q.Get("n")); err == nil && v > 0 && v < max {
 		max = v
 	}
-	noted := placeNoted()
+	noted, topics := placeNoted(), placeNotedTopics()
 	hits := idx.viewPick(b, depth, max, noted)
 	ids := make([]uint32, len(hits))
 	for i, h := range hits {
@@ -249,11 +249,11 @@ func handleToponymView(w http.ResponseWriter, r *http.Request) {
 		if n == "" {
 			continue
 		}
-		out = append(out, []interface{}{round5(float64(h.e.lon)), round5(float64(h.e.lat)), n, h.cls, int(h.e.elev), h.e.rowid, int(noted[h.e.rowid])})
+		out = append(out, []interface{}{round5(float64(h.e.lon)), round5(float64(h.e.lat)), n, h.cls, int(h.e.elev), h.e.rowid, int(noted[h.e.rowid]), int(topics[h.e.rowid])})
 	}
 	apiResponse(w, r, map[string]interface{}{
 		"depth":  depth,
-		"fields": []string{"lon", "lat", "name", "class", "elevation_m", "row", "notes"},
+		"fields": []string{"lon", "lat", "name", "class", "elevation_m", "row", "notes", "topics"},
 		"names":  out,
 	}, Meta{License: toponymLicenseMeta()})
 }

@@ -12,6 +12,13 @@ live at once (browsers keep a map's answer for up to 2 minutes).
   notes reject <n>…              delete (a correction alone; a published note with all its versions)
   notes edit <n> [--text T] [--source S] [--title T] [--why W] [--quiet]
                                  correct; on a published note this is a new version (--quiet: in place, for a typo)
+             [--lang de]         --text is the note in that language (adds it, or changes it alone); "" takes it out
+             [--checked de]      that language still says the same although another one changed
+             [--topics a,b] [--ids ID,ID] [--acc M] [--radius M]      "" or 0 clears; topics: history nature
+                                 research trees names; ids: names it stands on, the first stays
+  notes merge                    notes that say the same on several names (nothing is changed)
+  notes merge <n> <n>…           one note on all their names: the lowest number stays, the others lead to it
+  notes merge all [--far M]      every such group whose names lie within M metres (default 1500)
   notes history <n>              every version, what changed, when and why
   notes revert <n> [rev]         the version before (or that one) again, as a new version
   notes review                   one by one: a(pprove) r(eject) e(dit) s(kip) q(uit)
@@ -20,11 +27,14 @@ live at once (browsers keep a map's answer for up to 2 minutes).
                                  version of its note, the rest is known. --dry shows the differences and writes
                                  nothing; --approve publishes what has no flag
   notes sources                  the source list: short name, citation, how often cited; what is cited but not listed
-  notes sources set <key> "Author year. Title. Place" [--short S] [--pdf]
-                                 add or correct one: every note that names it shows it at once
-                                 (--pdf: page numbers count the PDF file)
+  notes sources set <key> ["Author year. Title. Place"] [--short S] [--url U] [--doi D] [--type T] [--pdf|--no-pdf]
+                                 add or correct one: every note that names it shows it at once; what is not said
+                                 stays. type: archive study | peer-reviewed | thesis | report | map/photo |
+                                 measurement | newspaper. (--pdf: page numbers count the PDF file)
   notes sources rm <key>…        off the list; the notes keep the short name
-  notes sources import <file.json> [--pdf]       {"key": "citation" | {"cite":…, "short":…, "pdf":true}, …}
+  notes sources import <file.json> [--dry] [--pdf] [--force]
+                                 {"key": "citation" | {"cite", "url", "doi", "type", "short", "pdf"}, …}: shows what
+                                 changes; an entry that reads like another work is left out unless --force
   notes export                   the published notes as GeoJSON, with number and version: edit it, import it
 
 A source for one sentence stands in brackets behind it: "Farmed since 1619 [AZ 7]." The source line is for the whole
@@ -123,10 +133,50 @@ def para(s):
     print(textwrap.fill(s, 100, initial_indent="    ", subsequent_indent="    ", break_long_words=False, break_on_hyphens=False))
 
 
+EXTRA = ("topics", "ids", "acc_m", "radius_m", "behind")
+
+
+def quotes(n):
+    return {("%s %s" % (e["key"], e.get("at", ""))).strip(): e["quote"] for e in n.get("evidence") or []}
+
+
+def others(n):
+    """the words in the other languages"""
+    return {l: t for l, t in (n.get("texts") or {}).items() if l != n.get("lang")}
+
+
 def changes(old, new):
     for f in ("title", "text", "source"):
         if (old.get(f) or "") != (new.get(f) or ""):
             para(("" if f == "text" else f + ": ") + diff(old.get(f), new.get(f)))
+    if (old.get("lang") or "") != (new.get("lang") or ""):
+        para("lang: %s → %s" % (old.get("lang") or "-", new.get("lang") or "-"))
+    for what, a, b in (("text", others(old), others(new)), ("quote", quotes(old), quotes(new))):
+        for k in sorted(set(a) | set(b)):
+            if a.get(k) != b.get(k):
+                para("%s %s: %s" % (what, k, diff(a.get(k), b.get(k))))
+    for f in EXTRA:
+        if (old.get(f) or None) != (new.get(f) or None):
+            para("%s: %s → %s" % (f, say(old.get(f)), say(new.get(f))))
+
+
+def say(v):
+    return ", ".join(v) if isinstance(v, list) and v else str(v or "-")
+
+
+def extras(n, whole):
+    for l, t in sorted(others(n).items()):
+        para("%s: %s" % (l, t if whole or len(t) < 120 else t[:110] + " …"))
+    if len(n.get("places") or []) > 1:
+        para("on: " + " · ".join(p["name"] for p in n["places"]))
+    for f in ("topics", "acc_m", "radius_m"):
+        if n.get(f):
+            para("%s: %s" % (f, say(n[f])))
+    q = quotes(n)
+    for k in q if whole else ():
+        para("%s: “%s”" % (k, q[k]))
+    if q and not whole:
+        para("%d quotes" % len(q))
 
 
 def show(n, whole=False):
@@ -151,6 +201,7 @@ def show(n, whole=False):
     print(textwrap.fill(text, 100, initial_indent="    ", subsequent_indent="    "))
     if n.get("source"):
         print(textwrap.fill("sources: " + n["source"], 100, initial_indent="    ", subsequent_indent="    "))
+    extras(n, whole)
     for f in n.get("flags", []):
         print("    ! " + f)
     print()
@@ -171,6 +222,7 @@ def history(n):
             para(v["text"])
             if v.get("source"):
                 para("sources: " + v["source"])
+            extras(v, True)
     print()
 
 
@@ -215,20 +267,34 @@ def review():
                 break
 
 
+def same_note(cur, p):
+    """does the file say what is published? A field the file does not have is not a change"""
+    w = lambda x: " ".join((x or "").split())
+    if any(w(cur.get(f)) != w(p.get(f)) for f in ("text", "source", "title")):
+        return False
+    if any(f in p and (p[f] or None) != (cur.get(f) or None) for f in ("topics", "ids", "acc_m", "radius_m", "lang")):
+        return False
+    if "texts" in p and {l: w(t) for l, t in (p["texts"] or {}).items() if l != cur.get("lang")} != others(cur):
+        return False
+    return "evidence" not in p or quotes({"evidence": p["evidence"]}) == quotes(cur)
+
+
 def do_import(path, approve, dry, why):
     d = json.load(open(path))
     items = d.get("features") if d.get("type") == "FeatureCollection" else d.get("notes", [d])
     key = "features" if d.get("type") == "FeatureCollection" else "notes"
     published = {n["n"]: n for n in call("GET", "/review?status=approved")["notes"]}
     # new short names travel with the notes that name them and go public with them; one that is listed already stays as it is
-    listed = {s["key"]: s["cite"] for s in call("GET", "/sources")["sources"]}
+    listed = {s["key"]: s for s in call("GET", "/sources")["sources"]}
     src = {}
     for k, v in (d.get("sources") or {}).items() if isinstance(d.get("sources"), dict) else ():
-        c = " ".join((v if isinstance(v, str) else v.get("cite", "")).split())
         if k not in listed:
             src[k] = v
-        elif c != listed[k]:
-            print("source %s is listed as: %s\n    the file says: %s\n    (notes sources set %s … corrects it)" % (k, listed[k], c, k))
+        elif source_diff(listed[k], v):
+            print("source %s is listed and stays as it is; the file differs:" % k)
+            for x in source_diff(listed[k], v):
+                para(x)
+            print("    (notes sources import <file> takes it over)")
     if len(src) > 500:
         die("more than 500 new sources: notes sources import <file> first")
     send = []
@@ -237,7 +303,7 @@ def do_import(path, approve, dry, why):
         n, same = p.pop("n", None), 0
         if n is not None and p.get("rev"):
             cur = published.get(n)
-            same = cur and all((cur.get(f) or "") == " ".join((p.get(f) or "").split()) for f in ("text", "source", "title"))
+            same = cur and same_note(cur, p)
             if cur and not same:
                 p["replaces"] = n
                 if p.get("why") == cur.get("why"):
@@ -277,22 +343,54 @@ def do_import(path, approve, dry, why):
         print("%d published · %d wait for a look (notes)" % (act("approve", ok) if ok else 0, len(new) - len(ok)))
 
 
+SRC = ("cite", "short", "url", "doi", "type", "pdf")
+
+
+def own(s):
+    """an entry of the list as it was given: without what the service derives (short, a link out of the citation)"""
+    o = {k: s[k] for k in SRC if s.get(k)}
+    if not s.get("custom_short"):
+        o.pop("short", None)
+    if not s.get("custom_url"):
+        o.pop("url", None)
+    return o
+
+
+def source_diff(old, v):
+    v = {"cite": v} if isinstance(v, str) else v
+    o, out = own(old), []
+    for k in SRC:
+        if k in v:
+            a, b = str(o.get(k) or ""), " ".join(str(v[k] or "").split())
+            if a != b and not (k == "url" and b == old.get("url")):
+                out.append("%s: %s" % (k, diff(a, b)))
+    return out
+
+
+def other_work(old, new):
+    """does a citation read like another book, not like the same one written better?"""
+    ws = lambda s: {w for w in re.findall(r"[^\W\d_]{4,}", s.lower())}
+    a, b = ws(old), ws(new)
+    ya, yb = re.findall(r"\b1[4-9]\d\d\b|\b20\d\d\b", old), re.findall(r"\b1[4-9]\d\d\b|\b20\d\d\b", new)
+    return bool(a and b) and (len(a & b) / min(len(a), len(b)) < .4 or bool(ya and yb and not set(ya) & set(yb)))
+
+
 def sources(a, js):
-    opt = {}
-    if "--pdf" in a:
-        a.remove("--pdf")
-        opt["pdf"] = True
-    if "--short" in a:
-        i = a.index("--short")
-        opt["short"] = a[i + 1] if len(a) > i + 1 else die("--short needs a value", 2)
-        del a[i:i + 2]
+    opt, dry, force = {}, "--dry" in a, "--force" in a
+    for x, v in (("--pdf", True), ("--no-pdf", False)):
+        if x in a:
+            opt["pdf"] = v
+    a = [x for x in a if x not in ("--dry", "--force", "--pdf", "--no-pdf")]
+    for x in ("--short", "--url", "--doi", "--type"):
+        if x in a:
+            i = a.index(x)
+            opt[x[2:]] = a[i + 1] if len(a) > i + 1 else die(x + " needs a value", 2)
+            del a[i:i + 2]
     put = None
-    if a[:1] == ["set"] and len(a) == 3:
-        old = {s["key"]: s for s in call("GET", "/sources")["sources"]}.get(a[1], {})
-        keep = {"pdf": old.get("pdf", False)}
-        if old.get("custom_short"):
-            keep["short"] = old["short"]
-        put = {a[1]: {**keep, "cite": a[2], **opt}}
+    have = {s["key"]: s for s in call("GET", "/sources")["sources"]} if a[:1] in (["set"], ["import"]) else {}
+    if a[:1] == ["set"] and (len(a) == 3 or len(a) == 2 and opt):
+        put = {a[1]: dict(opt, **({"cite": a[2]} if len(a) == 3 else {}))}
+        force = True
     elif a[:1] == ["rm"] and len(a) > 1:
         put = {k: None for k in a[1:]}
     elif a[:1] == ["import"] and len(a) == 2:
@@ -301,6 +399,27 @@ def sources(a, js):
         put = {k: {**({"cite": v} if isinstance(v, str) else v), **opt} for k, v in d.items()}
     elif a:
         die("notes sources [set <key> \"citation\" | rm <key>… | import <file>]", 2)
+    if put is not None and a[0] != "rm":
+        same = 0
+        for k, v in list(put.items()):
+            old = have.get(k)
+            if not old:
+                print("%s  new: %s" % (k, v.get("cite", "no citation")))
+                continue
+            d = source_diff(old, v)
+            if not d:
+                same += 1
+                del put[k]
+                continue
+            bad = not force and v.get("cite") and other_work(old["cite"], v["cite"])
+            print("%s  %s" % (k, "LEFT OUT, reads like another work (--force takes it)" if bad else "%d notes" % old["notes"]))
+            for x in d:
+                para(x)
+            if bad:
+                del put[k]
+        print("%d change · %d as they are%s" % (len(put), same, " — dry run, nothing written" if dry else ""))
+        if dry or not put:
+            return
     if put is not None:
         ks = list(put)
         for i in range(0, len(ks), 500):
@@ -312,12 +431,40 @@ def sources(a, js):
         print(json.dumps(d, ensure_ascii=False, indent=1))
         return
     for s in d["sources"]:
-        print("%-10s %4d  %-32s %s%s%s" % (s["key"], s["notes"], s["short"], s["cite"], " [pdf pages]" if s.get("pdf") else "", " [waits with its note]" if s.get("waits") else ""))
-    print("%d sources" % d["total"])
+        print("%-10s %4d  %-32s %s%s%s%s%s" % (s["key"], s["notes"], s["short"], s["cite"], " <%s>" % s["url"] if s.get("url") and s["url"] not in s["cite"] else "", " (%s)" % s["type"] if s.get("type") else "", " [pdf pages]" if s.get("pdf") else "", " [waits with its note]" if s.get("waits") else ""))
+    print("%d sources · %d without a link" % (d["total"], sum(not s.get("url") for s in d["sources"])))
     if d.get("unlisted"):
         print("cited but not listed (notes sources set <key> …):")
         for k, ns in sorted(d["unlisted"].items(), key=lambda x: -len(x[1])):
             print("  %-10s in %s" % (k, " ".join("#%d" % n for n in ns[:8]) + (" … %d" % len(ns) if len(ns) > 8 else "")))
+
+
+def merge(a, js):
+    far = 1500
+    if "--far" in a:
+        i = a.index("--far")
+        far = int(a[i + 1]) if len(a) > i + 1 and a[i + 1].isdigit() else die("--far needs metres", 2)
+        del a[i:i + 2]
+    if a and a != ["all"]:
+        ns = numbers(a)
+        act("merge", ns)
+        print("#%d has the words now; %s lead to it" % (min(ns), " ".join("#%d" % n for n in sorted(set(ns))[1:])))
+        return
+    tw = call("GET", "/review?twins=1")["twins"]
+    if js:
+        print(json.dumps(tw, ensure_ascii=False, indent=1))
+        return
+    near = [t for t in tw if t["apart_m"] <= far]
+    if a:
+        for t in near:
+            act("merge", t["n"])
+        print("%d notes became %d" % (sum(len(t["n"]) for t in near), len(near)))
+        tw = [t for t in tw if t not in near]
+    for t in tw:
+        print("%s  %s  [%d m apart%s]" % (" ".join("#%d" % n for n in t["n"]), " · ".join(t["names"]), t["apart_m"], "" if t["apart_m"] <= far else ", FAR: look first"))
+        para(t["text"])
+    if not a:
+        print("%d groups, %d notes; `merge all` would make %d notes of %d" % (len(tw), sum(len(t["n"]) for t in tw), len(near), sum(len(t["n"]) for t in near)))
 
 
 def main():
@@ -350,11 +497,21 @@ def main():
                 opt["quiet"] = True
             elif x == "--why":
                 opt["why"] = rest.pop(0) if rest else die(x + " needs a value", 2)
-            elif x in ("--text", "--source", "--title"):
+            elif x in ("--acc", "--radius"):
+                v = rest.pop(0) if rest else ""
+                kw[x[2:] + "_m"] = float(v) if re.fullmatch(r"\d+(\.\d+)?", v) else die(x + " needs metres", 2)
+            elif x in ("--topics", "--ids", "--checked"):
+                v = rest.pop(0) if rest else die(x + " needs a value", 2)
+                kw[x[2:]] = [y.strip() for y in v.split(",") if y.strip()]
+            elif x in ("--text", "--source", "--title", "--lang"):
                 kw[x[2:]] = rest.pop(0) if rest else die(x + " needs a value", 2)
             else:
                 ns.append(x)
         ns = numbers(ns)
+        if "lang" in kw and "text" in kw:
+            cur = call("GET", "/review?n=%d" % ns[0])["notes"][0]
+            if cur.get("lang") and cur["lang"] != kw["lang"]:  # another language beside the main one
+                kw["texts"] = {kw.pop("lang"): kw.pop("text")}
         if kw:
             act("edit", ns, **kw, **opt)
         else:
@@ -368,6 +525,8 @@ def main():
         history(n[0])
     elif cmd == "review":
         review()
+    elif cmd == "merge":
+        merge(rest, js)
     elif cmd == "sources":
         sources(rest, js)
     elif cmd == "import" and rest:
@@ -379,9 +538,9 @@ def main():
         do_import([x for x in rest if not x.startswith("--")][0], "--approve" in rest, "--dry" in rest, why)
     elif cmd == "export":
         ns = call("GET", "/review?status=approved")["notes"]
-        keep = ("n", "id", "name", "title", "near", "text", "source", "lang", "since", "rev", "changed", "why")
+        keep = ("n", "id", "name", "title", "near", "text", "source", "lang", "since", "rev", "changed", "why", "ids", "texts", "evidence", "acc_m", "radius_m", "topics")
         print(json.dumps({"type": "FeatureCollection", "license": "CC-BY-4.0", "sources": {
-            s["key"]: {k: s[k] for k in ("cite", "short", "pdf") if s.get(k) and (k != "short" or s.get("custom_short"))} for s in call("GET", "/sources")["sources"] if not s.get("waits")}, "features": [
+            s["key"]: own(s) for s in call("GET", "/sources")["sources"] if not s.get("waits")}, "features": [
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [n["lon"], n["lat"]]}, "properties": {k: n[k] for k in keep if k in n}} for n in ns]}, ensure_ascii=False, indent=1))
     else:
         die("unknown command — notes --help", 2)

@@ -161,7 +161,7 @@ func dataSourceLicenses0() []dataSourceLicense {
 			Attribution: "Notes on places: contributors of this service; the sources a note names are in its sources[] field",
 			Modified:    true, ModifiedNote: "read by a person before publication; shortened or corrected where needed",
 			RedistributionNote: "Redistribute under CC BY 4.0 with the attribution above and the note's sources. The names and positions of named places are BEV's (bev_dlm_namen).",
-			Fields:             []string{"notes rows (n, id, name, title, lon/lat, near, text, parts, source, sources, lang, since)"},
+			Fields:             []string{"notes rows (n, id, name, title, lon/lat, near, text, texts, parts, source, sources, evidence, ids, places, topics, acc_m, radius_m, lang, since)"},
 			Endpoints:          []string{"/api/v1/notes", "/api/v1/notes/sources", "notes[] on /api/v1/toponyms/{id}"},
 		},
 		{

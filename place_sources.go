@@ -8,7 +8,8 @@
 //	GET  /api/v1/notes/sources             the list {key, short, cite, url, notes}
 //	POST /api/v1/notes                     … "sources":{"Mü87":"Müller 1987. Forstgeschichte. Graz"} beside the note(s):
 //	                                       defined by first use, read and published together with the note that cites it
-//	POST /api/v1/notes/sources             PRIVATE tier: {"sources":{key: citation | {cite,short,pdf} | null}} (scripts/notes sources)
+//	POST /api/v1/notes/sources             PRIVATE tier: {"sources":{key: citation | {cite,url,doi,type,short,pdf} | null}}; what is
+//	                                       not sent stays (scripts/notes sources)
 //
 // A row is a citation and nothing else: no day, no receipt, no account. A suggested one that no waiting note cites
 // any more is deleted with the next reload.
@@ -28,6 +29,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -48,9 +50,12 @@ type placeSource struct {
 	Key   string `json:"key"`
 	Short string `json:"short"` // "Hasitschka 2005"
 	Cite  string `json:"cite"`
-	URL   string `json:"url,omitempty"` // the link in the citation
+	URL   string `json:"url,omitempty"` // where it can be read
 	PDF   bool   `json:"pdf,omitempty"` // page numbers count the PDF file, not the printed pages
+	DOI   string `json:"doi,omitempty"`
+	Type  string `json:"type,omitempty"` // placeSrcTypes
 	short string // as given; "" = derived
+	link  string // the url as given; "" = that of the doi, or the link in the citation
 	wait  bool
 }
 
@@ -61,6 +66,8 @@ type placeCite struct {
 	Short string `json:"short,omitempty"`
 	Cite  string `json:"cite"` // the whole citation; without a key: the writer's own words
 	URL   string `json:"url,omitempty"`
+	DOI   string `json:"doi,omitempty"`
+	Type  string `json:"type,omitempty"`
 	PDF   bool   `json:"pdf,omitempty"`
 }
 
@@ -76,7 +83,9 @@ type placeRef struct {
 
 const placeSrcSchema = `CREATE TABLE IF NOT EXISTS sources (
 	key TEXT PRIMARY KEY, cite TEXT NOT NULL, short TEXT NOT NULL DEFAULT '', pdf INTEGER NOT NULL DEFAULT 0,
-	status TEXT NOT NULL DEFAULT 'pending') WITHOUT ROWID`
+	status TEXT NOT NULL DEFAULT 'pending', url TEXT NOT NULL DEFAULT '', doi TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '') WITHOUT ROWID`
+
+var placeSrcTypes = []string{"archive study", "peer-reviewed", "thesis", "report", "map/photo", "measurement", "newspaper"}
 
 var (
 	placeSrcKeyRe = regexp.MustCompile(`^[\p{L}\d][\p{L}\d_-]{1,15}$`)
@@ -122,7 +131,7 @@ func placeCites(line string, get func(string) *placeSource) []placeCite {
 			if !ok {
 				k = len(out)
 				at[w.Key] = k
-				out = append(out, placeCite{Key: w.Key, Short: w.Short, Cite: w.Cite, URL: w.URL, PDF: w.PDF})
+				out = append(out, placeCite{Key: w.Key, Short: w.Short, Cite: w.Cite, URL: w.URL, DOI: w.DOI, Type: w.Type, PDF: w.PDF})
 			}
 			if m[2] != "" {
 				if out[k].At != "" {
@@ -189,9 +198,11 @@ func placeBare(text string) string {
 // placeCiteLine — everything a note names as a source, as one line: its brackets in reading order, then its source.
 func placeCiteLine(n *placeNote, get func(string) *placeSource) string {
 	var out []string
-	for _, m := range placeMarkRe.FindAllStringSubmatch(n.Text, -1) {
-		if placeMark(m[1], get) {
-			out = append(out, m[1])
+	for _, t := range n.allText() {
+		for _, m := range placeMarkRe.FindAllStringSubmatch(t, -1) {
+			if placeMark(m[1], get) {
+				out = append(out, m[1])
+			}
 		}
 	}
 	if n.Source != "" {
@@ -202,7 +213,7 @@ func placeCiteLine(n *placeNote, get func(string) *placeSource) string {
 
 // placeResolve — fills sources[] (numbered in reading order) and, where the text has brackets, parts[].
 func placeResolve(n *placeNote, get func(string) *placeSource) {
-	n.Sources, n.Parts = nil, nil
+	n.Sources, n.Parts, n.PartsL = nil, nil, nil
 	at := map[string]int{}
 	add := func(line string) (refs []placeRef) {
 		for _, c := range placeCites(line, get) {
@@ -222,28 +233,50 @@ func placeResolve(n *placeNote, get func(string) *placeSource) {
 		}
 		return refs
 	}
-	t, from := n.Text, 0
-	for _, m := range placeMarkRe.FindAllStringSubmatchIndex(t, -1) {
-		if !placeMark(t[m[2]:m[3]], get) {
-			continue
+	cut := func(t string) (parts []placePart) {
+		from := 0
+		for _, m := range placeMarkRe.FindAllStringSubmatchIndex(t, -1) {
+			if !placeMark(t[m[2]:m[3]], get) {
+				continue
+			}
+			words, refs := t[from:m[0]], add(t[m[2]:m[3]])
+			from = m[1]
+			for from < len(t) && strings.IndexByte(".,;:!?", t[from]) >= 0 { // the number goes behind the full stop
+				words += t[from : from+1]
+				from++
+			}
+			if words == "" && len(parts) > 0 { // two brackets in a row
+				l := &parts[len(parts)-1]
+				l.Refs = append(l.Refs, refs...)
+				continue
+			}
+			parts = append(parts, placePart{Text: words, Refs: refs})
 		}
-		words, refs := t[from:m[0]], add(t[m[2]:m[3]])
-		from = m[1]
-		for from < len(t) && strings.IndexByte(".,;:!?", t[from]) >= 0 { // the number goes behind the full stop
-			words += t[from : from+1]
-			from++
+		if parts != nil && from < len(t) {
+			parts = append(parts, placePart{Text: t[from:]})
 		}
-		if words == "" && len(n.Parts) > 0 { // two brackets in a row
-			l := &n.Parts[len(n.Parts)-1]
-			l.Refs = append(l.Refs, refs...)
-			continue
-		}
-		n.Parts = append(n.Parts, placePart{Text: words, Refs: refs})
+		return parts
 	}
-	if n.Parts != nil && from < len(t) {
-		n.Parts = append(n.Parts, placePart{Text: t[from:]})
-	}
+	n.Parts = cut(n.Text)
 	add(n.Source)
+	for _, l := range n.langs() { // after the main text and the source line: their numbers stay what they were
+		if p := cut(n.Texts[l]); p != nil {
+			if n.PartsL == nil {
+				n.PartsL = map[string][]placePart{}
+			}
+			n.PartsL[l] = p
+		}
+	}
+	if len(n.Evidence) > 0 { // a page that is no longer cited has no quote; the list may be shared: a new one
+		ev := make([]placeEvidence, 0, len(n.Evidence))
+		for _, e := range n.Evidence {
+			if i, p := placeCited(n.Sources, e.Key, e.At); i >= 0 {
+				e.I, e.At = i, p
+				ev = append(ev, e)
+			}
+		}
+		n.Evidence = ev
+	}
 }
 
 // placePages — "7" and "7, 12" → "7, 12"
@@ -307,6 +340,17 @@ func placeSrcShort(cite string) string {
 	return cut(strings.TrimSpace(placeSrcURLRe.ReplaceAllString(cite, "")), 40)
 }
 
+// placeSrcLink — url, doi and type of an entry; the address shown is the given one, else the doi's, else the citation's.
+func placeSrcLink(s *placeSource, link, doi, typ string) *placeSource {
+	s.link, s.DOI, s.Type = link, doi, typ
+	if s.URL = link; link == "" && doi != "" {
+		s.URL = "https://doi.org/" + (&url.URL{Path: doi}).EscapedPath()
+	} else if link == "" {
+		s.URL = placeSrcURL(s.Cite)
+	}
+	return s
+}
+
 func placeSrcMake(key, cite, short string, pdf, wait bool) *placeSource {
 	s := &placeSource{Key: key, Cite: cite, Short: short, URL: placeSrcURL(cite), PDF: pdf, short: short, wait: wait}
 	if s.Short == "" {
@@ -327,15 +371,43 @@ func placeSrcRefuse(s *placeSource) string {
 		return fmt.Sprintf("a citation has %d–%d characters: author year. title. where", placeSrcCiteMin, placeSrcCiteMax)
 	case c(s.short) > placeSrcShortMax:
 		return "short: ≤ " + strconv.Itoa(placeSrcShortMax) + " characters"
+	case s.link != "" && !placeSrcLinkOK(s.link):
+		return "url: a full https:// address, ≤ 500 characters"
+	case s.DOI != "" && !placeSrcDOIRe.MatchString(s.DOI):
+		return "doi: like 10.1016/j.foreco.2020.118000"
+	case s.Type != "" && !placeHas(placeSrcTypes, s.Type):
+		return "type: " + strings.Join(placeSrcTypes, " | ")
 	case placeNoteMailRe.MatchString(s.Cite + "\n" + s.short):
 		return "no mail addresses — the list is public"
 	}
 	return ""
 }
 
+var placeSrcDOIPre = regexp.MustCompile(`(?i)^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)`)
+
+var placeSrcDOIRe = regexp.MustCompile(`^10\.\d{4,9}/[^\s"<>]{1,200}$`)
+
+func placeSrcLinkOK(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && strings.Contains(u.Host, ".") && u.User == nil && len(s) <= 500 && !strings.ContainsAny(s, " \"<>\\")
+}
+
+// placeSrcIn — an entry as it is sent; nil = not said.
+type placeSrcIn struct {
+	Cite  *string `json:"cite"`
+	Short *string `json:"short"`
+	PDF   *bool   `json:"pdf"`
+	URL   *string `json:"url"`
+	DOI   *string `json:"doi"`
+	Type  *string `json:"type"`
+}
+
+const placeSrcFields = "a citation, or {cite, url, doi, type, short, pdf}"
+
 // placeSrcParse — {"GW":"Hasitschka 2005. …","X":{"cite":…,"short":…,"pdf":true},"Y":null}; anything that is no
 // object is not a list (a note's own `sources` may be a line or an array). null → an entry without a citation.
-func placeSrcParse(raw json.RawMessage) (map[string]*placeSource, error) {
+// have: the list an operator amends — a field that is not sent stays; nil = everybody else.
+func placeSrcParse(raw json.RawMessage, have map[string]*placeSource) (map[string]*placeSource, error) {
 	if b := bytes.TrimSpace(raw); len(b) == 0 || b[0] != '{' {
 		return nil, nil
 	}
@@ -349,19 +421,37 @@ func placeSrcParse(raw json.RawMessage) (map[string]*placeSource, error) {
 	out := map[string]*placeSource{}
 	for k, v := range in {
 		key := placeNoteClean(k)
-		var o struct {
-			Cite  string `json:"cite"`
-			Short string `json:"short"`
-			PDF   bool   `json:"pdf"`
-		}
 		if string(bytes.TrimSpace(v)) == "null" {
 			out[key] = &placeSource{Key: key}
 			continue
 		}
-		if json.Unmarshal(v, &o.Cite) != nil && json.Unmarshal(v, &o) != nil {
-			return nil, fmt.Errorf("sources.%s: a citation, or {cite, short, pdf}", cutRunes(key, 20))
+		var o placeSrcIn
+		var line string
+		if json.Unmarshal(v, &line) == nil {
+			o.Cite = &line
+		} else {
+			d := json.NewDecoder(bytes.NewReader(v))
+			d.DisallowUnknownFields()
+			if err := d.Decode(&o); err != nil {
+				return nil, fmt.Errorf("sources.%s: %s (%s)", cutRunes(key, 20), placeSrcFields, cutRunes(strings.TrimPrefix(err.Error(), "json: "), 80))
+			}
 		}
-		s := placeSrcMake(key, placeNoteClean(o.Cite), placeNoteClean(o.Short), o.PDF, true)
+		old := have[key]
+		if old == nil {
+			old = &placeSource{}
+		}
+		is := func(p *string, old string) string {
+			if p == nil {
+				return old
+			}
+			return placeNoteClean(*p)
+		}
+		doi := placeSrcDOIPre.ReplaceAllString(is(o.DOI, old.DOI), "")
+		pdf := old.PDF
+		if o.PDF != nil {
+			pdf = *o.PDF
+		}
+		s := placeSrcLink(placeSrcMake(key, is(o.Cite, old.Cite), is(o.Short, old.short), pdf, true), is(o.URL, old.link), doi, strings.ToLower(is(o.Type, old.Type)))
 		if bad := placeSrcRefuse(s); bad != "" {
 			return nil, fmt.Errorf("sources.%s: %s", cutRunes(key, 20), bad)
 		}
@@ -404,19 +494,19 @@ func placeSrcLine(raw json.RawMessage) string {
 }
 
 func placeSrcRead(db placeQuerier) (map[string]*placeSource, error) {
-	rows, err := db.Query(`SELECT key, cite, short, pdf, status FROM sources LIMIT ?`, placeSrcMax+placeSrcBatch)
+	rows, err := db.Query(`SELECT key, cite, short, pdf, status, url, doi, type FROM sources LIMIT ?`, placeSrcMax+placeSrcBatch)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]*placeSource{}
 	for rows.Next() {
-		var k, c, s, st string
+		var k, c, s, st, link, doi, typ string
 		var pdf bool
-		if err := rows.Scan(&k, &c, &s, &pdf, &st); err != nil {
+		if err := rows.Scan(&k, &c, &s, &pdf, &st, &link, &doi, &typ); err != nil {
 			return nil, err
 		}
-		out[k] = placeSrcMake(k, c, s, pdf, st != "approved")
+		out[k] = placeSrcLink(placeSrcMake(k, c, s, pdf, st != "approved"), link, doi, typ)
 	}
 	placeSrcLetters(out)
 	return out, rows.Err()
@@ -464,8 +554,8 @@ func placeSrcAll(all map[string]*placeSource) func(string) *placeSource {
 }
 
 func placeSrcPut(tx *sql.Tx, s *placeSource, status string) error {
-	_, err := tx.Exec(`INSERT INTO sources(key,cite,short,pdf,status) VALUES(?,?,?,?,?)
-		ON CONFLICT(key) DO UPDATE SET cite=excluded.cite, short=excluded.short, pdf=excluded.pdf, status=excluded.status`, s.Key, s.Cite, s.short, s.PDF, status)
+	_, err := tx.Exec(`INSERT INTO sources(key,cite,short,pdf,status,url,doi,type) VALUES(?,?,?,?,?,?,?,?)
+		ON CONFLICT(key) DO UPDATE SET cite=excluded.cite, short=excluded.short, pdf=excluded.pdf, status=excluded.status, url=excluded.url, doi=excluded.doi, type=excluded.type`, s.Key, s.Cite, s.short, s.PDF, status, s.link, s.DOI, s.Type)
 	return err
 }
 
@@ -489,6 +579,17 @@ func placeSrcClash(have, in map[string]*placeSource) string {
 	return ""
 }
 
+// placeSrcIgnored — a listed source keeps its link and type whatever a note brings along: said, not silently dropped.
+func placeSrcIgnored(have, in map[string]*placeSource) map[string]string {
+	out := map[string]string{}
+	for k, s := range in {
+		if h := have[k]; h != nil && (s.link != "" && s.link != h.link || s.DOI != "" && s.DOI != h.DOI || s.Type != "" && s.Type != h.Type || s.PDF && !h.PDF) {
+			out[k] = "this source is here already; url, doi, type and pdf of it stay as they are — the operator amends them"
+		}
+	}
+	return out
+}
+
 // placeSrcAdopt — the sources a note names go public with it.
 func placeSrcAdopt(tx *sql.Tx, ns []int64) error {
 	all, err := placeSrcRead(tx)
@@ -503,13 +604,13 @@ func placeSrcAdopt(tx *sql.Tx, ns []int64) error {
 		return nil
 	}
 	for _, n := range ns {
-		var x placeNote
-		if err := tx.QueryRow(`SELECT text, source FROM notes WHERE n=? AND status='approved'`, n).Scan(&x.Text, &x.Source); err == sql.ErrNoRows {
-			continue
-		} else if err != nil {
+		xs, err := placeNotesQuery(tx, `WHERE n=? AND status='approved'`, n)
+		if err != nil {
 			return err
+		} else if len(xs) == 0 {
+			continue
 		}
-		for _, c := range placeCites(placeCiteLine(&x, placeSrcAll(all)), placeSrcAll(all)) {
+		for _, c := range placeCites(placeCiteLine(&xs[0], placeSrcAll(all)), placeSrcAll(all)) {
 			if s := all[c.Key]; s != nil && s.wait {
 				s.wait = false
 				if _, err := tx.Exec(`UPDATE sources SET status='approved' WHERE key=?`, c.Key); err != nil {
@@ -567,6 +668,7 @@ func handlePlaceSources(w http.ResponseWriter, r *http.Request) {
 		Notes  int  `json:"notes"` // published notes that name it
 		Waits  bool `json:"waits,omitempty"`
 		Custom bool `json:"custom_short,omitempty"`
+		OwnURL bool `json:"custom_url,omitempty"` // given, not taken from the doi or the citation
 	}
 	if priv { // what waits is in the store only
 		if db, err := placeNotesDB(); err == nil {
@@ -589,7 +691,7 @@ func handlePlaceSources(w http.ResponseWriter, r *http.Request) {
 	out := make([]row, 0, len(src))
 	for k, s := range src {
 		if !s.wait || priv {
-			out = append(out, row{placeSource: *s, Notes: cnt[k], Waits: s.wait, Custom: priv && s.short != ""})
+			out = append(out, row{placeSource: *s, Notes: cnt[k], Waits: s.wait, Custom: priv && s.short != "", OwnURL: priv && s.link != ""})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -618,14 +720,6 @@ func handlePlaceSourcesPost(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "body must be JSON", 400)
 		return
 	}
-	set, err := placeSrcParse(in.Sources)
-	if err != nil {
-		apiError(w, err.Error(), 400)
-		return
-	} else if len(set) == 0 {
-		apiError(w, `{"sources":{"GW":"author year. title. where"}}; null takes one off the list`, 400)
-		return
-	}
 	db, err := placeNotesDB()
 	if err != nil {
 		apiError(w, err.Error(), 500)
@@ -633,6 +727,19 @@ func handlePlaceSourcesPost(w http.ResponseWriter, r *http.Request) {
 	}
 	placeNotes.wmu.Lock()
 	defer placeNotes.wmu.Unlock()
+	have, err := placeSrcRead(db)
+	if err != nil {
+		apiError(w, err.Error(), 500)
+		return
+	}
+	set, err := placeSrcParse(in.Sources, have)
+	if err != nil {
+		apiError(w, err.Error(), 400)
+		return
+	} else if len(set) == 0 {
+		apiError(w, `{"sources":{"GW":"author year. title. where"}} or {"GW":{cite, url, doi, type, short, pdf}}: a field that is not sent stays; null takes one off the list`, 400)
+		return
+	}
 	err = placeTx(db, func(tx *sql.Tx) error {
 		for k, s := range set {
 			if s.Cite == "" {

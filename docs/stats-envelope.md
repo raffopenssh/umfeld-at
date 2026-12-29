@@ -83,7 +83,9 @@ change_n.<none|candidate|confirmed>  change_ha.<same>  change.log_versions  chan
 subsidy_ha.<acker|gruenland|alm|wein|dauerkultur|gloez|sonst>  subsidy.claimed_ha .claimed_pct .bio_ha .bio_pct .known_pct   INVEKOS class × claimed share per cell
 natura2000_ha natura2000_pct  structures_n structures.cover_ha
 terrain.elev_mean_m terrain.slope_mean_deg height.p90_mean_m canopy.cover_pct ndvi.mean       area-weighted means over cells with a value
-trees_n                                              tree apices (≥ 3 m) of the counted cells, each cell whole; under a height term (ht=, htmax=, hc=) only the apices inside it
+trees_n                                              (exact 0.25 m heights where coverage.trees names the peer: ht>=45 leaves a 44.75 m tree out;
+                                                     the map's card counts in 0.5 m steps, rounded to nearest, and takes it in)
+                                                     tree apices (≥ 3 m) of the counted cells, each cell whole; under a height term (ht=, htmax=, hc=) only the apices inside it
 trees.per_ha trees.height_mean_m trees.tallest_m     the same apices: per ha of area_ha, mean height (1 decimal), the tallest (0.25 m steps; not with coverage.approx)
 trees_height_n.<3_5|5_10|10_15|…|50_55|55_up>        apices per height band (lo ≤ h < hi m) — the bands + trees_high_risk_n add up to trees_n
 trees_high_risk_n                                    of trees_n: height uncertain — the crown stands on terrain too steep for "surface minus terrain" to be its height.

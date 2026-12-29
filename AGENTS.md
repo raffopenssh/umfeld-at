@@ -218,7 +218,7 @@ Cross-cutting
 | Caches, LRUs, memos | `docs/memory-contract.md` | `stats_memo.go` |
 | OSM lines/points/areas, geocoding | `docs/osm-proximity.md` | `osm_proximity.go`, `osm_remote_grid.go` (250 m remoteness grid for the roads ink), `osm_areas.go`, `api_osm_proximity.go`, `api_osm_geocode.go` |
 | Toponyms (DLM-Namen; `/toponyms/view?bbox=` = the names a map prints, used by the glyph's `;names`) | `docs/toponyms.md` | `toponyms.go`, `api_toponyms.go`, `api_toponyms_view.go`, `mgi_transform.go` |
-| **Notes on places** (`/api/v1/notes`: a text on a toponym or any coordinate, published only after `scripts/notes approve`; corrections = versions of one number, old texts operator-only; receipts, keys, privacy; **sources**: `[key page]` behind a sentence, the source line, the source list `scripts/notes sources`; dots, card and *add a note* in the glyph) | `docs/place-notes.md` | `place_notes.go`, `place_sources.go`, `ne_glyph_place.go`, `scripts/notes`, `place_sources_test.go`, `place_notes_test.go`, `ne_glyph_place_test.go` |
+| **Notes on places** (`/api/v1/notes`: a text on a toponym or any coordinate, published only after `scripts/notes approve`; corrections = versions of one number, old texts operator-only; receipts, keys, privacy; **sources**: `[key page]` behind a sentence, the source line, the source list `scripts/notes sources`; dots, card and *add a note* in the glyph) | `docs/place-notes.md` | `place_notes.go`, `place_extras.go` (names, languages, quotes, topics, accuracy, dry run, merge), `place_sources.go`, `ne_glyph_place.go`, `scripts/notes`, `place_extras_test.go`, `place_sources_test.go`, `place_notes_test.go`, `ne_glyph_place_test.go` |
 | Natura 2000 sites | `docs/natura2000.md` | `natura2000.go` |
 | Land prices (Gemeinde/Bezirk/Bundesland, predict from caller features) | `docs/land-prices.md` | `land_prices.go`, `land_prices_aggregate.go` |
 | RIS law refs per KG code | `docs/legal-ris.md` | `api_legal_refs.go` |
@@ -245,7 +245,7 @@ GET  /api/v1/osm/geometry?bbox=w,s,e,n&cat=road,rail,water,water_area      (priv
 GET  /api/v1/kgs · /api/v1/kgs/bbox_changes?min_delta= · /api/v1/lookup · /api/v1/search/municipalities?q= · /api/v1/search/protected_area
 GET  /api/v1/names/export[?kinds=] · /api/v1/addresses/street/{id} · GET|POST /api/v1/find?q=      names as one file · numbers by street code · merged search
 GET  /api/v1/toponyms/search?q= · /api/v1/toponyms/near · /api/v1/natura2000/point?lon=&lat=
-GET|POST /api/v1/notes · POST /api/v1/notes/mine · GET /api/v1/notes/sources    notes on places; review: scripts/notes (list · approve · reject · edit · history · revert · import · sources)
+GET|POST /api/v1/notes · POST /api/v1/notes/mine · GET /api/v1/notes/sources    notes on places; review: scripts/notes (list · approve · reject · edit · history · revert · merge · import · sources)
 GET  /api/v1/land_prices/gemeinde/{code} · /api/v1/land_prices/point · /api/v1/legal/kg/{kg}
 GET  /api/v1/license · /api/v1/cache/policy · /api/v1/feedback
 POST /api/v1/key                                                 a free key (lifts the demo limits; nothing stored)
