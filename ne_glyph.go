@@ -2373,7 +2373,7 @@ var AP_UNC='#8c9096',HUNC='height uncertain (steep terrain)';
 function apHr(e,i){var c=e.c;return!!(c&&c.hr&&c.hr[i]&&!(c.kd&&c.kd[i]))}
 function apHs(e,i){return apHr(e,i)?'?\u202fm':apH(e.c.h[i])}
 /* one switch for the heights measured over steep terrain (docs/ne-filter.md, last section): off = drawn as faint grey rings, passed over by every height condition, tallest and band; on = like any other tree. Its sign is the small ring at the end of the height scale and in the filter row; in the expression it is hr=all, written only beside a height term; ;unc in the link otherwise */
-var unc={on:false},UQ='<svg class="uq" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.2"/><circle class="d" cx="8" cy="8" r="2.3"/></svg>',UHT=/(^|[,|])(ht|htmax|hc)[<>=](?!=?unk)/;
+var unc={on:false},UQ='<svg class="uq" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.2"/><circle class="d" cx="8" cy="8" r="2.3"/></svg>',UHT=/(^|[,|])(ht|htmax|hc|hrel|grow)[<>=](?!=?unk)/;
 function fltHR(){return unc.on}
 function uncF(f){f=(f||'').split(',').filter(function(g){return g&&g!=='hr=all'}).join(',');return unc.on&&UHT.test(f)?f+',hr=all':f}
 function uncPut(on){on=!!on;if(on===unc.on)return false;unc.on=on;dbgLog('uncertain heights '+(on?'in':'out'));if(flt.held)flt.held=uncF(flt.held);if(hi.on&&hi.tree)hiView(true);apSched();if(typeof tsRender==='function')tsRender();return true}

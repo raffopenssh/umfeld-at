@@ -153,7 +153,7 @@ func neFiltApexRange(e *neFiltExpr) (lo, hi int, ok bool) {
 	for _, g := range e.Groups {
 		for _, t := range g {
 			fd := neFiltByID[t.F]
-			if fd == nil || fd.colID() != "ht" {
+			if fd == nil || fd.Fn != "" || fd.colID() != "ht" {
 				continue
 			}
 			ok = true

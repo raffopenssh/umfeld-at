@@ -303,6 +303,9 @@ func neFiltRefEval(b *neFidxBin, e *neFiltExpr) []uint8 {
 				fd := neFiltByID[t.F]
 				c := b.Cols[fd.colID()]
 				v := neFiltRaw(fd, c, k)
+				if fd.Fn != "" {
+					v = neTreeSiteFn(b, fd.Fn, t.Raw)(k)
+				}
 				nd := v == fd.Nodata
 				var hit bool
 				switch {
@@ -376,6 +379,7 @@ var neFiltTestExprs = []string{
 	"h=unk,d=geb", "bogus,d=geb", "k>=3", "hb>=0", "el<=100",
 	"ht", "trees", "d=", "sl>=", "ht<=", "bogus", "ht,d=wald", "k", // incomplete: a field without a value is a nudge, never a filter
 	// tree height over the apex lists (§9a) vs the tallest-tree rule
+	"hrel>=80", "hrel=60..90", "hrel=unk", "grow>=120", "grow=40..80", "grow<=60", "hrel>=80|grow>=100", "hrel>=80,tn<=3,hr=all",
 	"ht=35..45", "ht<=10", "ht=20", "ht=3..4", "ht=0..2", "ht=unk", "htmax=35..45", "htmax<=10", "htmax>=20", "tallesttree>=30", "treemax=10..20", "ht=35..45|htmax>=50", "ht=10..20,d=wald", "ht<=10,k>=2", "htmax",
 	// human phrasing (neFiltNorm / norm): between, units, slope in percent, compass words and arcs
 	"ht between 10 and 20", "trees 10 to 20 m", "ht 10-20", "ht \u2265 20 m", "slope at least 15 %", "slope under 5\u00b0", "sl=5..15%", "sl between 10% and 20%", "slope 10 to 12 %", "ht 10 m to 20", "as=e+s+w", "sl>15", "el over 1500",
@@ -565,7 +569,7 @@ func TestNEFilterJSParity(t *testing.T) {
 	if err != nil {
 		t.Skip("node not installed")
 	}
-	fields := map[string]interface{}{"fields": neFiltCatalogue(), "words": neFiltWords}
+	fields := map[string]interface{}{"fields": neFiltCatalogue(), "words": neFiltWords, "site": neTreeSite}
 	b := newNEFiltTestBin(11)
 	job := map[string]interface{}{"fields": fields, "exprs": neFiltTestExprs, "bin": base64.StdEncoding.EncodeToString(b.encode("all")), "th": base64.StdEncoding.EncodeToString(b.encode("th"))}
 	jb, _ := json.Marshal(job)

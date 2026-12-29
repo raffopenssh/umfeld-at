@@ -51,6 +51,7 @@ type neFiltField struct {
 	Labels  []string `json:"labels,omitempty"` // member labels, parallel to Members (chips, legend)
 	Halo    bool     `json:"halo,omitempty"`   // cont: bit 7 = the patch touches the halo (≥ 64 for lower bounds, unknown for upper)
 	Col     string   `json:"col,omitempty"`    // virtual field: the stored column it reads (htmax → ht); empty = ID
+	Fn      string   `json:"fn,omitempty"`     // derived field: computed per cell from several columns (ne_tree_site.go)
 	Lists   bool     `json:"lists,omitempty"`  // ht: evaluated over the cell's apex height lists when the store carries them (a tree of that height in the cell, not only the tallest)
 }
 
@@ -133,6 +134,8 @@ var neFiltFields = []neFiltField{
 // reference, the Worker) and of neFiltByID.
 var neFiltVirtual = []neFiltField{
 	{ID: "htmax", Label: "tallest tree", Kind: nfNum, Unit: "m", Plane: "core", Dtype: "u8", Scale: 0.5, Nodata: 255, Min: 0, Max: 60, Source: "srtm tree_h_max (the ht rule before 2026-11-04: the cell's tallest apex in the range)", Group: "trees", Col: "ht"},
+	{ID: "hrel", Label: "height for the site", Kind: nfNum, Unit: "%", Plane: "core", Dtype: "u8", Scale: 1, Nodata: 255, Min: 15, Max: 140, Source: "derived: tallest tree, slope-corrected, in % of the 95th percentile at its altitude (docs/ne-tree-site.md)", Group: "trees", Col: "ht", Fn: "hrel"},
+	{ID: "grow", Label: "typical growing time", Kind: nfNum, Unit: "year", Plane: "core", Dtype: "u8", Scale: 1, Nodata: 255, Min: 10, Max: 250, Source: "derived: years an ordinary stand needs to reach this height at this altitude and slope; not an age, old natural forest is often twice as old or more (docs/ne-tree-site.md)", Group: "trees", Col: "ht", Fn: "grow"},
 }
 
 // neFiltCatalogue — every field a reader may name: the columns + the virtual ones.
@@ -473,7 +476,9 @@ const neFiltHRWords = "incl. uncertain"
 
 // neFiltHeightTerm — a condition on tree height: it reads only heights that
 // count (ne_tree_risk.go) unless the expression says hr=all.
-func neFiltHeightTerm(f string) bool { return f == "ht" || f == "htmax" || f == "hc" }
+func neFiltHeightTerm(f string) bool {
+	return f == "ht" || f == "htmax" || f == "hc" || f == "hrel" || f == "grow"
+}
 
 // heightTerm — the expression asks for a tree height.
 func (e *neFiltExpr) heightTerm() bool {
@@ -1047,6 +1052,17 @@ func neFiltTermFn(cols neFiltCols, t neFiltTerm) func(k int) bool {
 	fd := neFiltByID[t.F]
 	if fd == nil {
 		return func(int) bool { return false }
+	}
+	if fd.Fn != "" {
+		val := neTreeSiteFn(cols, fd.Fn, t.Raw)
+		if val == nil {
+			return func(int) bool { return t.Unk }
+		}
+		if t.Unk {
+			return func(k int) bool { return val(k) == fd.Nodata }
+		}
+		lo, hi := neFiltBounds(fd, t)
+		return func(k int) bool { v := val(k); return v != fd.Nodata && v >= lo && v <= hi }
 	}
 	c := cols.col(fd.colID())
 	if c == nil {

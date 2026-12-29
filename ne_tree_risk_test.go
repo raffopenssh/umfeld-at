@@ -142,7 +142,7 @@ func TestNERiskJSParity(t *testing.T) {
 		t.Fatalf("named cells: %d/%d exceptions, %d/%d released", len(rk.exc), len(exc), len(rk.rel), len(rel))
 	}
 	exprs := []string{"ht>=25", "ht=20..40", "ht<=15", "htmax>=30", "htmax<=20", "hc>=10", "ht=unk", "ht>=25,hr=all", "ht=20..40,hr=all", "hc>=10,hr=all", "ht>=25|d=wald", "hr=all"}
-	job, _ := json.Marshal(map[string]interface{}{"fields": map[string]interface{}{"fields": neFiltCatalogue(), "words": neFiltWords,
+	job, _ := json.Marshal(map[string]interface{}{"fields": map[string]interface{}{"fields": neFiltCatalogue(), "words": neFiltWords, "site": neTreeSite,
 		"height_risk": map[string]interface{}{"field": "sl90", "unknown": 255, "high_from": 60, "cells": cells}},
 		"exprs": exprs, "bin": base64.StdEncoding.EncodeToString(b.encode("all"))})
 	cmd := exec.Command(node, "testdata/ne_filter_harness.js", "ne_glyph_filter.js")

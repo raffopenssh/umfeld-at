@@ -223,6 +223,13 @@ func neWhereFieldVal(fd *neFiltField, b *neFidxBin, k int) (interface{}, int, bo
 		return nil, 0, false
 	}
 	raw := neFiltRaw(fd, c, k)
+	if fd.Fn != "" {
+		val := neTreeSiteFn(b, fd.Fn, false)
+		if val == nil {
+			return nil, 0, false
+		}
+		raw = val(k)
+	}
 	if raw == fd.Nodata {
 		return nil, raw, true
 	}

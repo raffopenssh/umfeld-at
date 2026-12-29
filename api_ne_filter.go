@@ -46,6 +46,7 @@ func handleNEFilterFields(w http.ResponseWriter, r *http.Request) {
 		"words":   neFiltWords,
 		"alias":   neFiltAlias,
 		"presets": presets,
+		"site":    neTreeSite,
 		"bin_deg": neFidxBinDeg,
 		"index":   "/api/v1/ne/glyph/fidx?i=&j=&p=core|ext|th|all  (w = i·0.025, s = j·0.025; application/vnd.ne-fidx, see docs/ne-filter.md §3b; th = the apex height lists ht reads)",
 		"notice":  NENotice(),
