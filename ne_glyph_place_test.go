@@ -21,6 +21,9 @@ func TestGlyphPlace(t *testing.T) {
 var A=require('assert');
 A(!nbClamp('short')&&!nbClamp(null)&&nbClamp('x'.repeat(211)));
 var B=[[0,0,10,4],null,[8,0,10,4],[50,50,10,4]];
+A.equal(nbHead('Hochsteg, the narrow place'),'Hochsteg');A.equal(nbHead('Kalktal: an avalanche track'),'Kalktal');A.equal(nbHead('Tall trees in the Waaggraben'),'Tall trees in the Waaggraben');A.equal(nbHead('x'.repeat(35)),'');A.equal(nbHead(),'');
+var V=[0,0,100,50],P=function(D,T,m){return nbPut(D,T||[],V,4,2,m||9).map(function(q){return q.i+(q.e?'l':'r')}).join()};
+A.equal(P([{x:50,y:25,t:'a',w:20}]),'0r');A.equal(P([{x:90,y:25,t:'a',w:20}]),'0l');A.equal(P([{x:50,y:25,t:'a',w:20},{x:60,y:25,t:'',w:0}]),'0l');A.equal(P([{x:50,y:25,t:'a',w:20}],[[0,20,100,30]]),'');A.equal(P([{x:50,y:10,t:'a',w:20},{x:50,y:30,t:'b',w:20}],[],1),'0r');A.equal(P([{x:50,y:0,t:'a',w:20}]),'');
 A.equal(nbHitIn(B,5,2,0),0);A.equal(nbHitIn(B,13,2,0),2);
 A.equal(nbHitIn(B,8.5,2,0),0);A.equal(nbHitIn(B,9.5,2,0),2);      // on both: the nearer middle
 A.equal(nbHitIn(B,30,30,3),-1);A.equal(nbHitIn(B,48,52,1),-1);A.equal(nbHitIn(B,48,52,3),3);   // the pad of a finger
