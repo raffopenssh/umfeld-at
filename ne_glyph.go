@@ -2636,7 +2636,7 @@ function relSettle(){var all=true;for(var i=0;i<rl.want.length;i++){var e=rl.til
 function relStatus(){var b=gv.querySelector('.gv-relief');if(b)b.classList.toggle('busy',rl.on&&hi.on&&(rl.inflight>0||rl.q.length>0));if(hi.on&&typeof hiStatus==='function')hiStatus()}
 /* the view moved: pick the zoom, ask for the tiles that touch it, hide the ones that left, weigh the layer for the zoom. No blur: the tiles past z 13 are the DTM interpolated at the source (oversampled, smooth, no extra detail) — no blur and no despike here, a seam is reported to the peer (its /tiles/hillshade/seams.json), never smoothed on the page */
 /* weight: full through the near tiles, easing to half at the deepest zoom (oversampled there — a soft gradient, kept as context) */
-function relW(){var zz=W/vb.w;return zz<HI_LOD1?.42:.42*(1-.5*Math.min(1,(zz-HI_LOD1)/(900-HI_LOD1)))}
+function relW(){var zz=W/vb.w,w=typeof hmOn==='function'&&hmOn()&&hi.tree?thDk()?.2:.32:.42/* under the height mosaic colour strength is a figure: the slopes shape it, their shade must not read as 'taller' */;return zz<HI_LOD1?w:w*(1-.5*Math.min(1,(zz-HI_LOD1)/(900-HI_LOD1)))}
 function relView(){if(!rl.on||!hi.on||!proj)return;relLayer();relVer();var wt=relW();if(wt<0.02){rl.g.style.opacity='0';rl.want=[];relStatus();return}var z=mtFit(relZ(),10,RL_TILES);rl.cur=z;var want=relWant(z);rl.want=want;want.forEach(relTile);
  for(var k in rl.tiles){var e=rl.tiles[k],t=e.t;if(!e.img)continue;var on=t.X<vb.x+vb.w&&t.X+t.w>vb.x&&t.Y<vb.y+vb.h&&t.Y+t.h>vb.y;e.img.style.display=on?'':'none'}
  rl.g.style.opacity=wt.toFixed(2);relSettle()}

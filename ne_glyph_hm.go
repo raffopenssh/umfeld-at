@@ -38,6 +38,7 @@ figure.glyph{--hmg:` + neHMStops(0) + `}figure.glyph.th-dk{--hmg:` + neHMStops(1
 .hmc{cursor:pointer;-webkit-tap-highlight-color:transparent}.hmc:hover{color:var(--fg)}.hmc[aria-pressed=true]{color:var(--fg);text-decoration:underline;text-underline-offset:.2em}.hmc:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:2px}
 .hmq{appearance:none;-webkit-appearance:none;border:0;background:none;padding:0;margin:0;color:inherit;font:inherit;text-decoration:underline dotted;text-underline-offset:.2em;cursor:pointer;-webkit-tap-highlight-color:transparent}.hmq:hover{color:var(--fg)}
 .glyph-ts.hm .u{display:none}
+/* the headline of the marks: accent is one of the map's colours here */figure.glyph:has(svg.v-hm) g.hotl text.t{fill:var(--fg)}
 `
 
 var neGlyphHMJS = `

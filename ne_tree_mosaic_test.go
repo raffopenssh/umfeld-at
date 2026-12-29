@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"encoding/json"
+	"image"
 	"math"
 	"path/filepath"
 	"sort"
@@ -236,5 +237,27 @@ func TestQGSMosaic(t *testing.T) {
 	}
 	if h := neQGSViewOf("#kg=1;trees=h"); h.treesM || h.hmQ() != "" {
 		t.Fatal("heights read as mosaic")
+	}
+}
+
+// Reduced tiles fold values, not colours: orange beside blue-green is "usual", never an ink off the ramp; bare pixels
+// stay bare; a hexagon's own ink survives the fold.
+func TestHMFoldPx(t *testing.T) {
+	ink := func(h, s, f int) uint8 { return uint8(1 + (h*neHMStr+s)*neHMFade + f) }
+	p := image.NewPaletted(image.Rect(0, 0, 8, 2), neHMPals[0])
+	set := func(x int, c ...uint8) {
+		for k, v := range c {
+			p.Pix[(k/2)*p.Stride+2*x+k%2] = v
+		}
+	}
+	a, b := ink(0, 2, 3), ink(neHMHues-1, 2, 3)
+	set(0, a, a, a, a)
+	set(1, a, b, a, b)
+	set(3, neHMInkNone, neHMInkNone, neHMInkNone, neHMInkNone)
+	o := neHMFoldPx(p, 2)
+	for x, want := range []uint8{a, ink((neHMHues-1)/2, 2, 3), 0, neHMInkNone} {
+		if got := o.Pix[x]; got != want {
+			t.Errorf("pixel %d: ink %d, want %d", x, got, want)
+		}
 	}
 }

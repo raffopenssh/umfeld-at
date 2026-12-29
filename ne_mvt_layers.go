@@ -1006,9 +1006,7 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 			return nil, errBusy
 		}
 		g.lod = neGlyphLOD{deg: 0.1, px: px}
-		if neHMLevelAt(px) == 11 {
-			neHMFetchFor(g.lod, w, s, e, n, 8*time.Second)
-		}
+		neHMFetchFor(g.lod, w, s, e, n, 8*time.Second)
 	} else if trees { // the peer's tree blocks, before the gate
 		g.lod = neGlyphLOD{deg: 0.1, px: px}
 		neTrsWarm(&g, w, s, e, n, 8*time.Second)

@@ -6,8 +6,8 @@
 //	weight    share of the hexagon's cells that hold a value
 //	dot       stand height itself, where a hexagon is wide enough to hold one
 //
-// One ladder of the peer's hexagons (neHMLevelAt): res 11 from its own cells, res 10, 9 and 8 from the
-// national tables. A res-11 block still on its way is painted from the res-10 table and counted as pend.
+// Always the peer's finest cells (res 11), as the declared and observed layers draw theirs; a scale that shows
+// less folds pixels (neHMFoldPx). A block still on its way is painted from the res-10 table and counted as pend.
 // Same colours at every zoom, on the page (v=tree&x=m|n), in the QGIS pictures (mvt/pic/mosaic) and far out.
 package main
 
@@ -116,19 +116,6 @@ func neHMDotInk(stand float64) uint8 {
 
 // neHMMode — the page's x= for this sheet: m on a light page, n on a dark one.
 func neHMMode(x string) bool { return x == "m" || x == "n" }
-
-// neHMLevelAt — the resolution drawn at so many screen px per frame unit (≈ 86 m): a hexagon stays 5–14 px wide.
-func neHMLevelAt(px float64) int {
-	switch {
-	case px >= 7.5:
-		return 11
-	case px >= 4:
-		return 10
-	case px >= 2:
-		return 9
-	}
-	return 8
-}
 
 // neHMMeta — counts in res-11 cells with a value: the class shares of the legend.
 type neHMMeta struct {
@@ -261,7 +248,7 @@ func neHMServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j i
 		apiError(w, "the height mosaic is being loaded", 503)
 		return
 	}
-	key := fmt.Sprintf("hm/1-%s%s/%d/%d/%d/ds%d/r%g", mode, neHMKey(), lod, i, j, ds, L.picRing())
+	key := fmt.Sprintf("hm/2-%s%s/%d/%d/%d/ds%d/r%g", mode, neHMKey(), lod, i, j, ds, L.picRing())
 	etag := `"m` + neGlyphTileHash(key) + `"`
 	h.Set("Content-Type", "image/png")
 	h.Set("Cache-Control", "public, max-age=3600")
@@ -296,14 +283,11 @@ func neHMServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j i
 	}
 	defer leaveQ()
 	t0 := time.Now()
-	res := neHMLevelAt(L.px / float64(ds))
-	if res == 11 {
-		wait := neTrsFirstWait
-		if r.URL.Query().Get("late") == "1" {
-			wait = 2500 * time.Millisecond
-		}
-		neHMFetchFor(L, tw, ts, te, tn, wait)
+	wait := neTrsFirstWait
+	if r.URL.Query().Get("late") == "1" {
+		wait = 2500 * time.Millisecond
 	}
+	neHMFetchFor(L, tw, ts, te, tn, wait)
 	select {
 	case neGlyphRenderGate <- struct{}{}:
 	case <-r.Context().Done():
@@ -315,9 +299,9 @@ func neHMServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j i
 	if mode == "n" {
 		dark = 1
 	}
-	img := neHMRender(t, &g, tw, ts, te, tn, dark, res, lod == 0, &m)
+	img := neHMRender(t, &g, tw, ts, te, tn, dark, 11, lod == 0, &m)
 	if ds > 1 {
-		img = neHMThin(img, ds)
+		img = neHMFoldPx(img, ds)
 	}
 	var buf bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.DefaultCompression}
@@ -339,15 +323,44 @@ func neHMServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j i
 	send(meta, pngb)
 }
 
-// neHMThin — one pixel in ds×ds, the middle one: flat hexagons several pixels wide keep their exact inks and the
-// 8-bit palette (averaging would invent tints between orange and blue-green and cost four times the bytes).
-func neHMThin(p *image.Paletted, ds int) *image.Paletted {
+// neHMFoldPx — ds×ds pixels to one, as the declared and observed tiles are reduced, but in VALUES: the mean step of
+// hue, strength and share picks the ink. Averaging the colours made pinks between orange and blue-green that mean
+// nothing; one pixel in ds² made noise of hexagons smaller than a pixel. The palette stays the 8-bit one.
+func neHMFoldPx(p *image.Paletted, ds int) *image.Paletted {
 	b := p.Bounds()
 	o := image.NewPaletted(image.Rect(0, 0, b.Dx()/ds, b.Dy()/ds), p.Palette)
 	for y := 0; y < o.Rect.Dy(); y++ {
-		sy := min(y*ds+ds/2, b.Dy()-1)
 		for x := 0; x < o.Rect.Dx(); x++ {
-			o.Pix[y*o.Stride+x] = p.Pix[sy*p.Stride+min(x*ds+ds/2, b.Dx()-1)]
+			var n, h, s, f, grey, nd, dot int
+			for v := 0; v < ds; v++ {
+				for _, c := range p.Pix[(y*ds+v)*p.Stride+x*ds:][:ds] {
+					switch q := int(c) - 1; {
+					case q < 0:
+					case c >= neHMInkDot:
+						nd++
+						dot += int(c) - neHMInkDot
+					case c == neHMInkNone:
+						grey++
+					default:
+						n++
+						h += q / (neHMStr * neHMFade)
+						s += q / neHMFade % neHMStr
+						f += q%neHMFade + 1
+					}
+				}
+			}
+			ink := 0
+			switch all := n + grey + nd; {
+			case 4*all < ds*ds: // hardly any forest under this pixel
+			case 2*nd >= all:
+				ink = neHMInkDot + (dot+nd/2)/nd
+			case n < grey:
+				ink = neHMInkNone
+			case n > 0:
+				fade := max(1, (2*f+ds*ds-nd)/(2*(ds*ds-nd))) // the forest's edge pales with the share it covers
+				ink = 1 + ((2*h+n)/(2*n)*neHMStr+(2*s+n)/(2*n))*neHMFade + min(fade, neHMFade) - 1
+			}
+			o.Pix[y*o.Stride+x] = uint8(ink)
 		}
 	}
 	return o
@@ -537,7 +550,7 @@ func neHMCard(id uint64, wait time.Duration) (map[string]interface{}, bool) {
 // neHMPic — the sheet on any frame box (QGIS pictures mvt/pic/mosaic): the light page's inks.
 func neHMPic(t *neHMNat, g *neGlyphTileGeom, w, s, e, n float64) (*image.Paletted, bool) {
 	var m neHMMeta
-	img := neHMRender(t, g, w, s, e, n, 0, neHMLevelAt(g.lod.px), g.lod.px >= neHMDotPx, &m)
+	img := neHMRender(t, g, w, s, e, n, 0, 11, g.lod.px >= neHMDotPx, &m)
 	return img, m.pend > 0
 }
 

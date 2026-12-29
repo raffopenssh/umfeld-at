@@ -42,9 +42,13 @@ Hue = dev (orange — pale — blue-green), strength = tall, fade = share. `glyp
 | Zoom | Drawn |
 |---|---|
 | far, full resolution off | res-7 faces folded from res 8 (`glyph/trees?mosaic=1`, fetched only in this mode) |
-| LOD 2 | ds 8 → res 8, 4 → 9, 2 → 10, 1 → 11. Reduced by point sampling (`neHMThin`): averaging orange with blue-green gave pinks that mean nothing |
+| LOD 2 (full resolution) | the peer's finest cells, res 11, at every scale — like the declared and observed tiles; ds > 1 folds ds×ds pixels in VALUES (`neHMFoldPx`): averaged colours gave pinks between orange and blue-green that mean nothing |
 | LOD 0 (110–300×) | res 11, inner dot = stand height |
 | ≥ 300× | the tint stays under the crowns; crowns in greys, taller = stronger |
+
+**Marks and relief**: the spikes of `;spots` and their headline take the page's text colour in this mode (`hotInk`) — the
+accent is orange, which here means "neighbours alike". The hillshade steps back (`relW`), so shade does not read as
+"stronger = taller".
 
 **Gesture**: hold the trees icon 380 ms = heights, keep holding to 1.25 s = mosaic (a second ramp runs in; the tiles
 of the heights are not asked for while the finger is still down). Mouse: the same, or alt-click, or key `m`.
