@@ -253,14 +253,57 @@ func TestHMFoldPx(t *testing.T) {
 			p.Pix[(k/2)*p.Stride+2*x+k%2] = v
 		}
 	}
-	a, b := ink(0, 2, 3), ink(neHMHues-1, 2, 3)
+	a, b := ink(0, 2, neHMFade-1), ink(neHMHues-1, 2, neHMFade-1)
 	set(0, a, a, a, a)
 	set(1, a, b, a, b)
 	set(3, neHMInkNone, neHMInkNone, neHMInkNone, neHMInkNone)
 	o := neHMFoldPx(p, 2)
-	for x, want := range []uint8{a, ink((neHMHues-1)/2, 2, 3), 0, neHMInkNone} {
+	for x, want := range []uint8{a, ink((neHMHues-1)/2, 2, neHMFade-1), 0, neHMInkNone} {
 		if got := o.Pix[x]; got != want {
 			t.Errorf("pixel %d: ink %d, want %d", x, got, want)
+		}
+	}
+}
+
+// The two sides of the ramp stay apart, also for red-green colour blindness (Machado 2009, severity 1; distance in
+// OKLab ×100), and the further from usual the further apart: both ends pale or both dark meet.
+func TestHMInksApart(t *testing.T) {
+	sims := map[string][3][3]float64{
+		"normal": {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+		"deutan": {{.367322, .860646, -.227968}, {.280085, .672501, .047413}, {-.011820, .042940, .968881}},
+		"protan": {{.152286, 1.052583, -.204868}, {.114503, .786281, .099216}, {-.003882, -.048116, 1.051998}},
+	}
+	lab := func(c [3]uint8, m [3][3]float64) (o [3]float64) {
+		var l, q [3]float64
+		for k, v := range c {
+			if l[k] = float64(v) / 255; l[k] <= .04045 {
+				l[k] /= 12.92
+			} else {
+				l[k] = math.Pow((l[k]+.055)/1.055, 2.4)
+			}
+		}
+		for k := range q {
+			q[k] = math.Max(0, math.Min(1, m[k][0]*l[0]+m[k][1]*l[1]+m[k][2]*l[2]))
+		}
+		a := math.Cbrt(.4122214708*q[0] + .5363325363*q[1] + .0514459929*q[2])
+		b := math.Cbrt(.2119034982*q[0] + .6806995451*q[1] + .1073969566*q[2])
+		c3 := math.Cbrt(.0883024619*q[0] + .2817188376*q[1] + .6299787005*q[2])
+		return [3]float64{100 * (.2104542553*a + .793617785*b - .0040720468*c3), 100 * (1.9779984951*a - 2.428592205*b + .4505937099*c3), 100 * (.0259040371*a + .7827717662*b - .808675766*c3)}
+	}
+	for dark := range neHMInks {
+		for name, m := range sims {
+			last := 0.0
+			for k := 2; k >= 0; k-- {
+				a, b := lab(neHMInks[dark][k], m), lab(neHMInks[dark][6-k], m)
+				d := math.Sqrt((a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]) + (a[2]-b[2])*(a[2]-b[2]))
+				if d < last-2 {
+					t.Errorf("page %d, %s: stop %d and its mirror are %.0f apart, the pair inside them %.0f", dark, name, k, d, last)
+				}
+				last = d
+			}
+			if last < 13 {
+				t.Errorf("page %d, %s: the ends are only %.0f apart", dark, name, last)
+			}
 		}
 	}
 }

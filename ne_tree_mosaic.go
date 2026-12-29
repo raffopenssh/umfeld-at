@@ -635,6 +635,53 @@ type neHMBlock struct {
 	hex    [6][2]float64 // hexagon offsets in frame units
 	hasNat bool          // the altitudes are in
 	nat    *neHMNat
+	wood   atomic.Pointer[[]bool]
+}
+
+// wooded — which hexagons hold a tree top of their own, from the tree sheet's block; nil while that is not at hand.
+// A value is the stand's (~8 ha), so a clearing has one too: it is not drawn. A hexagon at the block's edge, whose
+// trees may be booked next door, stays.
+func (b *neHMBlock) wooded(bi, bj int) []bool {
+	if w := b.wood.Load(); w != nil {
+		return *w
+	}
+	t := neTrsGet(bi, bj, 0)
+	if t == nil || len(b.ids) == 0 {
+		return nil
+	}
+	x0, y0 := neGlyphProj(float64(bi)*0.1, float64(bj+1)*0.1)
+	x1, y1 := neGlyphProj(float64(bi+1)*0.1, float64(bj)*0.1)
+	r := 0.0 // a hexagon's outer radius
+	for _, h := range b.hex {
+		r = math.Max(r, math.Hypot(h[0], h[1]))
+	}
+	at := make(map[[2]int32][]int32, len(b.ids))
+	w := make([]bool, len(b.ids))
+	for q := range b.ids {
+		x, y := float64(b.x[q]), float64(b.y[q])
+		w[q] = x < x0+r || x > x1-r || y < y0+r || y > y1-r
+		k := [2]int32{int32(math.Floor(x / r)), int32(math.Floor(y / r))}
+		at[k] = append(at[k], int32(q))
+	}
+	for c := range t.x {
+		x, y := t.ox+float64(t.x[c])/neTrsQ, t.oy+float64(t.y[c])/neTrsQ
+		kx, ky, best, bd := int32(math.Floor(x/r)), int32(math.Floor(y/r)), int32(-1), r*r
+		for i := kx - 1; i <= kx+1; i++ {
+			for j := ky - 1; j <= ky+1; j++ {
+				for _, q := range at[[2]int32{i, j}] {
+					dx, dy := float64(b.x[q])-x, float64(b.y[q])-y
+					if d := dx*dx + dy*dy; d < bd {
+						best, bd = q, d
+					}
+				}
+			}
+		}
+		if best >= 0 {
+			w[best] = true
+		}
+	}
+	b.wood.Store(&w)
+	return w
 }
 
 func (b *neHMBlock) bytes() int { return 200 + 21*len(b.ids) }

@@ -19,6 +19,14 @@ func neHMLutJS(dark int) string {
 	return "[" + strings.Join(s, ",") + "]"
 }
 
+func neHMRingJS(dark int) string {
+	var s []string
+	for h := 0; h < neHMHues; h++ {
+		s = append(s, "'"+neGlyphThHex(neHMRingRGB(h, dark))+"'")
+	}
+	return "[" + strings.Join(s, ",") + "]"
+}
+
 func neHMStops(dark int) string {
 	var s []string
 	for h := 0; h < neHMHues; h++ {
@@ -43,15 +51,19 @@ figure.glyph{--hmg:` + neHMStops(0) + `}figure.glyph.th-dk{--hmg:` + neHMStops(1
 
 var neGlyphHMJS = `
 /* ── height mosaic (ne_glyph_hm.go) ── */
-var HM_LUTS=[` + neHMLutJS(0) + `,` + neHMLutJS(1) + `],HM_L=['much more alike','more alike','as usual','more mixed','much more mixed'],HM_AT=[31,39,30]/* the country's forest in the same three classes, res-10 table 2026-12, by share: the yardstick for the view's */,HM_T=['mix<=50','mix=50..76','mix=76..132','mix=132..200','mix>=200'],
+var HM_LUTS=[` + neHMLutJS(0) + `,` + neHMLutJS(1) + `],HM_RINGS=[` + neHMRingJS(0) + `,` + neHMRingJS(1) + `],HM_L=['much more alike','more alike','as usual','more mixed','much more mixed'],HM_AT=[31,39,30]/* the country's forest in the same three classes, res-10 table 2026-12, by share: the yardstick for the view's */,HM_T=['mix<=50','mix=50..76','mix=76..132','mix=132..200','mix>=200'],
  HM_P=[25,30,35,42,50,60,70,85,100,120,140,170,200,240,280,340,400]/* the scale's steps, a quarter octave each */,HM_RX=/(^|[,|])(mix|mos|sth)[<>=]/,hm={d:null,ld:false,err:0,u:{},un:0,inf:false,auto:0};
 function hmOn(){return !!(th&&th.mo)}
 /* either colour scale: opaque ink under the roads, over the ground veil */function thOp(){return thOn()||hmOn()}
 function hmLut(){return HM_LUTS[thDk()?1:0]}
-/* the crowns over the mosaic's tint: no hue of their own, taller = more ink */function hmInk(){var a=thDk()?[104,101,94]:[176,171,160],b=thDk()?[250,248,240]:[38,36,32],o=[],i,k;for(i=0;i<TH_N;i++){var c='#';for(k=0;k<3;k++)c+=('0'+Math.round(a[k]+(b[k]-a[k])*i/(TH_N-1)).toString(16)).slice(-2);o.push(c)}return o}
+/* close up the mosaic is on the crowns themselves, as the heights are: each ring takes the step of the hexagon it stands in, the hexagons are gone and the land use shows between them. The steps come as a key picture (x=k: red = step + 1, 255 no comparison); [0] = no value or not here yet */function hmInk(){return[thDk()?'#55534e':'#c6c4bc'].concat(HM_RINGS[thDk()?1:0])}
+function hmRead(e,b){var t=e.t,P=LOD[t.lod][1],B=BLEED_PIC[t.lod],op=function(im){var w=im.width,h=im.height,cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true}),o=new Uint8Array(w*h),d,i;cv.width=w;cv.height=h;g.drawImage(im,0,0);d=g.getImageData(0,0,w,h).data;for(i=0;i<o.length;i++)o[i]=d[4*i+3]?d[4*i]:0;var x0=Math.round(t.x*P-B),y0=Math.round(t.y*P-B),x1=Math.round((t.x+t.w)*P+B),y1=Math.round((t.y+t.h)*P+B);e.hq={d:o,w:w,h:h,x:x0/P,y:y0/P,sx:w*P/(x1-x0),sy:h*P/(y1-y0)};if(im.close)im.close()};
+ if(window.createImageBitmap)return createImageBitmap(b).then(op);return new Promise(function(ok,no){var u=URL.createObjectURL(b),im=new Image();im.onload=function(){op(im);URL.revokeObjectURL(u);ok()};im.onerror=function(){URL.revokeObjectURL(u);no(new Error('mosaic key'))};im.src=u})}
+/* the key under an apex tile */function hmKeyOf(t){var e=hi.tiles[treeKey(t.k)];return e&&e.hq||null}
+function hmStepAt(q,x,y){if(!q)return 0;var i=Math.floor((x-q.x)*q.sx),j=Math.floor((y-q.y)*q.sy),v=i<0||j<0||i>=q.w||j>=q.h?0:q.d[j*q.w+i];return v===255?0:v}
 function hmSay(){return'height mosaic \u00b7 orange = neighbours alike \u00b7 blue-green = neighbours mixed'}
 /* class of a value in % of the usual (neHMClass) */function hmCls(p){return p<=50?0:p<75.8?1:p<=132?2:p<200?3:4}
-function hmCol(c){return hmLut()[[0,3,5,7,10][c]]}
+function hmCol(c){return hmLut()[[2,5,7,9,12][c]]}
 function hmHex(h,m){return'<svg class="hmx" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l7.8 4.5v9L10 19l-7.8-4.5v-9z" fill="'+(h==null?'#9a978f':hmLut()[h])+'"/>'+(m!=null?'<circle cx="10" cy="10" r="3.6" fill="'+TH_VIR[thIdx(m)]+'"/>':'')+'</svg>'}
 /* the dot's own ramp is the dark page's on both pages: violet → yellow reads on orange and on blue-green */
 var TH_VIR=(function(){var S=[` + neGlyphThStops("'") + `],o=[],i,k;for(i=0;i<TH_N;i++){var t=i/(TH_N-1)*(S.length-1),j=Math.min(S.length-2,Math.floor(t)),f=t-j,c='#';for(k=1;k<7;k+=2){var u=parseInt(S[j].substr(k,2),16),v=parseInt(S[j+1].substr(k,2),16);c+=('0'+Math.round(u+(v-u)*f).toString(16)).slice(-2)}o.push(c)}return o})();
@@ -91,7 +103,7 @@ function hmStep(p){var b=0,i;for(i=1;i<HM_P.length;i++)if(Math.abs(Math.log(p/HM
 function hmPct(s){return HM_P[Math.max(0,Math.min(16,s+8))]}
 function hmRange(){var t=hmTerm(),m;if(!t)return[-8,8];if(m=/^mix>=([\d.]+)$/.exec(t))return[hmStep(+m[1]),8];if(m=/^mix<=([\d.]+)$/.exec(t))return[-8,hmStep(+m[1])];if(m=/^mix=([\d.]+)\.\.([\d.]+)$/.exec(t)){var a=hmStep(+m[1]),b=hmStep(+m[2]);return[Math.min(a,7),Math.max(b,Math.min(a,7)+1)]}return[-8,8]}
 /* a chip about the mosaic wears its stretch of the scale */
-function hmChip(c){var m=/^mix(>=|<=|=)([\d.]+)(?:\.\.([\d.]+))?$/.exec(c);if(!m)return'';var a=m[1]==='<='?25:+m[2],b=m[1]==='>='?400:m[1]==='<='?+m[2]:+(m[3]||m[2]),L=hmLut(),ix=function(p){return Math.max(0,Math.min(10,Math.round((Math.log(Math.max(p,1)/100)/Math.LN2+1.5)/3*10)))},i0=ix(a),i1=ix(b),s=L.slice(i0,i1+1);if(s.length<2)s=[s[0],s[0]];return'<i class="hmsw" style="background:linear-gradient(90deg,'+s.join(',')+')"></i>'}
+function hmChip(c){var m=/^mix(>=|<=|=)([\d.]+)(?:\.\.([\d.]+))?$/.exec(c);if(!m)return'';var a=m[1]==='<='?25:+m[2],b=m[1]==='>='?400:m[1]==='<='?+m[2]:+(m[3]||m[2]),L=hmLut(),ix=function(p){return Math.max(0,Math.min(L.length-1,Math.round((Math.log(Math.max(p,1)/100)/Math.LN2/4+.5)*(L.length-1))))},i0=ix(a),i1=ix(b),s=L.slice(i0,i1+1);if(s.length<2)s=[s[0],s[0]];return'<i class="hmsw" style="background:linear-gradient(90deg,'+s.join(',')+')"></i>'}
 `
 
 func init() {

@@ -134,11 +134,22 @@ func (b *neFidxBin) hmLay(wait time.Duration) *neHMCols {
 	}
 	c := neHMColsNew(b.N)
 	seen := make(map[uint64]neHMRow, b.N/6)
+	// a hexagon whose seven cells are all here and hold no tree top is a clearing: no value, as it is not drawn
+	ht, kids := b.Cols["ht"], make(map[uint64][2]int, b.N/6)
+	par := make([]uint64, b.N)
 	end := time.Now().Add(wait)
 	for k := 0; k < b.N; k++ {
 		r := neHMRow{}
 		if cell, err := h3.LocalIJToCell(h3.Cell(o), h3.CoordIJ{I: int(b.IJ[2*k]) + oij.I, J: int(b.IJ[2*k+1]) + oij.J}); err == nil {
 			p := neH3ParentFast(uint64(cell), 11)
+			par[k] = p
+			if len(ht) == b.N {
+				z := kids[p]
+				if z[0]++; ht[k] == 0 || ht[k] == 255 {
+					z[1]++
+				}
+				kids[p] = z
+			}
 			q, ok := seen[p]
 			if !ok {
 				var coarse bool
@@ -149,6 +160,11 @@ func (b *neFidxBin) hmLay(wait time.Duration) *neHMCols {
 			r = q
 		}
 		c.set(k, r)
+	}
+	for k, p := range par {
+		if kids[p] == [2]int{7, 7} {
+			c.set(k, neHMRow{})
+		}
 	}
 	if !c.late {
 		neHMBinLRU.put(key, c.data)

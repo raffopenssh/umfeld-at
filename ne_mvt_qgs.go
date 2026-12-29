@@ -185,7 +185,7 @@ func neQGSRules(v neQGSView, pic bool) []neQGSRule {
 	if v.treesM && v.treePic {
 		add(true, "height mosaic · ground veiled", `TRUE`, neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", "250,250,247,209", "250,250,247,209", "0.15"))
 		for k, lbl := range neHMClassLabels { // the classes of the page's legend; "mix" rides on the tiles with hm=1 (neHMAttrs)
-			c := neHMHueRGB([5]int{0, 3, 5, 7, 10}[k], 0)
+			c := neHMHueRGB([5]int{2, 5, 7, 9, 12}[k], 0)
 			col := fmt.Sprintf("%d,%d,%d,235", c[0], c[1], c[2])
 			lo, hi := [5]int{0, 51, 76, 133, 200}[k], [5]int{51, 76, 133, 200, 100000}[k]
 			add(true, "height mosaic · "+lbl+" (hexagons, far zooms)", fmt.Sprintf(`"mix" >= %d AND "mix" < %d`, lo, hi), neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", col, col, "0.15"))

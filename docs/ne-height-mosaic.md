@@ -38,14 +38,20 @@ filter plane, tiles, cards and exports all carry finished values.
 
 ## Drawing (`ne_tree_mosaic_tile.go`, `ne_glyph_hm.go`)
 
-Hue = dev (orange — pale — blue-green), strength = tall, fade = share. `glyph/tile?v=tree&x=m` (light page) / `n` (dark).
+Hue = dev (orange — pale — blue-green, 15 steps over a quarter … four times the usual, a little steeper near the usual:
+with the ends at a third / three times half the ridge at Rohrach was one flat ink; the two sides stay apart for red-green
+colour blindness, `TestHMInksApart`), strength = tall, fade = share. `glyph/tile?v=tree&x=m` (light page) / `n` (dark).
 
 | Zoom | Drawn |
 |---|---|
 | far, full resolution off | res-7 faces folded from res 8 (`glyph/trees?mosaic=1`, fetched only in this mode) |
 | LOD 2 (full resolution) | the peer's finest cells, res 11, at every scale — like the declared and observed tiles; ds > 1 folds ds×ds pixels in VALUES (`neHMFoldPx`): averaged colours gave pinks between orange and blue-green that mean nothing |
 | LOD 0 (110–300×) | res 11, inner dot = stand height |
-| ≥ 300× | the tint stays under the crowns; crowns in greys, taller = stronger |
+| ≥ 300× | no hexagons: each crown ring takes the step of the hexagon it stands in (key picture `x=k`, `hmRead`), over the declared or observed cells, as the heights are |
+
+**Clearings**: a value is the stand's (~8 ha), so a hexagon without a single tree of its own can have one (1.5 % at Rohrach,
+0.3 % in the Gesäuse). It is not drawn and not counted (`wooded`, from the tree sheet's blocks) and has no filter value
+(`hmLay`: seven cells, no tree top).
 
 **Marks and relief**: the spikes of `;spots` and their headline take the page's text colour in this mode (`hotInk`) — the
 accent is orange, which here means "neighbours alike". The hillshade steps back (`relW`), so shade does not read as

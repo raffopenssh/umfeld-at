@@ -31,10 +31,10 @@ import (
 )
 
 const (
-	neHMHues  = 11  // steps of dev, −neHMSpan … +neHMSpan
-	neHMSpan  = 1.5 // log2: a third … three times the usual
+	neHMHues  = 15  // steps of dev, −neHMSpan … +neHMSpan
+	neHMSpan  = 2.0 // log2: a quarter … four times the usual, the ends of the page's scale (HM_P)
 	neHMStr   = 5   // strength steps (stand height against usual)
-	neHMFade  = 4   // share steps
+	neHMFade  = 3   // share steps (hues × strengths × fades + dots must fit 256 inks)
 	neHMDots  = 16  // stand-height inks of the inner dot
 	neHMDotPx = 26  // px per frame unit from which a res-11 hexagon carries its dot (~15 px across)
 	neHMTallM = 8.0 // m over / under the usual stand height at full / least strength
@@ -64,9 +64,22 @@ func neHMHue(dev float64) int {
 
 func neHMHueRGB(h, dark int) [3]uint8 {
 	r := &neHMInks[dark]
-	t := float64(h) / (neHMHues - 1) * float64(len(r)-1)
+	// a little steeper near the usual, so the everyday differences keep their strength although the ramp's ends
+	// lie at a quarter and four times the usual (nearer in, whole ridges were one flat ink)
+	u := 2*float64(h)/(neHMHues-1) - 1
+	t := (1 + math.Copysign(math.Pow(math.Abs(u), 0.85), u)) / 2 * float64(len(r)-1)
 	i := min(int(t), len(r)-2)
 	return neHMMixRGB(r[i], r[i+1], t-float64(i))
+}
+
+// neHMRingRGB — the same step as a crown's thin ring: on the light page the pale middle of the ramp is darkened
+// until a hairline of it can be seen.
+func neHMRingRGB(h, dark int) [3]uint8 {
+	c := neHMHueRGB(h, dark)
+	for dark == 0 && 0.30*float64(c[0])+0.59*float64(c[1])+0.11*float64(c[2]) > 140 {
+		c = neHMMixRGB(c, [3]uint8{}, 0.04)
+	}
+	return c
 }
 
 func neHMStep(v float64, n int) int { return max(0, min(n-1, int(v*float64(n)))) }
@@ -76,7 +89,7 @@ func neHMFadeOf(share float64) int { return neHMStep(share, neHMFade) }
 
 // neHMWeight — how far a hexagon stands out from the page: strength × fade.
 func neHMWeight(str, fade int) float64 {
-	return (0.34 + 0.66*float64(str)/(neHMStr-1)) * [neHMFade]float64{0.3, 0.6, 0.85, 1}[fade]
+	return (0.34 + 0.66*float64(str)/(neHMStr-1)) * [neHMFade]float64{0.4, 0.75, 1}[fade]
 }
 
 const (
@@ -115,7 +128,16 @@ func neHMDotInk(stand float64) uint8 {
 }
 
 // neHMMode — the page's x= for this sheet: m on a light page, n on a dark one.
-func neHMMode(x string) bool { return x == "m" || x == "n" }
+// k = the key the crowns are coloured by: red = hue step + 1, 255 = no comparison, clear = no value.
+func neHMMode(x string) bool { return x == "m" || x == "n" || x == "k" }
+
+var neHMKeyPal = func() color.Palette {
+	p := color.Palette{color.NRGBA{}}
+	for q := 0; q < neHMHues*neHMStr*neHMFade; q++ {
+		p = append(p, color.NRGBA{uint8(q/(neHMStr*neHMFade)) + 1, 0, 0, 255})
+	}
+	return append(p, color.NRGBA{255, 0, 0, 255})
+}()
 
 // neHMMeta — counts in res-11 cells with a value: the class shares of the legend.
 type neHMMeta struct {
@@ -208,7 +230,14 @@ func neHMRender(t *neHMNat, g *neGlyphTileGeom, w, s, e, n float64, dark, res in
 			nat(float64(k[0])*0.1, float64(k[1])*0.1, float64(k[0]+1)*0.1, float64(k[1]+1)*0.1, 10)
 			continue
 		}
+		wood := b.wooded(k[0], k[1])
+		if wood == nil && len(b.ids) > 0 {
+			m.pend++
+		}
 		for q := range b.ids {
+			if wood != nil && !wood[q] {
+				continue
+			}
 			fx, fy := float64(b.x[q]), float64(b.y[q])
 			if fx < x0 || fx > x1 || fy < y0 || fy > y1 {
 				continue
@@ -229,6 +258,8 @@ func neHMFetchFor(L neGlyphLOD, w, s, e, n float64, wait time.Duration) {
 	for _, k := range neTrsBlocksOf(L, w, s, e, n) {
 		wg.Add(1)
 		go func(k [2]int) { defer wg.Done(); neHMBlockGet(k[0], k[1], wait) }(k)
+		wg.Add(1)
+		go func(k [2]int) { defer wg.Done(); neTrsGet(k[0], k[1], wait) }(k) // which hexagons hold a tree
 	}
 	wg.Wait()
 }
@@ -250,7 +281,7 @@ func neHMServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j i
 		apiError(w, "the height mosaic is being loaded", 503)
 		return
 	}
-	key := fmt.Sprintf("hm/2-%s%s/%d/%d/%d/ds%d/r%g", mode, neHMKey(), lod, i, j, ds, L.picRing())
+	key := fmt.Sprintf("hm/5-%s%s/%d/%d/%d/ds%d/r%g", mode, neHMKey(), lod, i, j, ds, L.picRing())
 	etag := `"m` + neGlyphTileHash(key) + `"`
 	h.Set("Content-Type", "image/png")
 	h.Set("Cache-Control", "public, max-age=3600")
@@ -303,9 +334,12 @@ func neHMServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j i
 	if mode == "n" {
 		dark = 1
 	}
-	img := neHMRender(t, &g, tw, ts, te, tn, dark, 11, lod == 0, &m)
+	img := neHMRender(t, &g, tw, ts, te, tn, dark, 11, lod == 0 && mode != "k", &m)
 	if ds > 1 {
 		img = neHMFoldPx(img, ds)
+	}
+	if mode == "k" {
+		img.Palette = neHMKeyPal
 	}
 	var buf bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.DefaultCompression}
