@@ -97,7 +97,7 @@ function nbBare(t){return t.replace(/\s*\[[^\[\]]*\]/g,function(m){var s=m.repla
 /* pure: pages as they are read: "45, 55" -> "pp. 45, 55" */
 function nbPg(a){return !a?'':/^\d/.test(a)?(/[^\da-z]/.test(a)?'pp.':'p.')+'\u00a0'+a.replace(/-/g,'\u2013'):a}
 /* pure: where a source opens: https only; a PDF at the (first) page that is cited */
-function nbUrl(c,at){var u=/^https:\/\//.test(c.url||'')?c.url:'',m=/\d+/.exec(at||'');return u&&c.pdf&&m&&u.indexOf('#')<0?u+'#page='+(+m[0]):u}
+function nbUrl(c,at){var u=/^https:\/\//.test(c.url||'')?c.url:'',m=/\d+/.exec(at||'');return u&&c.pdf&&m&&/\.pdf(\?[^#]*)?$/i.test(u)?u+'#page='+(+m[0]):u}
 /* pure: a citation in three: who and when, the title (the link), where. The three together are the citation */
 function nbCut(cite,short){var m=/^.{2,120}? (?:\d{4}(?:\/\d\d)?|n\.d)(?: \([^)]*\))?\. /.exec(cite),h=m?m[0]:short&&cite.indexOf(short)===0&&cite.length>short.length?short:'',t=cite.slice(h.length),e=/[^\s.]{4,}[.?!](?=\s)/.exec(t),i=t.search(/\s*https?:\/\//),n=e?e.index+e[0].length-1:t.length;if(i>0&&i<n)n=i;if(i===0)n=0;return[h,t.slice(0,n),t.slice(n)]}
 /* pure: which language of a note to show: the one asked for, else the first of the reader's that is there, else the note's own */

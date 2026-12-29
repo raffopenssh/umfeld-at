@@ -5,14 +5,15 @@
 // every published note carries `sources[]` with the whole citation, so no reader has to look a short name up. A
 // citation that is corrected here is corrected under every note at once, without a new version of any.
 //
-//	GET  /api/v1/notes/sources             the list {key, short, cite, url, notes}
+//	GET  /api/v1/notes/sources             the list {key, short, cite, url, rev, since, notes}; ?key=GW one with its versions
 //	POST /api/v1/notes                     … "sources":{"Mü87":"Müller 1987. Forstgeschichte. Graz"} beside the note(s):
 //	                                       defined by first use, read and published together with the note that cites it
+//	                                       a listed one is corrected there, too: {"GW":{"replaces":true,"rev":1,"url":…}}
+//	                                       (place_source_revs.go)
 //	POST /api/v1/notes/sources             PRIVATE tier: {"sources":{key: citation | {cite,url,doi,type,short,pdf} | null}}; what is
-//	                                       not sent stays (scripts/notes sources)
+//	                                       not sent stays, a change is a new version (scripts/notes sources)
 //
-// A row is a citation and nothing else: no day, no receipt, no account. A suggested one that no waiting note cites
-// any more is deleted with the next reload.
+// A suggested one that no waiting note cites any more is deleted with the next reload.
 //
 // A source for ONE statement stands in brackets right behind it, in the text itself: "Farmed since 1619 [AZ 7]. Cut
 // bare by 1743 [GW 38, 79]." — the grammar of the source line. `text` keeps the brackets (what is read, edited and sent
@@ -21,10 +22,8 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -34,6 +33,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -54,6 +54,12 @@ type placeSource struct {
 	PDF   bool   `json:"pdf,omitempty"` // page numbers count the PDF file, not the printed pages
 	DOI   string `json:"doi,omitempty"`
 	Type  string `json:"type,omitempty"` // placeSrcTypes
+
+	Rev     int    `json:"rev,omitempty"` // version, from 1; 0 = waits for its first note
+	Since   string `json:"since,omitempty"`
+	Changed string `json:"changed,omitempty"` // day of this version, from the second on
+	Why     string `json:"why,omitempty"`
+
 	short string // as given; "" = derived
 	link  string // the url as given; "" = that of the doi, or the link in the citation
 	wait  bool
@@ -83,7 +89,8 @@ type placeRef struct {
 
 const placeSrcSchema = `CREATE TABLE IF NOT EXISTS sources (
 	key TEXT PRIMARY KEY, cite TEXT NOT NULL, short TEXT NOT NULL DEFAULT '', pdf INTEGER NOT NULL DEFAULT 0,
-	status TEXT NOT NULL DEFAULT 'pending', url TEXT NOT NULL DEFAULT '', doi TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '') WITHOUT ROWID`
+	status TEXT NOT NULL DEFAULT 'pending', url TEXT NOT NULL DEFAULT '', doi TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '',
+	rev INTEGER NOT NULL DEFAULT 0, since TEXT NOT NULL DEFAULT '', changed TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '') WITHOUT ROWID`
 
 var placeSrcTypes = []string{"archive study", "peer-reviewed", "thesis", "report", "map/photo", "measurement", "newspaper"}
 
@@ -394,71 +401,19 @@ func placeSrcLinkOK(s string) bool {
 
 // placeSrcIn — an entry as it is sent; nil = not said.
 type placeSrcIn struct {
-	Cite  *string `json:"cite"`
-	Short *string `json:"short"`
-	PDF   *bool   `json:"pdf"`
-	URL   *string `json:"url"`
-	DOI   *string `json:"doi"`
-	Type  *string `json:"type"`
+	Cite  *string `json:"cite,omitempty"`
+	Short *string `json:"short,omitempty"`
+	PDF   *bool   `json:"pdf,omitempty"`
+	URL   *string `json:"url,omitempty"`
+	DOI   *string `json:"doi,omitempty"`
+	Type  *string `json:"type,omitempty"`
+
+	Replaces bool   `json:"replaces,omitempty"` // a correction of the listed one …
+	Rev      int    `json:"rev,omitempty"`      // … which the sender read in this version
+	Why      string `json:"why,omitempty"`
 }
 
-const placeSrcFields = "a citation, or {cite, url, doi, type, short, pdf}"
-
-// placeSrcParse — {"GW":"Hasitschka 2005. …","X":{"cite":…,"short":…,"pdf":true},"Y":null}; anything that is no
-// object is not a list (a note's own `sources` may be a line or an array). null → an entry without a citation.
-// have: the list an operator amends — a field that is not sent stays; nil = everybody else.
-func placeSrcParse(raw json.RawMessage, have map[string]*placeSource) (map[string]*placeSource, error) {
-	if b := bytes.TrimSpace(raw); len(b) == 0 || b[0] != '{' {
-		return nil, nil
-	}
-	var in map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return nil, errors.New(`sources: {"short name":"author year. title. where"}`)
-	}
-	if len(in) > placeSrcBatch {
-		return nil, fmt.Errorf("sources: ≤ %d per request", placeSrcBatch)
-	}
-	out := map[string]*placeSource{}
-	for k, v := range in {
-		key := placeNoteClean(k)
-		if string(bytes.TrimSpace(v)) == "null" {
-			out[key] = &placeSource{Key: key}
-			continue
-		}
-		var o placeSrcIn
-		var line string
-		if json.Unmarshal(v, &line) == nil {
-			o.Cite = &line
-		} else {
-			d := json.NewDecoder(bytes.NewReader(v))
-			d.DisallowUnknownFields()
-			if err := d.Decode(&o); err != nil {
-				return nil, fmt.Errorf("sources.%s: %s (%s)", cutRunes(key, 20), placeSrcFields, cutRunes(strings.TrimPrefix(err.Error(), "json: "), 80))
-			}
-		}
-		old := have[key]
-		if old == nil {
-			old = &placeSource{}
-		}
-		is := func(p *string, old string) string {
-			if p == nil {
-				return old
-			}
-			return placeNoteClean(*p)
-		}
-		doi := placeSrcDOIPre.ReplaceAllString(is(o.DOI, old.DOI), "")
-		pdf := old.PDF
-		if o.PDF != nil {
-			pdf = *o.PDF
-		}
-		s := placeSrcLink(placeSrcMake(key, is(o.Cite, old.Cite), is(o.Short, old.short), pdf, true), is(o.URL, old.link), doi, strings.ToLower(is(o.Type, old.Type)))
-		if bad := placeSrcRefuse(s); bad != "" {
-			return nil, fmt.Errorf("sources.%s: %s", cutRunes(key, 20), bad)
-		}
-		out[key] = s
-	}
-	return out, nil
-}
+const placeSrcFields = "a citation, or {cite, url, doi, type, short, pdf}; a correction also replaces, rev, why"
 
 func cutRunes(s string, n int) string {
 	if r := []rune(s); len(r) > n {
@@ -494,19 +449,22 @@ func placeSrcLine(raw json.RawMessage) string {
 }
 
 func placeSrcRead(db placeQuerier) (map[string]*placeSource, error) {
-	rows, err := db.Query(`SELECT key, cite, short, pdf, status, url, doi, type FROM sources LIMIT ?`, placeSrcMax+placeSrcBatch)
+	rows, err := db.Query(`SELECT key, cite, short, pdf, status, url, doi, type, rev, since, changed, why FROM sources LIMIT ?`, placeSrcMax+placeSrcBatch)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]*placeSource{}
 	for rows.Next() {
-		var k, c, s, st, link, doi, typ string
+		var k, c, s, st, link, doi, typ, since, changed, why string
 		var pdf bool
-		if err := rows.Scan(&k, &c, &s, &pdf, &st, &link, &doi, &typ); err != nil {
+		var rev int
+		if err := rows.Scan(&k, &c, &s, &pdf, &st, &link, &doi, &typ, &rev, &since, &changed, &why); err != nil {
 			return nil, err
 		}
-		out[k] = placeSrcLink(placeSrcMake(k, c, s, pdf, st != "approved"), link, doi, typ)
+		e := placeSrcLink(placeSrcMake(k, c, s, pdf, st != "approved"), link, doi, typ)
+		e.Rev, e.Since, e.Changed, e.Why = rev, since, changed, why
+		out[k] = e
 	}
 	placeSrcLetters(out)
 	return out, rows.Err()
@@ -553,45 +511,8 @@ func placeSrcAll(all map[string]*placeSource) func(string) *placeSource {
 	}
 }
 
-func placeSrcPut(tx *sql.Tx, s *placeSource, status string) error {
-	_, err := tx.Exec(`INSERT INTO sources(key,cite,short,pdf,status,url,doi,type) VALUES(?,?,?,?,?,?,?,?)
-		ON CONFLICT(key) DO UPDATE SET cite=excluded.cite, short=excluded.short, pdf=excluded.pdf, status=excluded.status, url=excluded.url, doi=excluded.doi, type=excluded.type`, s.Key, s.Cite, s.short, s.PDF, status, s.link, s.DOI, s.Type)
-	return err
-}
-
-// placeSrcClash — a short name stands for one source, for good. Said before anything is stored.
-func placeSrcClash(have, in map[string]*placeSource) string {
-	keys := make([]string, 0, len(in))
-	for k := range in {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if h := have[k]; in[k].Cite == "" {
-			return "sources." + k + ": a citation is missing"
-		} else if h != nil && h.Cite != in[k].Cite {
-			if h.wait {
-				return "sources." + k + ": this short name is taken — use another one"
-			}
-			return "sources." + k + ": here this short name stands for another source (" + cutRunes(h.Cite, 90) + ") — use another one"
-		}
-	}
-	return ""
-}
-
-// placeSrcIgnored — a listed source keeps its link and type whatever a note brings along: said, not silently dropped.
-func placeSrcIgnored(have, in map[string]*placeSource) map[string]string {
-	out := map[string]string{}
-	for k, s := range in {
-		if h := have[k]; h != nil && (s.link != "" && s.link != h.link || s.DOI != "" && s.DOI != h.DOI || s.Type != "" && s.Type != h.Type || s.PDF && !h.PDF) {
-			out[k] = "this source is here already; url, doi, type and pdf of it stay as they are — the operator amends them"
-		}
-	}
-	return out
-}
-
 // placeSrcAdopt — the sources a note names go public with it.
-func placeSrcAdopt(tx *sql.Tx, ns []int64) error {
+func placeSrcAdopt(tx *sql.Tx, ns []int64, today string) error {
 	all, err := placeSrcRead(tx)
 	if err != nil {
 		return err
@@ -612,8 +533,7 @@ func placeSrcAdopt(tx *sql.Tx, ns []int64) error {
 		}
 		for _, c := range placeCites(placeCiteLine(&xs[0], placeSrcAll(all)), placeSrcAll(all)) {
 			if s := all[c.Key]; s != nil && s.wait {
-				s.wait = false
-				if _, err := tx.Exec(`UPDATE sources SET status='approved' WHERE key=?`, c.Key); err != nil {
+				if err := placeSrcPublish(tx, s, s, "", "note", "", "", today); err != nil {
 					return err
 				}
 			}
@@ -657,7 +577,7 @@ func handlePlaceSources(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET")
-		apiError(w, `a new source comes with the first note that names it: POST /api/v1/notes {…, "source":"Mü87 12", "sources":{"Mü87":"Müller 1987. Title. Place"}}`, http.StatusMethodNotAllowed)
+		apiError(w, `a new source comes with the first note that names it: POST /api/v1/notes {…, "source":"Mü87 12", "sources":{"Mü87":"Müller 1987. Title. Place"}}; a correction goes there, too: {"sources":{"Mü87":{"replaces":true,"rev":1,"url":"https://…","why":"…"}}}`, http.StatusMethodNotAllowed)
 		return
 	}
 	placeNotes.RLock()
@@ -697,6 +617,32 @@ func handlePlaceSources(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Notes > out[j].Notes || out[i].Notes == out[j].Notes && out[i].Key < out[j].Key
 	})
+	if k := strings.TrimSpace(r.URL.Query().Get("key")); k != "" { // one, with its versions, as ?n= for a note
+		one := out[:0]
+		s := placeSrcAll(src)(k)
+		for _, x := range out {
+			if s != nil && x.Key == s.Key {
+				one = append(one, x)
+			}
+		}
+		m := map[string]interface{}{"sources": one, "total": len(one)}
+		if len(one) > 0 {
+			db, err := placeNotesDB()
+			if err != nil {
+				apiError(w, "notes are not available right now", http.StatusServiceUnavailable)
+				return
+			}
+			vs, err := placeSrcHistory(db, s.Key, priv)
+			if err != nil {
+				apiError(w, "notes are not available right now", http.StatusServiceUnavailable)
+				return
+			}
+			m["versions"] = vs
+		}
+		w.Header().Set("Cache-Control", "no-store") // a correction is written against the rev read here
+		writeJSON(w, 200, m)
+		return
+	}
 	m := map[string]interface{}{"sources": out, "total": len(out)}
 	if priv {
 		m["unlisted"] = odd
@@ -711,6 +657,7 @@ func handlePlaceSourcesPost(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var in struct {
 		Sources json.RawMessage `json:"sources"`
+		Why     string          `json:"why"`
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, placeNoteBody))
 	if err == nil {
@@ -732,27 +679,44 @@ func handlePlaceSourcesPost(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err.Error(), 500)
 		return
 	}
-	set, err := placeSrcParse(in.Sources, have)
+	set, err := placeSrcRaw(in.Sources)
 	if err != nil {
 		apiError(w, err.Error(), 400)
 		return
 	} else if len(set) == 0 {
-		apiError(w, `{"sources":{"GW":"author year. title. where"}} or {"GW":{cite, url, doi, type, short, pdf}}: a field that is not sent stays; null takes one off the list`, 400)
+		apiError(w, `{"sources":{"GW":"author year. title. where"}} or {"GW":{cite, url, doi, type, short, pdf, why}}: a field that is not sent stays; null takes one off the list`, 400)
 		return
 	}
+	today := time.Now().UTC().Format("2006-01-02")
 	err = placeTx(db, func(tx *sql.Tx) error {
-		for k, s := range set {
-			if s.Cite == "" {
-				if _, err := tx.Exec(`DELETE FROM sources WHERE key=?`, k); err != nil {
+		for k, o := range set {
+			if o == nil {
+				if err := placeSrcDrop(tx, k); err != nil {
 					return err
 				}
-			} else if err := placeSrcPut(tx, s, "approved"); err != nil {
+				continue
+			}
+			old, why := have[k], placeNoteClean(placeFirst(o.Why, in.Why))
+			if o.Rev != 0 && old != nil && o.Rev != old.Rev {
+				return placeSay{400, fmt.Sprintf("sources.%s: changed meanwhile: version %d is the current one", k, old.Rev)}
+			}
+			s := placeSrcWith(k, *o, old)
+			if bad := placeFirst(placeSrcRefuse(s), placeSrcWhyRefuse(why)); bad != "" {
+				return placeSay{400, "sources." + cutRunes(k, 20) + ": " + bad}
+			}
+			if old != nil && !old.wait && len(placeSrcDiff(old, s)) == 0 {
+				continue
+			}
+			if err := placeSrcPublish(tx, old, s, why, "edit", "", "", today); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if err != nil {
+	if say, ok := err.(placeSay); ok {
+		apiError(w, say.msg, say.code)
+		return
+	} else if err != nil {
 		apiError(w, err.Error(), 500)
 		return
 	}

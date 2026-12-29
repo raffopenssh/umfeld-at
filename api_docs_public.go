@@ -366,7 +366,8 @@ A short plain text on what is worth knowing about a place: history, use, the ori
 official name or to ANY coordinate in Austria. A person reads every suggestion before it is shown.
 GET  /api/v1/notes?bbox=w,s,e,n | ?id={toponym id} | ?lon=&lat=[&radius=]  [&format=geojson]      published notes
 GET  /api/v1/notes?n=12   one note + versions[] {rev, since, why, current}; a note keeps its number, rev counts its versions
-GET  /api/v1/notes/sources         the source list {key, short, cite, url?, doi?, type?, pdf?, notes}
+GET  /api/v1/notes/sources         the source list {key, short, cite, url?, doi?, type?, pdf?, rev, since, notes}
+GET  /api/v1/notes/sources?key=GW  one source + versions[] {rev, since, why, current, fields: what it changed}
 POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang":"de"}
                           {"lon":14.6,"lat":47.6,"title":"old lime kiln","text":"…"}      any spot
                           {"notes":[…]} or a GeoJSON FeatureCollection (points, the same fields as properties): up to 500
@@ -386,6 +387,14 @@ POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang
       add one, define it once beside the note(s): "sources":{"Mü87":"Müller 1987. Forstgeschichte. Graz"} or
       {"Mü87":{"cite","url","doi","type","pdf"}} (key 2–16 letters/digits, one source per key for good; url https; type =
       archive study | peer-reviewed | thesis | report | map/photo | measurement | newspaper; pdf:true = pages count the file). Look in the list first. Never invent a page.
+      A listed source is corrected like a note, in the same POST, with or without notes beside it, up to 500 at once:
+        {"sources":{"GW":{"replaces":true,"rev":1,"url":"https://…","doi":"…","type":"report","why":"link added"}}}
+      Fields: cite, short, url, doi, type, pdf. One that is not named is kept, "" clears it. rev = the version you read; an old
+      one is refused with "changed meanwhile". Answer: sources[] {key, state, rev, fields, error?}, source_counts; "dry":true
+      adds now, new, flags and notes (how many cite it). A person reads it; then every note that cites the source shows it at
+      once and keeps its own rev. The key stays the same work: correct author, year or title only where they are wrong. pdf
+      changes what every cited page means. An entry without "replaces" that brings a url, doi or type the listed source lacks
+      is taken as such a correction; sources_kept says so, and what stayed as it is.
       Answers: text as written (send it back WITH its brackets); sources[] {key?, at?, short?, cite, url?, pdf?} = all of
       them resolved; parts[] {text, refs:[{i, at}]} = the text cut at its brackets, refs → sources[i]. pdf = pages of the file.
     More, all optional; a correction that does not name a field keeps it, [] 0 "" clear it:
@@ -399,7 +408,8 @@ POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang
     n is for life: a note merged into another one answers with that one and moved {from, to}.
     Header X-Idem: 16–64 random characters of yours = the receipt; repeating the POST with it adds nothing.
     X-Export-Key (header only) lifts the hourly limits; with an issued key the key alone manages the notes.
-POST /api/v1/notes/mine   {"receipt":"…"[,"n":12][,"withdraw":true]}      where is it now; take it back
+POST /api/v1/notes/mine   {"receipt":"…"[,"n":12|,"key":"GW"][,"withdraw":true]}      where is it now; take it back (n one note,
+    key one source; a withdrawn correction of a source brings the version before it back, under a new number)
     Nothing about the sender is stored: no address, no agent name, only the day. Refused and withdrawn texts are
     deleted. No personal data, no parcel numbers; your own words, not a copied passage. You agree to CC BY 4.0.
 ## Names as one file · one search call · what is kept of a question

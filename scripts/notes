@@ -27,21 +27,28 @@ live at once (browsers keep a map's answer for up to 2 minutes).
                                  version of its note, the rest is known. --dry shows the differences and writes
                                  nothing; --approve publishes what has no flag
   notes sources                  the source list: short name, citation, how often cited; what is cited but not listed
-  notes sources set <key> ["Author year. Title. Place"] [--short S] [--url U] [--doi D] [--type T] [--pdf|--no-pdf]
+  notes sources review           corrections that wait: old | new side by side, how many notes cite the source. Those
+                                 that only fill empty fields come as one short list
+  notes sources approve clean    publish every one that only fills an empty url, doi or type
+  notes sources approve|reject <key|id>…
+  notes sources history <key>    its versions, what changed, when and why
+  notes sources revert <key> [rev]   the version before (or that one) again, as a new version
+  notes sources set <key> ["Author year. Title. Place"] [--short S] [--url U] [--doi D] [--type T] [--pdf|--no-pdf] [--why W]
                                  add or correct one: every note that names it shows it at once; what is not said
-                                 stays. type: archive study | peer-reviewed | thesis | report | map/photo |
+                                 stays, "" clears. type: archive study | peer-reviewed | thesis | report | map/photo |
                                  measurement | newspaper. (--pdf: page numbers count the PDF file)
   notes sources rm <key>…        off the list; the notes keep the short name
-  notes sources import <file.json> [--dry] [--pdf] [--force]
+  notes sources import <file.json> [--dry] [--pdf] [--force] [--only url,doi] [--why W] [--wait]
                                  {"key": "citation" | {"cite", "url", "doi", "type", "short", "pdf"}, …}: shows what
-                                 changes; an entry that reads like another work is left out unless --force
+                                 changes; an entry that reads like another work is left out unless --force.
+                                 --wait: into the queue as corrections instead of published
   notes export                   the published notes as GeoJSON, with number and version: edit it, import it
 
 A source for one sentence stands in brackets behind it: "Farmed since 1619 [AZ 7]." The source line is for the whole
 note. A file to import may bring its own list: "sources": {"AZ": "Author year. Title. Place"} beside the notes.
 <n> takes ranges: 12 14 20-31. `no source` alone is a hint, not a flag. --json for machines.
 """
-import difflib, json, os, re, subprocess, sys, tempfile, textwrap, urllib.error, urllib.request
+import difflib, json, os, re, shutil, subprocess, sys, tempfile, textwrap, urllib.error, urllib.parse, urllib.request
 
 ENV = os.environ.get("ACCT_ENV", "/etc/umfeld-at.env")
 
@@ -84,7 +91,7 @@ def call(method, path, body=None):
             m = json.load(e)
         except ValueError:
             m = {}
-        if m.get("notes"):
+        if m.get("notes") or m.get("sources"):
             return m
         die("%s (%d)" % (m.get("error", "refused"), e.code))
     except urllib.error.URLError as e:
@@ -232,6 +239,8 @@ def pending():
 
 def act(action, ns, **kw):
     done = 0
+    if kw.get("s"):
+        return sum(call("POST", "/review", dict(kw, action=action, s=kw["s"][i:i + 2000]))["done"] for i in range(0, len(kw["s"]), 2000))
     for i in range(0, len(ns), 2000):
         r = call("POST", "/review", dict(action=action, n=ns[i:i + 2000], **kw))
         done += r["done"]
@@ -284,19 +293,31 @@ def do_import(path, approve, dry, why):
     items = d.get("features") if d.get("type") == "FeatureCollection" else d.get("notes", [d])
     key = "features" if d.get("type") == "FeatureCollection" else "notes"
     published = {n["n"]: n for n in call("GET", "/review?status=approved")["notes"]}
-    # new short names travel with the notes that name them and go public with them; one that is listed already stays as it is
+    # new short names travel with the notes that name them. A listed one: with the version it was exported in, what
+    # differs is a correction; without, only what is missing here is sent (the server makes a correction of it)
     listed = {s["key"]: s for s in call("GET", "/sources")["sources"]}
     src = {}
     for k, v in (d.get("sources") or {}).items() if isinstance(d.get("sources"), dict) else ():
         if k not in listed:
             src[k] = v
-        elif source_diff(listed[k], v):
-            print("source %s is listed and stays as it is; the file differs:" % k)
-            for x in source_diff(listed[k], v):
-                para(x)
+            continue
+        df = source_diff(listed[k], v)
+        if not df:
+            continue
+        if isinstance(v, dict) and v.get("rev") and not listed[k].get("waits"):
+            src[k] = dict(v, replaces=True)
+            continue
+        fill = {f: v[f] for f in ("url", "doi", "type") if v.get(f) and not own(listed[k]).get(f)} if isinstance(v, dict) else {}
+        if fill:
+            src[k] = fill
+        if len(df) > len(fill):
+            print("source %s is listed; what differs stays as it is:" % k)
+            for x in df:
+                if x.split(":")[0] not in fill:
+                    para(x)
             print("    (notes sources import <file> takes it over)")
     if len(src) > 500:
-        die("more than 500 new sources: notes sources import <file> first")
+        die("more than 500 sources: notes sources import <file> first")
     send = []
     for it in items:  # from `notes export`: the number says which note it is, the version which one was edited
         p = dict(it.get("properties") or {}) if key == "features" else dict(it)
@@ -315,7 +336,8 @@ def do_import(path, approve, dry, why):
             p.pop("why", None)
         send.append(dict(it, properties=p) if key == "features" else p)
     got = []
-    for i in range(0, len(send), 400):
+    said = {}
+    for i in range(0, max(len(send), 1 if src else 0), 400):
         body = {key: send[i:i + 400], "match": True, "dry": dry}
         if why:
             body["why"] = why
@@ -323,7 +345,14 @@ def do_import(path, approve, dry, why):
             body["type"] = "FeatureCollection"
         if src:
             body["sources"] = src
-        got += call("POST", "", body)["notes"]
+        if not body[key]:  # sources alone
+            body = {k: body[k] for k in body if k not in (key, "type")}
+        r = call("POST", "", body)
+        got += r["notes"] or []
+        for o in r.get("sources", []):
+            said.setdefault(o["key"], o)
+    for o in said.values():
+        print("source %s: %s" % (o["key"], o.get("error") or o["state"] + (" · " + ", ".join(o["fields"]) if o.get("fields") else "")))
     waiting = [g for g in got if g["state"] == "waiting"]
     for g in got:
         if g["state"] == "refused":
@@ -376,16 +405,19 @@ def other_work(old, new):
 
 
 def sources(a, js):
-    opt, dry, force = {}, "--dry" in a, "--force" in a
+    opt, dry, force, wait = {}, "--dry" in a, "--force" in a, "--wait" in a
     for x, v in (("--pdf", True), ("--no-pdf", False)):
         if x in a:
             opt["pdf"] = v
-    a = [x for x in a if x not in ("--dry", "--force", "--pdf", "--no-pdf")]
-    for x in ("--short", "--url", "--doi", "--type"):
+    a = [x for x in a if x not in ("--dry", "--force", "--wait", "--pdf", "--no-pdf")]
+    for x in ("--short", "--url", "--doi", "--type", "--why", "--only"):
         if x in a:
             i = a.index(x)
             opt[x[2:]] = a[i + 1] if len(a) > i + 1 else die(x + " needs a value", 2)
             del a[i:i + 2]
+    why, only = opt.pop("why", ""), [x for x in opt.pop("only", "").split(",") if x]
+    if a[:1] in (["review"], ["approve"], ["reject"], ["history"], ["revert"]):
+        return source_fixes(a[0], a[1:], js, why)
     put = None
     have = {s["key"]: s for s in call("GET", "/sources")["sources"]} if a[:1] in (["set"], ["import"]) else {}
     if a[:1] == ["set"] and (len(a) == 3 or len(a) == 2 and opt):
@@ -397,8 +429,10 @@ def sources(a, js):
         d = json.load(open(a[1]))
         d = d["sources"] if isinstance(d.get("sources"), dict) else d
         put = {k: {**({"cite": v} if isinstance(v, str) else v), **opt} for k, v in d.items()}
+        for k in put if only else ():  # a new one needs its citation all the same
+            put[k] = {f: x for f, x in put[k].items() if f in only or f == "cite" and k not in have}
     elif a:
-        die("notes sources [set <key> \"citation\" | rm <key>… | import <file>]", 2)
+        die("notes sources [review | approve | reject | history | revert | set <key> \"citation\" | rm <key>… | import <file>]", 2)
     if put is not None and a[0] != "rm":
         same = 0
         for k, v in list(put.items()):
@@ -420,10 +454,23 @@ def sources(a, js):
         print("%d change · %d as they are%s" % (len(put), same, " — dry run, nothing written" if dry else ""))
         if dry or not put:
             return
+    if put is not None and wait:
+        fresh = [k for k in put if k not in have]
+        if fresh:
+            print("left out, a new source comes with a note (or without --wait): " + " ".join(fresh))
+        ks, n = [k for k in put if k in have], {}
+        for i in range(0, len(ks), 500):
+            r = call("POST", "", {"why": why, "sources": {k: dict({f: x for f, x in put[k].items() if f in SRC}, replaces=True, rev=have[k].get("rev", 0)) for k in ks[i:i + 500]}})
+            for o in r["sources"]:
+                n[o["state"]] = n.get(o["state"], 0) + 1
+                if o.get("error"):
+                    print("%s  refused: %s" % (o["key"], o["error"]))
+        print(" · ".join("%d %s" % (n[k], k) for k in n) + " — notes sources review")
+        return
     if put is not None:
         ks = list(put)
         for i in range(0, len(ks), 500):
-            call("POST", "/sources", {"sources": {k: put[k] for k in ks[i:i + 500]}})
+            call("POST", "/sources", {"why": why, "sources": {k: put[k] for k in ks[i:i + 500]}})
         print("%d %s" % (len(ks), "off the list" if a[0] == "rm" else "listed"))
         return
     d = call("GET", "/sources")
@@ -431,12 +478,86 @@ def sources(a, js):
         print(json.dumps(d, ensure_ascii=False, indent=1))
         return
     for s in d["sources"]:
-        print("%-10s %4d  %-32s %s%s%s%s%s" % (s["key"], s["notes"], s["short"], s["cite"], " <%s>" % s["url"] if s.get("url") and s["url"] not in s["cite"] else "", " (%s)" % s["type"] if s.get("type") else "", " [pdf pages]" if s.get("pdf") else "", " [waits with its note]" if s.get("waits") else ""))
+        print("%-10s %4d  %-32s %s%s%s%s%s" % (s["key"], s["notes"], s["short"], s["cite"], " <%s>" % s["url"] if s.get("url") and s["url"] not in s["cite"] else "", " (%s)" % s["type"] if s.get("type") else "", " [pdf pages]" if s.get("pdf") else "", " [waits with its note]" if s.get("waits") else " · version %d" % s["rev"] if s.get("rev", 0) > 1 else ""))
     print("%d sources · %d without a link" % (d["total"], sum(not s.get("url") for s in d["sources"])))
     if d.get("unlisted"):
         print("cited but not listed (notes sources set <key> …):")
         for k, ns in sorted(d["unlisted"].items(), key=lambda x: -len(x[1])):
             print("  %-10s in %s" % (k, " ".join("#%d" % n for n in ns[:8]) + (" … %d" % len(ns) if len(ns) > 8 else "")))
+
+
+def columns(rows):
+    """old | new, field by field, wrapped to the terminal; what differs is marked, not repeated"""
+    w = max(24, (min(shutil.get_terminal_size((110, 40)).columns, 150) - 14) // 2)
+    cut = lambda s: textwrap.wrap(s, w, break_on_hyphens=False) or ["–"]
+    dim, off = ("\033[2m", "\033[0m") if TTY else ("", "")
+    print("    %s%-6s  %-*s  %s%s" % (dim, "", w, "now", "new", off))
+    for f, a, b in rows:
+        l, r = cut(a), cut(b)
+        for i in range(max(len(l), len(r))):
+            print("    %s%-6s%s  %-*s  %s" % (dim, f if i == 0 else "", off, w, l[i] if i < len(l) else "", r[i] if i < len(r) else ""))
+
+
+def was(v, f):
+    v = v.get("custom_short") if f == "short" else v.get(f)
+    return "yes" if v is True else str(v or "")
+
+
+def cited(s):
+    return "%d note%s" % (s["notes"], "" if s["notes"] == 1 else "s") + (" + %d waiting" % s["notes_waiting"] if s["notes_waiting"] else "")
+
+
+def source_fixes(cmd, a, js, why):
+    if cmd in ("history", "revert"):
+        if not a:
+            die("which source? a short name", 2)
+        if cmd == "revert":
+            call("POST", "/review", {"action": "revert", "key": a[0], "rev": numbers(a[1:2])[0] if len(a) > 1 else 0, "why": why})
+        d = call("GET", "/sources?key=" + urllib.parse.quote(a[0]))
+        if js:
+            print(json.dumps(d, ensure_ascii=False, indent=1))
+            return
+        vs = d.get("versions") or die("no published source " + a[0])
+        print("%s  %s" % (d["sources"][0]["key"], d["sources"][0]["cite"]))
+        for i, v in enumerate(vs):
+            print("  version %d · %s%s%s" % (v["rev"], v["since"], " · current" if v.get("current") else "", " · " + v["why"] if v.get("why") else ""))
+            for f in v.get("fields", []):
+                para("%s: %s → %s" % (f, was(vs[i + 1], f) or "–", was(v, f) or "–"))
+        return
+    ls = call("GET", "/review")["sources"]
+    if cmd == "review":
+        if js:
+            print(json.dumps(ls, ensure_ascii=False, indent=1))
+            return
+        look = [s for s in ls if not s["fills"]]
+        fill = [s for s in ls if s["fills"]]
+        for s in look:
+            print("%s  %s  [id %d · cited by %s · %s · %s%s]" % (s["key"], s["short"], s["id"], cited(s), s["day"], s["via"], " · account" if s.get("account") else ""))
+            if s.get("why"):
+                para("why: " + s["why"])
+            columns([(f, was(s["now"], f), was(s["new"], f)) for f in s["fields"]])
+            for f in s["flags"]:
+                print("    ! " + f)
+            print()
+        if fill:
+            print("only empty fields filled:")
+        for s in fill:
+            print("  %-9s %-30s %s" % (s["key"], s["short"][:30], cited(s)))
+            for f in s["fields"]:
+                print("  %-9s %s: – → %s" % ("", f, was(s["new"], f)))
+        print("%d to look at · %d only fill empty fields%s" % (len(look), len(fill), " (notes sources approve clean)" if fill else ""))
+        return
+    if a == ["clean"] and cmd == "approve":
+        pick, fills = [s for s in ls if s["fills"]], True
+    else:
+        fills, pick = False, []
+        for x in a or die("which? a short name or an id", 2):
+            hit = [s for s in ls if s["key"] == x or str(s["id"]) == x]
+            if len(hit) > 1:
+                die("%d corrections of %s wait: name the id (%s)" % (len(hit), x, " ".join(str(s["id"]) for s in hit)))
+            pick += hit or die("nothing waits for " + x)
+    n = act(cmd, [], s=[s["id"] for s in pick], fills=fills) if pick else 0
+    print("%d %s" % (n, "published" if cmd == "approve" else "deleted"))
 
 
 def merge(a, js):
@@ -476,7 +597,8 @@ def main():
         print(__doc__)
     elif cmd in ("list", "published", "show"):
         q = {"list": "", "published": "?status=approved"}.get(cmd)
-        ns = call("GET", "/review" + (q if q is not None else "?n=%d" % numbers(rest)[0]))["notes"]
+        d = call("GET", "/review" + (q if q is not None else "?n=%d" % numbers(rest)[0]))
+        ns = d["notes"]
         if js:
             print(json.dumps(ns, ensure_ascii=False, indent=1))
             return
@@ -484,6 +606,8 @@ def main():
             show(n, cmd == "show")
         if cmd != "show":
             print("%d %s" % (len(ns), "published" if cmd == "published" else "waiting"))
+        if d.get("sources"):
+            print("%d corrections of sources wait: notes sources review" % len(d["sources"]))
     elif cmd == "approve" and rest == ["clean"]:
         ns = [n["n"] for n in pending() if not flags(n)]
         print("%d published" % (act("approve", ns) if ns else 0))
@@ -540,7 +664,7 @@ def main():
         ns = call("GET", "/review?status=approved")["notes"]
         keep = ("n", "id", "name", "title", "near", "text", "source", "lang", "since", "rev", "changed", "why", "ids", "texts", "evidence", "acc_m", "radius_m", "topics")
         print(json.dumps({"type": "FeatureCollection", "license": "CC-BY-4.0", "sources": {
-            s["key"]: own(s) for s in call("GET", "/sources")["sources"] if not s.get("waits")}, "features": [
+            s["key"]: dict(own(s), rev=s["rev"]) for s in call("GET", "/sources")["sources"] if not s.get("waits")}, "features": [
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [n["lon"], n["lat"]]}, "properties": {k: n[k] for k in keep if k in n}} for n in ns]}, ensure_ascii=False, indent=1))
     else:
         die("unknown command — notes --help", 2)

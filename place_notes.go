@@ -5,6 +5,7 @@
 //	GET  /api/v1/notes?bbox=|id=|lon=&lat=[&radius=]|n=   what is published (json | geojson); n= with its versions
 //	POST /api/v1/notes/mine       the sender's side: {"receipt":…} or an issued key in the header → state, withdraw
 //	GET  /api/v1/notes/sources    the source list behind the short names in `source` (place_sources.go)
+//	                              … and how they are corrected, through the same POST (place_source_revs.go)
 //	     /api/v1/notes/review     PRIVATE tier: list · approve · edit · reject (scripts/notes is the client)
 //
 // Privacy. A row is the text, the anchor, a DAY and the sha256 of a random receipt that only the sender's
@@ -109,6 +110,7 @@ var placeNotes struct {
 	moved map[int64]placeMoved    // a merged note's number → the note it is now
 	src   map[string]*placeSource // the published source list, replaced whole (place_sources.go)
 	pend  int
+	fixes int // waiting corrections of sources
 	bytes int
 	wmu   sync.Mutex // writers one at a time: caps and duplicates are checked before the insert
 }
@@ -279,6 +281,7 @@ func placeNotesOpenLocked() (*sql.DB, error) {
 		`CREATE INDEX IF NOT EXISTS notes_topo ON notes(topo_id)`,
 		placeSrcSchema,
 		placeMovedSchema,
+		placeSrcRevSchema[0], placeSrcRevSchema[1], placeSrcRevSchema[2], placeSrcRevSchema[3],
 	} {
 		if _, err := db.Exec(s); err != nil {
 			db.Close()
@@ -316,13 +319,22 @@ func placeNotesMigrate(db *sql.DB) error {
 			`UPDATE notes SET rev=1, first=decided WHERE status='approved'`,
 		}
 	}
-	for _, c := range [][2]string{{"notes", "x"}, {"sources", "url"}, {"sources", "doi"}, {"sources", "type"}} { // added since
+	for _, c := range [][2]string{{"notes", "x"}, {"sources", "url"}, {"sources", "doi"}, {"sources", "type"},
+		{"sources", "rev"}, {"sources", "since"}, {"sources", "changed"}, {"sources", "why"}} { // added since
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, c[0], c[1]).Scan(&has); err != nil {
 			return err
 		} else if has == 0 {
-			do = append(do, `ALTER TABLE `+c[0]+` ADD COLUMN `+c[1]+` TEXT NOT NULL DEFAULT ''`)
+			typ := ` TEXT NOT NULL DEFAULT ''`
+			if c[1] == "rev" {
+				typ = ` INTEGER NOT NULL DEFAULT 0`
+			}
+			do = append(do, `ALTER TABLE `+c[0]+` ADD COLUMN `+c[1]+typ)
 		}
 	}
+	// a list from before versions: what is public is version 1, since the day its store learnt to count
+	do = append(do, `UPDATE sources SET rev=1, since=strftime('%Y-%m-%d','now') WHERE status='approved' AND rev=0`,
+		`INSERT INTO source_versions(key,rev,since,why,cite,short,url,doi,type,pdf)
+			SELECT key,rev,since,why,cite,short,url,doi,type,pdf FROM sources s WHERE status='approved' AND NOT EXISTS (SELECT 1 FROM source_versions v WHERE v.key=s.key)`)
 	for _, s := range append(do, `CREATE INDEX IF NOT EXISTS notes_head ON notes(head)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS notes_current ON notes(head) WHERE status='approved'`) {
 		if _, err := tx.Exec(s); err != nil {
@@ -458,7 +470,9 @@ func PlaceNotesReload() {
 		log.Printf("📝 notes: open: %v", err)
 		return
 	}
-	if res, err := db.Exec(`DELETE FROM notes WHERE status='pending' AND day < ?`, time.Now().UTC().AddDate(0, 0, -placeNoteExpireDays).Format("2006-01-02")); err == nil {
+	old := time.Now().UTC().AddDate(0, 0, -placeNoteExpireDays).Format("2006-01-02")
+	_, _ = db.Exec(`DELETE FROM source_fixes WHERE day < ?`, old)
+	if res, err := db.Exec(`DELETE FROM notes WHERE status='pending' AND day < ?`, old); err == nil {
 		if k, _ := res.RowsAffected(); k > 0 {
 			log.Printf("📝 notes: %d unreviewed for %d days, deleted", k, placeNoteExpireDays)
 		}
@@ -475,6 +489,7 @@ func PlaceNotesReload() {
 		return
 	}
 	placeSrcSweep(db, src)
+	_, _ = db.Exec(`DELETE FROM source_fixes WHERE key NOT IN (SELECT key FROM sources)`)
 	listed := map[string]*placeSource{}
 	for k, s := range src {
 		if !s.wait {
@@ -486,11 +501,12 @@ func PlaceNotesReload() {
 		log.Printf("📝 notes: moved: %v", err)
 		return
 	}
-	pend := 0
+	pend, fixes := 0, 0
 	_ = db.QueryRow(`SELECT COUNT(*) FROM notes WHERE status='pending'`).Scan(&pend)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM source_fixes`).Scan(&fixes)
 	byID, byRow, topic, size := map[string][]int{}, map[uint32]uint8{}, map[uint32]uint8{}, 48*len(moved)
 	for _, s := range listed {
-		size += len(s.Cite) + len(s.Short) + 200
+		size += len(s.Cite) + len(s.Short) + len(s.URL) + len(s.Why) + 260
 	}
 	get := placeSrcAll(listed)
 	for i := range pub {
@@ -525,6 +541,7 @@ func PlaceNotesReload() {
 	}
 	placeNotes.Lock()
 	placeNotes.pub, placeNotes.byID, placeNotes.byRow, placeNotes.pend, placeNotes.bytes, placeNotes.src, placeNotes.topic, placeNotes.moved = pub, byID, byRow, pend, size, listed, topic, moved
+	placeNotes.fixes = fixes
 	placeNotes.Unlock()
 }
 
@@ -562,7 +579,7 @@ func placeNotesFor(id string) []placeNote {
 func PlaceNotesStats() map[string]interface{} {
 	placeNotes.RLock()
 	defer placeNotes.RUnlock()
-	return map[string]interface{}{"published": len(placeNotes.pub), "pending": placeNotes.pend, "merged": len(placeNotes.moved), "sources": len(placeNotes.src), "bytes": placeNotes.bytes, "max": placeNotePubMax}
+	return map[string]interface{}{"published": len(placeNotes.pub), "pending": placeNotes.pend, "merged": len(placeNotes.moved), "sources": len(placeNotes.src), "source_corrections": placeNotes.fixes, "bytes": placeNotes.bytes, "max": placeNotePubMax}
 }
 
 // placeNearest — the closest live official name and its distance in metres.
@@ -663,6 +680,11 @@ func (it *placeIn) id() string {
 	return placeTopoID((*it.IDs)[0])
 }
 
+// says — is there a note in it at all? {"sources":{…}} alone corrects sources.
+func (it *placeIn) says() bool {
+	return placeFirst(it.ID, it.BevID, it.Name, it.Title, it.Text, it.Note, it.History, it.Source) != "" || it.Lon != nil || it.Lat != nil || it.Replaces != 0 || it.any()
+}
+
 func placeFirst(s ...string) string {
 	for _, x := range s {
 		if strings.TrimSpace(x) != "" {
@@ -673,7 +695,7 @@ func placeFirst(s ...string) string {
 }
 
 // placeNoteParse — a note, {"notes":[…]} or a FeatureCollection of points → items.
-func placeNoteParse(raw []byte) (items []placeIn, src map[string]*placeSource, match placeMatch, why string, err error) {
+func placeNoteParse(raw []byte) (items []placeIn, src map[string]*placeSrcIn, match placeMatch, why string, err error) {
 	var env struct {
 		Type     string            `json:"type"`
 		Notes    []json.RawMessage `json:"notes"`
@@ -695,7 +717,7 @@ func placeNoteParse(raw []byte) (items []placeIn, src map[string]*placeSource, m
 		return nil, nil, match, "", errors.New("body must be JSON: a note, {\"notes\":[…]} or a GeoJSON FeatureCollection")
 	}
 	match, why = placeMatch{env.Match, env.Dry}, env.Why
-	if src, err = placeSrcParse(env.Sources, nil); err != nil {
+	if src, err = placeSrcRaw(env.Sources); err != nil {
 		return nil, nil, match, "", err
 	}
 	switch {
@@ -735,7 +757,9 @@ func placeNoteParse(raw []byte) (items []placeIn, src map[string]*placeSource, m
 		if e := json.Unmarshal(raw, &it); e != nil {
 			return nil, nil, match, "", errors.New("id, name, title, text, source, lang are strings; lon, lat, acc_m, radius_m numbers; ids, topics arrays of strings; texts {language: text}; evidence [{key, at, quote}]")
 		}
-		items = []placeIn{it}
+		if len(src) == 0 || it.says() {
+			items = []placeIn{it}
+		}
 	}
 	return items, src, match, why, nil
 }
@@ -858,13 +882,13 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "body too large (≤ 1 MB)", http.StatusRequestEntityTooLarge)
 		return
 	}
-	items, src, match, why, err := placeNoteParse(raw)
+	items, sent, match, why, err := placeNoteParse(raw)
 	if err != nil {
 		apiError(w, err.Error(), 400)
 		return
 	}
-	if len(items) == 0 || len(items) > placeNoteBatch {
-		apiError(w, fmt.Sprintf("1–%d notes per request", placeNoteBatch), 400)
+	if len(items) == 0 && len(sent) == 0 || len(items) > placeNoteBatch {
+		apiError(w, fmt.Sprintf("1–%d notes (or corrections of sources) per request", placeNoteBatch), 400)
 		return
 	}
 	db, err := placeNotesDB()
@@ -893,13 +917,14 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 	// exactly once: the receipt is known → the first answer again
 	if receipt != "" {
 		old, err := placeNotesQuery(db, `WHERE receipt=? ORDER BY n`, placeNoteHash(receipt))
-		if err == nil && len(old) > 0 {
+		was, err2 := placeSrcMine(db, `receipt=?`, []interface{}{placeNoteHash(receipt)})
+		if err == nil && err2 == nil && len(old)+len(was) > 0 {
 			w.Header().Set("X-Idem-Replayed", "1")
 			out := make([]placeOut, len(old))
 			for i, n := range old {
 				out[i] = placeOut{N: n.N, ID: n.TopoID, Name: placeFirst(n.Name, n.Title), State: placeState(n.status), Replaces: n.Replaces}
 			}
-			placeNoteAnswer(w, who, receipt, out, nil)
+			placeNoteAnswer(w, who, receipt, out, was, nil)
 			return
 		}
 	} else {
@@ -907,30 +932,41 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		_, _ = rand.Read(b[:])
 		receipt = base64.RawURLEncoding.EncodeToString(b[:])
 	}
-	if !who.priv {
+	// a correction of a source counts like a note
+	allow := func(k int, first bool) bool {
+		if who.priv {
+			return true
+		}
 		posts, notes, now := 20.0, 200.0, time.Now()
 		if who.keyed {
 			posts, notes = 120, 3000
 		}
-		ok := feedbackWriteAllow("notes|"+who.id, posts, now)
-		for i := 0; ok && i < len(items); i++ {
+		ok := !first || feedbackWriteAllow("notes|"+who.id, posts, now)
+		for i := 0; ok && i < k; i++ {
 			ok = feedbackWriteAllow("notes-n|"+who.id, notes, now)
 		}
 		if !ok {
 			limitRefuse(w, r, http.StatusTooManyRequests, fmt.Sprintf("notes: %.0f requests and %.0f notes per hour", posts, notes), 600, !who.keyed)
-			return
 		}
+		return ok
+	}
+	if !allow(len(items), true) {
+		return
 	}
 	have, err := placeSrcRead(db)
 	if err != nil {
 		apiError(w, "notes are not available right now", http.StatusServiceUnavailable)
 		return
 	}
-	if bad := placeSrcClash(have, src); bad != "" {
-		apiError(w, bad, 400)
+	srcs, err := placeSrcSort(have, sent, why, len(items) == 0, who.priv)
+	if err != nil {
+		apiError(w, err.Error(), 400)
 		return
 	}
-	ignored := placeSrcIgnored(have, src)
+	src := srcs.add
+	if !allow(srcs.waiting(), false) {
+		return
+	}
 	seen := map[string]*placeSource{} // what a dry run may show: the list, and the sender's own
 	for k, s := range have {
 		if !s.wait || who.priv {
@@ -948,8 +984,8 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var pendAll, pendAnon int
-	_ = db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(acct=''),0) FROM notes WHERE status='pending'`).Scan(&pendAll, &pendAnon)
-	if !who.priv && (pendAll+len(items) > placeNotePendAll || who.acct == "" && pendAnon+len(items) > placeNotePendAnon) {
+	_ = db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(acct=''),0) FROM (SELECT acct FROM notes WHERE status='pending' UNION ALL SELECT acct FROM source_fixes)`).Scan(&pendAll, &pendAnon)
+	if k := len(items) + srcs.waiting(); !who.priv && (pendAll+k > placeNotePendAll || who.acct == "" && pendAnon+k > placeNotePendAnon) {
 		w.Header().Set("Retry-After", "86400")
 		apiError(w, "many suggestions are waiting for review — please try again in a day or two", http.StatusServiceUnavailable)
 		return
@@ -960,25 +996,31 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 			via = "page"
 		}
 	}
-	out, stored, err := placeNotesInsert(db, items, placeNoteHash(receipt), who.acct, via, match, src, have, seen)
+	out, stored, fixed, err := placeNotesInsert(db, items, placeNoteHash(receipt), who.acct, via, match, src, have, seen, srcs)
 	if err != nil {
 		log.Printf("📝 notes: write failed") // the error may quote a value
 		apiError(w, "could not be stored — nothing was kept, please try again", 500)
 		return
 	}
-	if stored > 0 {
+	if stored+fixed > 0 {
 		placeNotes.Lock()
+		placeNotes.fixes += fixed
 		placeNotes.pend += stored
 		pend := placeNotes.pend
 		placeNotes.Unlock()
-		log.Printf("📝 notes: +%d (%s), %d wait for review", stored, via, pend)
+		if fixed > 0 {
+			log.Printf("📝 notes: +%d corrections of sources (%s)", fixed, via)
+		}
+		if stored > 0 {
+			log.Printf("📝 notes: +%d (%s), %d wait for review", stored, via, pend)
+		}
 	} else {
 		receipt = ""
 	}
 	if match.dry {
 		w.Header().Set("X-Dry-Run", "1")
 	}
-	placeNoteAnswer(w, who, receipt, out, ignored)
+	placeNoteAnswer(w, who, receipt, out, srcs.answer(match.dry), srcs.kept)
 }
 
 func placeState(status string) string {
@@ -994,23 +1036,36 @@ func placeState(status string) string {
 }
 
 // placeNoteAnswer — 202 when something waits (or is known already), 400 when every item was refused.
-func placeNoteAnswer(w http.ResponseWriter, who placeWho, receipt string, out []placeOut, ignored map[string]string) {
+func placeNoteAnswer(w http.ResponseWriter, who placeWho, receipt string, out []placeOut, srcs []placeSrcOut, kept map[string]string) {
 	c := map[string]int{}
 	for _, o := range out {
 		c[o.State]++
 	}
 	m := map[string]interface{}{"notes": out, "counts": c, "license": placeNoteLicense}
+	bad := c["refused"]
+	if len(srcs) > 0 {
+		sc := map[string]int{}
+		for _, o := range srcs {
+			sc[o.State]++
+		}
+		m["sources"], m["source_counts"] = srcs, sc
+		bad += sc["refused"]
+	}
 	code := http.StatusAccepted
 	if receipt != "" {
 		m["receipt"] = receipt
 		m["next"] = "read by a person before anything is shown. The receipt is the only link between you and the note: POST /api/v1/notes/mine {\"receipt\":…} tells its state, with \"withdraw\":true it takes the note back"
 	}
-	if len(ignored) > 0 {
-		m["sources_kept"] = ignored
+	if len(kept) > 0 {
+		m["sources_kept"] = kept
 	}
-	if c["refused"] == len(out) {
+	if bad == len(out)+len(srcs) {
 		code = 400
-		m["error"], m["status"] = out[0].Error, 400
+		if m["status"] = 400; len(out) > 0 {
+			m["error"] = out[0].Error
+		} else {
+			m["error"] = "sources." + srcs[0].Key + ": " + srcs[0].Error
+		}
 	}
 	if who.bad {
 		m["key"] = "not recognised — taken as an anonymous suggestion"
@@ -1020,7 +1075,7 @@ func placeNoteAnswer(w http.ResponseWriter, who placeWho, receipt string, out []
 	writeJSON(w, code, m)
 }
 
-func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string, match placeMatch, src, have, seen map[string]*placeSource) ([]placeOut, int, error) {
+func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string, match placeMatch, src, have, seen map[string]*placeSource, srcs *placeSrcSent) ([]placeOut, int, int, error) {
 	var ids []string
 	for _, it := range items {
 		if id := it.id(); id != "" {
@@ -1036,7 +1091,7 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 	}
 	topos, err := placeTopos(ids)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	current := map[int64]*placeNote{}
 	placeNotes.RLock()
@@ -1126,7 +1181,7 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 	fix := map[int]int64{} // match mode: item → the waiting row it rewrites
 	if match.on {
 		if fix, err = placeNotesMatch(db, notes, sent, items, out, current, topos, have); err != nil {
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
 	}
 	for i := range notes {
@@ -1136,17 +1191,17 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 	}
 	tx, err := db.Begin()
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	defer tx.Rollback()
 	dup, err := tx.Prepare(`SELECT status, text, source, title, head, lang, x FROM notes WHERE topo_id=? AND (topo_id<>'' OR (lon=? AND lat=?))`)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	defer dup.Close()
 	ins, err := tx.Prepare(`INSERT INTO notes(topo_id,name,title,lon,lat,near,text,source,lang,via,day,receipt,acct,head,base,why,x) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	defer ins.Close()
 	day, stored := time.Now().UTC().Format("2006-01-02"), 0
@@ -1157,7 +1212,7 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 		n := &notes[i]
 		rows, err := dup.Query(n.TopoID, n.Lon, n.Lat)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
 		wait := 0
 		for rows.Next() {
@@ -1192,7 +1247,7 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 		}
 		if id := fix[i]; id != 0 {
 			if _, err := tx.Exec(`UPDATE notes SET text=?, source=?, why=?, day=?, lang=?, x=? WHERE n=? AND status='pending'`, n.Text, n.Source, n.Why, day, n.Lang, placePack(n), id); err != nil {
-				return nil, 0, err
+				return nil, 0, 0, err
 			}
 			out[i].N = id
 			continue
@@ -1203,20 +1258,24 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 		}
 		res, err := ins.Exec(n.TopoID, n.Name, n.Title, n.Lon, n.Lat, n.Near, n.Text, n.Source, n.Lang, via, day, receiptHash, acct, n.Replaces, n.base, n.Why, placePack(n))
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
 		out[i].N, _ = res.LastInsertId()
 		stored++
+	}
+	fixed, err := srcs.store(tx, receiptHash, acct, via, day)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 	if match.dry {
 		for i := range out {
 			out[i].N = 0
 			out[i].placePreview = placePreviewOf(&notes[i], seen, current[notes[i].Replaces])
 		}
-		return out, 0, nil // rolled back
+		return out, 0, 0, nil // rolled back
 	}
 	if _, err := tx.Exec(`UPDATE notes SET head=n WHERE head=0`); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	if len(src) > 0 { // new sources: those a note that was stored names, nothing else
 		for i := range notes {
@@ -1226,13 +1285,13 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 			for _, c := range placeCites(placeCiteLine(&notes[i], placeSrcAll(have)), placeSrcAll(have)) {
 				if s := src[c.Key]; s != nil {
 					if _, err := tx.Exec(`INSERT OR IGNORE INTO sources(key,cite,short,pdf,url,doi,type) VALUES(?,?,?,?,?,?,?)`, s.Key, s.Cite, s.short, s.PDF, s.link, s.DOI, s.Type); err != nil {
-						return nil, 0, err
+						return nil, 0, 0, err
 					}
 				}
 			}
 		}
 	}
-	return out, stored, tx.Commit()
+	return out, stored, fixed, tx.Commit()
 }
 
 // placeCorrects — n is a new version of cur: same place; title, language and extras stay unless given.
@@ -1621,6 +1680,7 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 		Receipt  string   `json:"receipt"`
 		Receipts []string `json:"receipts"`
 		N        int64    `json:"n"`
+		Key      string   `json:"key"` // one source
 		Withdraw bool     `json:"withdraw"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil && err != io.EOF {
@@ -1652,34 +1712,54 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 		}
 		where = `receipt IN (?` + strings.Repeat(",?", len(args)-1) + `)`
 	}
+	srcWhere, srcArgs := where, args[:len(args):len(args)]
+	if in.Key = placeNoteClean(in.Key); in.Key != "" {
+		srcWhere, srcArgs = srcWhere+` AND key=?`, append(srcArgs, in.Key)
+	}
 	if in.N > 0 {
 		where += ` AND (n=? OR head=?)`
 		args = append(args, in.N, in.N)
 	}
 	placeNotes.wmu.Lock()
 	defer placeNotes.wmu.Unlock()
-	ns, err := placeNotesQuery(db, `WHERE `+where+` ORDER BY n DESC LIMIT 2000`, args...)
+	var ns []placeNote
+	srcs := []placeSrcOut{}
+	if in.Key == "" || in.N > 0 { // a source alone was asked for
+		ns, err = placeNotesQuery(db, `WHERE `+where+` ORDER BY n DESC LIMIT 2000`, args...)
+	}
+	if err == nil && (in.N <= 0 || in.Key != "") {
+		srcs, err = placeSrcMine(db, srcWhere, srcArgs)
+	}
 	if err != nil {
 		apiError(w, "notes are not available right now", http.StatusServiceUnavailable)
 		return
 	}
 	if in.Withdraw {
-		if len(in.Receipts) == 0 && in.N <= 0 {
-			apiError(w, "withdraw by key: name the note, n", 400)
+		if len(in.Receipts) == 0 && in.N <= 0 && in.Key == "" {
+			apiError(w, "withdraw by key: name the note, n — or the source, key", 400)
 			return
 		}
-		if len(ns) > 0 {
+		if len(ns)+len(srcs) > 0 {
 			err := placeTx(db, func(tx *sql.Tx) error {
-				return placeWithdraw(tx, where, args, time.Now().UTC().Format("2006-01-02"))
+				today := time.Now().UTC().Format("2006-01-02")
+				if len(srcs) > 0 {
+					if err := placeSrcWithdraw(tx, srcWhere, srcArgs, today); err != nil {
+						return err
+					}
+				}
+				if len(ns) == 0 {
+					return nil
+				}
+				return placeWithdraw(tx, where, args, today)
 			})
 			if err != nil {
 				apiError(w, "could not be withdrawn — please try again", 500)
 				return
 			}
 			PlaceNotesReload()
-			log.Printf("📝 notes: %d withdrawn by the sender", len(ns))
+			log.Printf("📝 notes: %d withdrawn by the sender", len(ns)+len(srcs))
 		}
-		writeJSON(w, 200, map[string]interface{}{"withdrawn": len(ns), "notes": []int{}})
+		writeJSON(w, 200, map[string]interface{}{"withdrawn": len(ns) + len(srcs), "notes": []int{}})
 		return
 	}
 	type row struct {
@@ -1699,7 +1779,10 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	m := map[string]interface{}{"notes": out}
-	if len(out) == 0 {
+	if len(srcs) > 0 {
+		m["sources"] = srcs
+	}
+	if len(out)+len(srcs) == 0 {
 		m["hint"] = "nothing under this receipt: withdrawn, not published, or unreviewed for " + strconv.Itoa(placeNoteExpireDays) + " days — the text was deleted"
 	}
 	writeJSON(w, 200, m)
@@ -1711,6 +1794,7 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 // reject deletes, a published note with all its versions as well. text/source/title with exactly one n rewrite it:
 // a waiting one in place (approve or edit), a published one as a new version ("why"; "quiet":true = in place, for a
 // slip or for words that must not stay in the history). {"action":"revert","n":[12],"rev":1} = that version again.
+// Sources: "s":[id…] instead of n to approve ("fills":true: only what fills empty fields) or reject, "key" to revert.
 func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 	if !isPrivateTier(r) {
 		tierNotFound(w)
@@ -1793,7 +1877,14 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		writeJSON(w, 200, map[string]interface{}{"notes": out})
+		m := map[string]interface{}{"notes": out}
+		if st == "pending" && q.Get("n") == "" {
+			if m["sources"], err = placeSrcReviewList(db, src); err != nil {
+				apiError(w, err.Error(), 500)
+				return
+			}
+		}
+		writeJSON(w, 200, m)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1803,6 +1894,9 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Action string  `json:"action"`
 		N      []int64 `json:"n"`
+		S      []int64 `json:"s"`     // waiting corrections of sources, by id (approve, reject)
+		Fills  bool    `json:"fills"` // approve only those that fill empty fields
+		Key    string  `json:"key"`   // revert: a source
 		Text   *string `json:"text"`
 		Source *string `json:"source"`
 		Title  *string `json:"title"`
@@ -1814,6 +1908,10 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		apiError(w, "body must be JSON", 400)
+		return
+	}
+	if len(in.S) > 0 || in.Key != "" {
+		placeSrcDecide(w, db, in.Action, in.S, in.Fills, in.Key, in.Rev, in.Why, len(in.N))
 		return
 	}
 	edits := in.Text != nil || in.Source != nil || in.Title != nil || in.Lang != nil || in.any()
@@ -1928,7 +2026,7 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 					done++
 				}
 			}
-			return placeSrcAdopt(tx, in.N)
+			return placeSrcAdopt(tx, in.N, today)
 		case "reject":
 			for _, n := range in.N { // a correction alone, or the note of this number with everything that hangs on it
 				res, err := tx.Exec(`DELETE FROM notes WHERE head=? OR (n=? AND status='pending')`, n, n)
@@ -1989,7 +2087,9 @@ func placeNotesForget(id string) {
 		return
 	}
 	if db, err := placeNotesDB(); err == nil {
-		_, _ = db.Exec(`UPDATE notes SET acct='' WHERE acct=?`, p)
+		for _, t := range []string{"notes", "source_fixes", "source_versions"} {
+			_, _ = db.Exec(`UPDATE `+t+` SET acct='' WHERE acct=?`, p)
+		}
 	}
 }
 

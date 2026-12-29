@@ -109,7 +109,7 @@ mit „send“ oder beim Verlassen der Seite) in der Adresse entstehen; mit <cod
 technisch: das Antippen des Link-Symbols in der Karte („link copied“) meldet die geteilte Ansicht und ihre Kachelliste, damit der
 Link nach einem Neustart schnell bleibt – ohne IP und ohne Personendaten, Details unter Punkt 3.</p>
 <p><strong>Notizen zu Orten.</strong> Zu einem Ortsnamen oder einer Stelle in der Karte können Sie freiwillig einen kurzen Text vorschlagen
-(<code>/api/v1/notes</code>). Gespeichert werden Text, Quellenangaben (ein neu genanntes Werk kommt mit der Notiz in das öffentliche Quellenverzeichnis), der Ort, der Tag und der Prüfwert (Hash) einer zufälligen Quittung –
+(<code>/api/v1/notes</code>). Gespeichert werden Text, Quellenangaben (ein neu genanntes Werk kommt mit der Notiz in das öffentliche Quellenverzeichnis; Korrekturen daran werden ebenso behandelt wie Notizen), der Ort, der Tag und der Prüfwert (Hash) einer zufälligen Quittung –
 <strong>keine IP-Adresse, keine Browserkennung, keine Uhrzeit, keine Kennung Ihres Geräts</strong>; der Text erscheint in keinem Protokoll.
 Ein Mensch liest jeden Vorschlag; erst nach Freigabe ist er öffentlich abrufbar (CC BY 4.0). Abgelehnte, zurückgezogene und 90 Tage ungeprüfte
 Vorschläge werden gelöscht. Die Quittung samt Text (<code>neg-nb</code>) und noch nicht gesendete Vorschläge (<code>neg-nq</code>) liegen nur im
