@@ -46,8 +46,8 @@ colour blindness, `TestHMInksApart`), strength = tall, fade = share. `glyph/tile
 |---|---|
 | far, full resolution off | res-7 faces folded from res 8 (`glyph/trees?mosaic=1`, fetched only in this mode) |
 | LOD 2 (full resolution) | the peer's finest cells, res 11, at every scale — like the declared and observed tiles; ds > 1 folds ds×ds pixels in VALUES (`neHMFoldPx`): averaged colours gave pinks between orange and blue-green that mean nothing |
-| LOD 0 (110–300×) | res 11, inner dot = stand height |
-| ≥ 300× | no hexagons: each crown ring takes the step of the hexagon it stands in (key picture `x=k`, `hmRead`), over the declared or observed cells, as the heights are |
+| LOD 0, from 110× | res 11, inner dot = stand height |
+| crowns big enough (`hmNear`: 200 000 css px across the whole frame — 115× on a 1 728-px map, 165× on 1 200, never later than 300×) | no hexagons: each crown ring takes the step of the hexagon it stands in (key picture `x=k`, `hmRead`), over the declared or observed cells, as the heights are |
 
 **Clearings**: a value is the stand's (~8 ha), so a hexagon without a single tree of its own can have one (1.5 % at Rohrach,
 0.3 % in the Gesäuse). It is not drawn and not counted (`wooded`, from the tree sheet's blocks) and has no filter value
@@ -73,6 +73,12 @@ Austria (`HM_AT`, res-10 table by share) as the yardstick; a tile counts for the
 over a decoded bin by each cell's res-11 parent (`hmLay`), and the page's Worker fetches them as plane
 `glyph/fidx?p=hm` when an expression needs them. Words `neighbours-alike` (≤ 70), `neighbours-mixed` (≥ 140). A
 mosaic term turns the trees on in these colours. Under `mix` the veil cuts along the hexagons drawn.
+
+Filter veil over the mosaic: no accent line around the matches (`fltNL`, `&ol=0`). A match is a res-12 cell, a value
+is a res-11 hexagon; the line around such cells is a row of teeth, everywhere in view.
+
+Late blocks: a figure or picture that had to stand on res-10 values is never kept as exact. `hmKeyIn` files it under
+its own cache key, veil tiles count it in `late` and are asked again, counts retry the bin and then say *partial*.
 
 ## QGIS
 

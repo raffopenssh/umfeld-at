@@ -186,6 +186,9 @@ func neAreaOv(ov map[string]bool, u *neStatsUnit, expr *neFiltExpr, win neChange
 					var mask []uint8
 					if expr != nil {
 						mask = bin.eval(expr)
+						if partial = bin.hmLate(); partial {
+							break
+						}
 					}
 					for k := 0; k < bin.N; k++ {
 						if mask != nil && mask[k] == 0 {

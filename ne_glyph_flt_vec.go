@@ -279,7 +279,7 @@ func neGlyphFltRenderVec(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExp
 			}
 			b.hmNow = true
 			mask := b.eval(expr)
-			if b.hm != nil && b.hm.late && !m.hm {
+			if b.hmLate() && !m.hm {
 				m.hm = true // counted once, as neGlyphFltOwed does
 				m.late++
 			}
@@ -354,7 +354,7 @@ func neGlyphFltRenderVec(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExp
 	var d, ds strings.Builder
 	vec.loops(&d, &ds)
 	loops, stroke := d.String(), ds.String()
-	if stroke != "" {
+	if stroke != "" && !g.noLine {
 		sb.WriteString(`<path fill="none" stroke="` + acc + `" stroke-linejoin="round" stroke-linecap="round" stroke-width="`)
 		sb.WriteString(strconv.FormatFloat(hair, 'f', 3, 64))
 		sb.WriteString(`" d="`)

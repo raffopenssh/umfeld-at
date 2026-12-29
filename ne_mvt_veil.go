@@ -808,7 +808,7 @@ func handleNELayerVeilGeoJSON(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		canon := expr.Canonical()
-		key := "veilj/" + neMVTTileKey(12, 0, 0, append(append([]string{}, states...), fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]), "f="+canon+"~r"+neRiskHash()+expr.hmKey(), fmt.Sprint(inverse)))
+		key := "veilj/" + neMVTTileKey(12, 0, 0, append(append([]string{}, states...), fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]), "f="+canon+"~r"+neRiskHash()+expr.hmKeyIn(box, neHMCellWait), fmt.Sprint(inverse)))
 		if um != nil {
 			key += "/u=" + um.key
 		}

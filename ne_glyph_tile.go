@@ -389,6 +389,7 @@ type neGlyphTileGeom struct {
 	lod    neGlyphLOD
 	x0, y0 float64
 	pw, ph int
+	noLine bool              // the filter veil without its accent line (ol=0: over the height mosaic)
 	cells  *neGlyphTileCells // the tile's cell geometry when a cell-painting view set it (ne_glyph_geom.go)
 }
 
@@ -1195,6 +1196,9 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 		if fltSP > 0 {
 			key += "/v" + strconv.FormatFloat(fltSP, 'f', 2, 64)
 		}
+		if q.Get("ol") == "0" {
+			key += "/ol0"
+		}
 	} else if view == "rd" {
 		// static OSM extract: no cell state in the key
 		w.Header().Set("X-Data-Attribution", "(c) OpenStreetMap contributors (ODbL) - roads + rail")
@@ -1306,6 +1310,7 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 			apiError(w, "tile geometry", 500)
 			return
 		}
+		g.noLine = q.Get("ol") == "0"
 		var fm neGlyphFltMeta
 		var pngb []byte
 		svg := false

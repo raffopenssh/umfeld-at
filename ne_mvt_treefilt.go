@@ -50,6 +50,7 @@ func neTreePassFor(f string, w, s, e, n float64) (*neTreePass, error) {
 	if (i1-i0+1)*(j1-j0+1) > 64 {
 		return nil, fmt.Errorf("tree filter: box too large")
 	}
+	hk := expr.hmKeyIn([4]float64{w, s, e, n}, neHMCellWait)
 	var sb strings.Builder
 	for i := i0; i <= i1; i++ {
 		for j := j0; j <= j1; j++ {
@@ -67,7 +68,7 @@ func neTreePassFor(f string, w, s, e, n float64) (*neTreePass, error) {
 			}
 		}
 	}
-	p.key = sb.String() + "r" + neRiskHash() + expr.hmKey() // the height rule: ne_tree_risk.go
+	p.key = sb.String() + "r" + neRiskHash() + hk // the height rule: ne_tree_risk.go
 	return p, nil
 }
 

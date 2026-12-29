@@ -1134,7 +1134,8 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask
 		extra = append(extra, fmt.Sprintf("clip%.5f,%.5f,%.5f,%.5f", clip[0], clip[1], clip[2], clip[3]))
 	}
 	if canon != "" {
-		extra = append(extra, "f="+canon+neHMCanonKey(canon))
+		bw, bs, be, bn := mvtTileBox(z, x, y)
+		extra = append(extra, "f="+canon+expr.hmKeyIn([4]float64{bw, bs, be, bn}, neHMCellWait))
 	}
 	if expr != nil && expr.HM { // the mosaic as attributes: a tile made from the coarse table is not kept as the final one
 		bw, bs, be, bn := mvtTileBox(z, x, y)

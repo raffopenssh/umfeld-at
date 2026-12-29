@@ -953,6 +953,17 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 				acc.partial++
 				continue
 			}
+			var mask []uint8
+			if filt {
+				if mask = b.eval(expr); b.hmLate() { // height mosaic: a block of the peer is late
+					if again[ij] < 2 {
+						again[ij]++
+						bins = append(bins, ij)
+						continue
+					}
+					acc.partial++ // it stands on res-10 values: counted, never kept as the exact figure
+				}
+			}
 			if !seen[st] {
 				seen[st] = true
 				acc.states = append(acc.states, st)
@@ -963,10 +974,6 @@ func neStatsComputeOpt(u *neStatsUnit, expr *neFiltExpr, maxBins int, light bool
 				continue
 			}
 			origin := h3.Cell(oid)
-			var mask []uint8
-			if filt {
-				mask = b.eval(expr)
-			}
 			tc := neNewTreeCounter(b.TH, b.col("tn"), neRiskOf(b, expr), expr)
 			htc := b.col("ht")
 			acc.treesRng = tc.rng

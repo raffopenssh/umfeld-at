@@ -2186,7 +2186,7 @@ function hiLOD(){var z=W/vb.w;return z>=HI_LOD1?1:z>=HI_LOD0||hiFine()?0:2}
 /* device px per LOD-2 tile px ≥ HI_PX (fltDP: the real screen, cached per viewBox) */
 function hiFine(){return typeof fltDP==='function'&&fltDP(2)>=HI_PX}
 /* the trees as the cell sheet (v=tree tiles) — below HI_LOD0 whatever LOD draws the picture; from there the crowns (apex) */
-function hiSheet(){return W/vb.w<(hmOn()?HI_LOD1:HI_LOD0)}/* the mosaic's hexagons (with their dots) stay until the crowns are big enough to carry its colours */
+function hiSheet(){return hmOn()?!hmNear():W/vb.w<HI_LOD0}/* the mosaic's hexagons (with their dots) stay until the crowns are big enough to carry its colours */
 /* the subsidy layer's LOD-2 tiles come in two cuts: the res-7 overview wash below HI_SUBF, the Schläge themselves (f=1, the 16 bins of the 0.1° box) from HI_SUBF up — a field is a few pixels wide there, the base already shows them, the hexagons would hide them */
 function subFine(){return hi.on&&hiLOD()===2&&W/vb.w>=HI_SUBF}
 /* tiles touching the view, nearest the centre first, capped */

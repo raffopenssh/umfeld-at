@@ -216,12 +216,18 @@ func handleNEFilter(w http.ResponseWriter, r *http.Request) {
 					if raw != nil {
 						if b, err := neFidxDecode(raw); err == nil {
 							res.bin, res.m = b, b.eval(expr)
+							if b.hmLate() {
+								partial++
+							}
 						}
 					}
 				}
 			} else if full, _, err := neFidxGet(i, j); err == nil {
 				if b, err := neFidxDecode(full); err == nil {
 					res.bin, res.m, res.ok = b, b.eval(expr), true
+					if b.hmLate() { // counted on res-10 values for want of the fine cells: said, and not cached
+						partial++
+					}
 				}
 			}
 			if !res.ok {

@@ -67,13 +67,21 @@ func (e *neFiltExpr) hmKey() string {
 	return ""
 }
 
-// neHMCanonKey — hmKey for a caller that holds only the canonical text.
-func neHMCanonKey(canon string) string {
-	if canon == "" {
+// hmKeyIn — hmKey for an answer over a lon/lat box that is kept: asks for the box's blocks first and waits up to
+// `wait`. One still missing = the answer rests partly on res-10 values, so it is filed apart from the final one.
+func (e *neFiltExpr) hmKeyIn(box [4]float64, wait time.Duration) string {
+	if !neFiltNeedsHM(e) {
 		return ""
 	}
-	return neFiltParse(canon).hmKey()
+	const pad = 0.002 // a cell at the edge may have its hexagon next door
+	if neHMWarm(box[0]-pad, box[1]-pad, box[2]+pad, box[3]+pad, wait) {
+		return neHMKey()
+	}
+	return "~c" + neHMKey()
 }
+
+// hmLate — the mask just read from this bin used res-10 values for want of a block (a figure must say so).
+func (b *neFidxBin) hmLate() bool { return b != nil && b.hm != nil && b.hm.late }
 
 // neHMCols — the three columns over n cells, one allocation: mix n×u16, mos n×u8, sth n×u8.
 type neHMCols struct {

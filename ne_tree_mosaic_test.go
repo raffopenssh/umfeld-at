@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/uber/h3-go/v4"
 )
@@ -305,5 +306,42 @@ func TestHMInksApart(t *testing.T) {
 				t.Errorf("page %d, %s: the ends are only %.0f apart", dark, name, last)
 			}
 		}
+	}
+}
+
+// A block the peer owes: the figure stands on res-10 values and says so — its own cache key, hmLate on the bin.
+func TestHMLateIsSaid(t *testing.T) {
+	const lon, lat = 14.6512, 47.5512
+	hmTestUse(t, hmTestNat(t, lon, lat, -4))
+	k := neHMBlockOf(lon, lat)
+	neHMMu.Lock()
+	neHMPark[k] = time.Now().Add(time.Hour) // the peer does not answer
+	neHMMu.Unlock()
+	drop := func() { neHMMu.Lock(); delete(neHMPark, k); delete(neHMLRU, k); neHMMu.Unlock() }
+	defer drop()
+	o, _ := h3.LatLngToCell(h3.NewLatLng(lat, lon), 12)
+	bin := func() *neFidxBin {
+		b := &neFidxBin{N: 1, IJ: []int32{0, 0}, Cols: map[string][]byte{}}
+		b.Hdr.Origin = neCellHex(uint64(o))
+		return b
+	}
+	e, plain := neFiltParse("mix<=70"), neFiltParse("ht>=20")
+	box := [4]float64{lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001}
+	b := bin()
+	b.eval(e)
+	if !b.hmLate() || e.hmKeyIn(box, 0) == neHMKey() {
+		t.Error("a missing block is not said")
+	}
+	if k := plain.hmKeyIn(box, 0); k != "" {
+		t.Errorf("a filter without the mosaic is keyed %q", k)
+	}
+	drop()
+	neHMMu.Lock()
+	neHMPutLocked(k, &neHMBlock{gen: "t1", nat: neHMGet()})
+	neHMMu.Unlock()
+	b = bin()
+	b.eval(e)
+	if b.hmLate() || e.hmKeyIn(box, 0) != neHMKey() {
+		t.Error("the block is here, but the answer still counts as late")
 	}
 }

@@ -316,7 +316,7 @@ func neGlyphFltImage(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, d
 			}
 			b.hmNow = true
 			mask := b.eval(expr)
-			if b.hm != nil && b.hm.late && !m.hm {
+			if b.hmLate() && !m.hm {
 				m.hm = true // counted once, as neGlyphFltOwed does
 				m.late++
 			}
@@ -389,7 +389,7 @@ func neGlyphFltImage(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, d
 			}
 		}
 	}
-	if vec != nil {
+	if vec != nil && !g.noLine {
 		for _, ed := range vec.list {
 			if ed.used {
 				continue
@@ -398,6 +398,13 @@ func neGlyphFltImage(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, d
 		}
 	}
 	neFltGrow(img, neFltMinR(hl))
+	if g.noLine { // the ring neFltGrow leaves is veil like the rest
+		for k, v := range img.Pix {
+			if v == 2 {
+				img.Pix[k] = 1
+			}
+		}
+	}
 	neFltFeather(img)
 	return img
 }

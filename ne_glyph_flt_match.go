@@ -56,7 +56,11 @@ func (f *neFltMatcher) bin(bi, bj int) *neFltMatchBin {
 			if o, err := neParseCellHex(b.Hdr.Origin); err == nil {
 				org := h3.Cell(o)
 				if oij, err := h3.CellToLocalIJ(org, org); err == nil {
+					b.hmNow = true // under the render gate: never wait for the peer
 					mb.b, mb.mask, mb.org, mb.oi, mb.oj, mb.lat = b, b.eval(f.expr), org, oij.I, oij.J, b.lattice()
+					if b.hmLate() {
+						f.Pending++ // stands on res-10 values: shown, not kept
+					}
 				}
 			}
 		}
