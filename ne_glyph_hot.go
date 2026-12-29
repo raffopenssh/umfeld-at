@@ -386,6 +386,8 @@ var HOT_MIN=5/* px: a hexagon narrower than this on screen is drawn this wide �
 function hotTH(h,lo){var top=Math.max(60,lo+10),t=(h-lo)/(top-lo);return 14+36*(t<0?0:t>1?1:t)}
 /* L = levels (res 7 … finest, each {edge,x,y,n}), ppu = screen px per frame unit → index of the level to draw */
 function hotLevel(L,ppu){var b=0,i;for(i=0;i<L.length;i++)if(L[i].edge*2*ppu>=HOT_PX)b=i;return b}
+/* a result about trees: every field that speaks of them (the list of fltTrees), the height for the site and the mosaic too */
+function hotTreeF(f){return /(^|[^a-z_])(ht|htmax|tn|canopy|hc|hrel|grow|mix|mos|sth)[<>=]/.test(f===undefined?hotF():f)}
 /* the marks step away where the map itself shows what they stand for: the crowns one by one (trees at full resolution), or the cell-exact veil with cells wide enough */
 function hotOut(L,ppu,exactVeil,crowns){return !!crowns||(!!exactVeil&&L.length>0&&L[L.length-1].edge*2*ppu>=HOT_OUT)}
 /* the level the walk and the count speak of: the stands where they are traced, else the res-7 places */
@@ -507,7 +509,6 @@ function hotInl(Wh){if(!Wh||!Wh.cells_n||!proj)return'';if(hot.on&&hot.k!==hotTo
 }
   /* the marks' own words (the figure of the tallest, the names of the few that matter) come with the marks; on = the word with its ×, off = the word as a link */if(d&&!hot.key)s+=sp+'<button type="button" class="hotb l" data-hot="l" aria-pressed="'+(hot.nm?'true':'false')+'" title="'+(hot.nm?'take the labels off the spikes':'label the spikes: the largest in view, by the name of the place')+'">'+(hot.nm?'labels<i class="hx" aria-hidden="true">\u00d7</i>':'<u>labels</u>')+'</button>';}
  return s}
-function hotTreeF(){return /(^|[^a-z_])(ht|tn)/.test(hotF())}
 function hotRow(Wh){var s=hotFrB(hotInl(Wh));if(!s)return'';return'<div class="rw hw"><span class="lb">where</span><span class="vl">'+s+'</span></div>'}
 function hotSet(on,quiet){on=!!on;if(on===hot.on)return;hot.on=on;hot.nm=on;hot.i=-1;hot.pk=hot.pk?'x':'';dbgLog('places '+(on?'on':'off'));/* a result about trees stands on the tree sheet: the floor comes with the marks, and goes with them if they brought it */if(!quiet&&typeof setTree==='function'){if(on&&hotTreeF()&&!hi.tree){setTree(true);hot.tf=hi.tree?1:0}else if(!on&&hot.tf){hot.tf=0;if(hi.tree)setTree(false)}}hotSync(true);if(!quiet){setHash();hotRe()}}
 function hotRe(){if(typeof hiLegend==='function')hiLegend();if(picked&&pk&&typeof recard==='function')recard(true)}

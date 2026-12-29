@@ -96,6 +96,7 @@ assert.strictEqual(hotLevel(L,.2),0);assert.strictEqual(hotLevel(L,.5),0);assert
 var P=hotPlan(L,.1,0,0,1000,1000);assert.strictEqual(P.li,0);assert.ok(P.big&&Math.abs(P.R*.1*2-HOT_MIN)<1e-9,'a far hexagon is HOT_MIN px wide');assert.deepStrictEqual(P.ix,[0,1]);
 P=hotPlan(L,3,90,90,110,110);assert.strictEqual(P.li,2);assert.ok(!P.big&&P.R===2.4);assert.deepStrictEqual(P.ix,[0,1,2]);
 assert.ok(!hotOut(L,3,true)&&hotOut(L,5,true)&&!hotOut(L,5,false)&&hotOut(L,.1,false,true),'crowns on screen: the marks step away');
+['ht>=40','htmax>=30','tn>=2','hrel>=100','grow>=80','mix>=140,hrel>=100','sl>=20,mos<=.5','sth>=30'].forEach(function(f){assert.ok(hotTreeF(f),f+': about trees, spikes at every zoom')});['','sl>=20','d=forest','road<=100'].forEach(function(f){assert.ok(!hotTreeF(f),f)});
 assert.strictEqual(hotWalk([{res:7,k:1},{res:9}]).k,1);assert.strictEqual(hotWalk([{res:7},{res:10,stand:true,k:2}]).k,2);
 assert.strictEqual(tnDepth(7),0);assert.strictEqual(tnDepth(.6),2);assert.strictEqual(tnDepth(.3),3);assert.strictEqual(tnDepth(.001),8);
 assert.strictEqual(tnBox(14.31,47.02,14.69,47.21),'14.25,47,14.75,47.25');assert.strictEqual(tnBox(14.33,47.03,14.71,47.2),'14.25,47,14.75,47.25','a pan asks nothing new');

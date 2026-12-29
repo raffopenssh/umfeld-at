@@ -1688,7 +1688,7 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   fullest place of the LEVEL (a pan never rescales), accent colour. The floor is the map: for a tree
   filter `;spots` switches the tree sheet on (and off again if it brought it); surroundings are washed.
 - **Level by zoom** (`hotPlan`), repainted every 90 ms while the view moves; a level change cross-fades.
-- **Hand-over**: a result about trees (`hotTreeF`) keeps its spikes at every zoom. Where crowns are drawn
+- **Hand-over**: a result about trees (`hotTreeF`: the fields of `fltTrees`, so `hrel`, `grow`, `mix`, `mos`, `sth` too) keeps its spikes at every zoom. Where crowns are drawn
   one by one, `apDraw` hands the trees that pass to `hotTrees` and each gets its own spike (height = the
   tree's, `hotTH`; ≤ `HOT_TN` = 400 in view, else the stands' spikes stay; one SVG path per colour, no
   extra request). Any other filter: once the cell-exact veil shows the cells the spikes fade out
