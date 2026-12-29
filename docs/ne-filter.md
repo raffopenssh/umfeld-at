@@ -203,6 +203,8 @@ vice versa — the explorer is the API.
 State: `ft = {on, groups: [[term, …], …], hov}`; `ft.groups` is a **conjunction of disjunctions**.
 A term is `{f, op, a, b}` (range) or `{f, set}` (set/flag).
 
+Every field has a plain sentence in `ne_filter_about.go` (landing page reference, `about` in `/filter/fields`; `TestNEFilterAbout`).
+
 ### 2a. Field catalogue — everything a cell knows (v1 ⊂ what we hold; ★ = peer column, §4)
 
 | `f` | kind | meaning | source / column |
@@ -217,6 +219,8 @@ A term is `{f, op, a, b}` (range) or `{f, set}` (set/flag).
 | **trees / vegetation** | | | |
 | `ht` | m | **a tree of that height in the cell** — any apex of the cell's height list inside the range (§9a; lower bound alone = tallest ≥ a) | obs `tree_h` lists, `tree_h_max` as the floor |
 | `htmax` | m | tallest tree (the `ht` rule before 2026-11-04) | obs `tree_h_max` (virtual field over the `ht` column) |
+| `hrel` / `grow` | % / years | height for the site · typical growing time, not an age (`ne_tree_site.go`) | derived from `ht el sl sl90` |
+| `mix` / `mos` / `sth` | % of usual / ratio / m | height mosaic, its measured ratio, stand height (`docs/ne-height-mosaic.md`) | obs peer, plane `hm` |
 | `tn` | count | tree apices in the cell | obs `tree_n` |
 | `canopy` | % | crown cover | obs `crown_frac` |
 | `hc` ★ | m | canopy p90 | obs peer `canopy_h_p90` |
@@ -225,13 +229,14 @@ A term is `{f, op, a, b}` (range) or `{f, set}` (set/flag).
 | `loss` | year | forest loss year (Hansen) | obs `hansen_loss_year` |
 | **any object** | | | |
 | `h` | m | object height p90 (`hmax` = max, `hmean`) | obs `h_p90 / h_max / h_mean` |
+| `rough` | m | unevenness of the **surface** model (DSM) in a 3-pixel window, averaged per segment: under trees the whole canopy from above with crown edges and gaps (not only tree tops), on open land roughly the ground (p50 0.9, p99 4) | obs `roughness` |
 | `dh` | m | nDSM change between flights — nodata where the cell was scanned once (`ne_als_gate.go`) | obs `dh_mean` |
 | **terrain** | | | |
 | `sl` | ° | slope mean (`sl90` = p90) | obs `slope_mean / slope_p90`; ★ obs peer for cells without obs |
 | `as` | set `n ne e se s sw w nw flat` | dominant aspect | obs `aspect_dom` (★ `aspect_deg` for 16 sectors) |
 | `el` | m a.s.l. | elevation mean | obs `elev_mean` |
 | `tpi` | m | topographic position (− hollow · + ridge) | obs `tpi` |
-| `tri` / `rough` | | ruggedness / roughness | obs |
+| `tri` | m | **ground** ruggedness (bare terrain; p50 0.3, p99 1.4, word `rugged` = `tri>=1`, about 3 % of cells) | obs `tri` |
 | `dtm` | m | ground change between flights — nodata where scanned once | obs `dtm_change` |
 | `als` | year set | LiDAR flight year | obs `flight_years` |
 | **use** | | | |

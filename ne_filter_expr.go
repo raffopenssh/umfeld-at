@@ -52,6 +52,7 @@ type neFiltField struct {
 	Halo    bool     `json:"halo,omitempty"`   // cont: bit 7 = the patch touches the halo (≥ 64 for lower bounds, unknown for upper)
 	Col     string   `json:"col,omitempty"`    // virtual field: the stored column it reads (htmax → ht); empty = ID
 	Fn      string   `json:"fn,omitempty"`     // derived field: computed per cell from several columns (ne_tree_site.go)
+	About   string   `json:"about,omitempty"`  // what it means, one plain sentence (ne_filter_about.go)
 	Lists   bool     `json:"lists,omitempty"`  // ht: evaluated over the cell's apex height lists when the store carries them (a tree of that height in the cell, not only the tallest)
 }
 
@@ -111,8 +112,8 @@ var neFiltFields = []neFiltField{
 	{ID: "loss", Label: "forest loss year", Kind: nfNum, Unit: "year", Plane: "ext", Dtype: "u8", Scale: 1, Off: 2000, Nodata: 255, Min: 2001, Max: 2024, Source: "srtm hansen_loss_year (0 = none, never matches)", Group: "trees"},
 	{ID: "dh", Label: "surface change between flights (cells scanned twice)", Kind: nfNum, Unit: "m", Plane: "ext", Dtype: "i8", Scale: 0.25, Nodata: -128, Min: -30, Max: 30, Source: "srtm dh_mean", Group: "object"},
 	{ID: "tpi", Label: "topographic position", Kind: nfNum, Unit: "m", Plane: "ext", Dtype: "i8", Scale: 0.25, Nodata: -128, Min: -30, Max: 30, Source: "srtm tpi", Group: "terrain"},
-	{ID: "tri", Label: "ruggedness", Kind: nfNum, Unit: "m", Plane: "ext", Dtype: "u8", Scale: 0.1, Nodata: 255, Min: 0, Max: 25, Source: "srtm tri", Group: "terrain"},
-	{ID: "rough", Label: "roughness", Kind: nfNum, Unit: "m", Plane: "ext", Dtype: "u8", Scale: 0.1, Nodata: 255, Min: 0, Max: 25, Source: "srtm roughness", Group: "terrain"},
+	{ID: "tri", Label: "ground ruggedness", Kind: nfNum, Unit: "m", Plane: "ext", Dtype: "u8", Scale: 0.1, Nodata: 255, Min: 0, Max: 25, Source: "srtm tri", Group: "terrain"},
+	{ID: "rough", Label: "surface roughness", Kind: nfNum, Unit: "m", Plane: "ext", Dtype: "u8", Scale: 0.1, Nodata: 255, Min: 0, Max: 25, Source: "srtm roughness (unevenness of the surface model in a 3-pixel window, averaged per segment)", Group: "object"},
 	{ID: "dtm", Label: "ground change between flights (cells scanned twice)", Kind: nfNum, Unit: "m", Plane: "ext", Dtype: "i8", Scale: 0.25, Nodata: -128, Min: -30, Max: 30, Source: "srtm dtm_change", Group: "terrain"},
 	{ID: "asd", Label: "aspect (degrees)", Kind: nfNum, Unit: "°", Plane: "ext", Dtype: "u8", Scale: 2, Nodata: 255, Min: 0, Max: 358, Source: "srtm aspect_deg (254 = flat)", Group: "terrain"},
 	{ID: "als", Label: "LiDAR flight year", Kind: nfBits, Plane: "ext", Dtype: "u8", Nodata: 255, Members: neFiltAls, Source: "srtm flight_years", Group: "object"},
@@ -155,6 +156,7 @@ var neFiltByID = func() map[string]*neFiltField {
 	m := make(map[string]*neFiltField, len(neFiltFields))
 	for i := range neFiltFields {
 		f := &neFiltFields[i]
+		f.About = neFiltAbout[f.ID]
 		switch f.ID {
 		case "d", "o":
 			f.Labels = neFiltGroupLabels
@@ -170,6 +172,7 @@ var neFiltByID = func() map[string]*neFiltField {
 		m[f.ID] = f
 	}
 	for i := range neFiltVirtual {
+		neFiltVirtual[i].About = neFiltAbout[neFiltVirtual[i].ID]
 		m[neFiltVirtual[i].ID] = &neFiltVirtual[i]
 	}
 	return m
@@ -308,7 +311,7 @@ func neFiltNorm(t string) string {
 var neFiltWords = map[string]string{
 	"uncertain-heights": "hr=all", "tall-trees": "ht>=20", "giants": "ht>=45", "treeless": "ht=unk", "remote": "rem>=60", "central": "rem<=20", "sparse": "canopy<=25", "dense": "canopy>=75",
 	"neighbours-alike": "mix<=70", "neighbours-mixed": "mix>=140",
-	"steep": "sl>=20", "flat": "sl<=3", "high": "el>=1500", "low": "el<=400",
+	"rugged": "tri>=1", "steep": "sl>=20", "flat": "sl<=3", "high": "el>=1500", "low": "el<=400",
 	"south-facing": "as=s+sw+se", "north-facing": "as=n+nw+ne",
 	"tall": "hb>=12", "built": "bn>=1", "unbuilt": "bn=0", "wooded": "canopy>=50", "open": "canopy<=10",
 	"organic": "bio", "claimed": "sub=acker+gruenland+alm+wein+dauerkultur+gloez+sonst", "unclaimed": "sub=none",

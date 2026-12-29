@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	h3 "github.com/uber/h3-go/v4"
+	"html"
 	"image"
 	"math"
 	"math/rand"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -960,6 +962,28 @@ func TestFidxFitDegenerate(t *testing.T) {
 			wx, wy := neGlyphProj(cells[q].lon, cells[q].lat)
 			if math.Hypot(x-wx, y-wy)*100 > 0.3 {
 				t.Errorf("%v cell %d: off by %.3f px", ijs, q, math.Hypot(x-wx, y-wy)*100)
+			}
+		}
+	}
+}
+
+// Every field a reader can name is explained, on the landing page and in the catalogue; no explanation is an orphan.
+func TestNEFilterAbout(t *testing.T) {
+	page := neFilterRefHTML()
+	for _, f := range neFiltCatalogue() {
+		if f.About == "" || !strings.Contains(page, html.EscapeString(f.About)) {
+			t.Errorf("%s has no explanation", f.ID)
+		}
+	}
+	for id := range neFiltAbout {
+		if neFiltByID[id] == nil {
+			t.Errorf("explained but no field: %s", id)
+		}
+	}
+	for id, m := range neFiltMemberAbout {
+		for v := range m {
+			if !slices.Contains(neFiltByID[id].Members, v) {
+				t.Errorf("%s has no value %s", id, v)
 			}
 		}
 	}

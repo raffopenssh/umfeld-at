@@ -70,6 +70,9 @@ func neFilterRefHTML() string {
 			if w := words[fd.ID]; len(w) > 0 {
 				line += ` <span class="w">` + esc(strings.Join(w, " · ")) + `</span>`
 			}
+			if fd.About != "" {
+				line += `<span class="d">` + esc(fd.About) + `</span>`
+			}
 			b.WriteString(`<li>` + line + `</li>`)
 		}
 	}
@@ -85,12 +88,15 @@ func neFilterRefHTML() string {
 	return b.String()
 }
 
-// neFilterRefHTML values: the range or the member set, members carry their label as a tooltip.
+// neFilterRefHTML values: the range or the member set, each member with its label beside the code.
 func neFiltValuesHTML(fd *neFiltField) string {
 	esc := html.EscapeString
 	switch fd.Kind {
 	case nfNum:
 		if fd.Max > 0 || fd.Min != 0 {
+			if fd.Min < 0 {
+				return esc("−" + neFiltNum(-fd.Min) + " to " + neFiltNum(fd.Max) + " " + fd.Unit)
+			}
 			return esc(neFiltNum(fd.Min) + "–" + neFiltNum(fd.Max) + " " + fd.Unit)
 		}
 		return "number"
@@ -111,12 +117,16 @@ func neFiltValuesHTML(fd *neFiltField) string {
 			continue
 		}
 		if b.Len() > 0 {
-			b.WriteByte(' ')
+			b.WriteString(` · `)
 		}
-		if fd.Labels != nil && i < len(fd.Labels) && fd.Labels[i] != "" && fd.Labels[i] != m {
-			b.WriteString(`<abbr title="` + esc(fd.Labels[i]) + `">` + esc(m) + `</abbr>`)
-		} else {
-			b.WriteString(esc(m))
+		// the meaning stands beside the code: a tooltip is no help on a phone
+		lb := neFiltMemberAbout[fd.ID][m]
+		if lb == "" && i < len(fd.Labels) {
+			lb = fd.Labels[i]
+		}
+		b.WriteString(`<span class="m">` + esc(m) + `</span>`)
+		if lb != "" && lb != m {
+			b.WriteString(` ` + esc(lb))
 		}
 	}
 	return b.String()
@@ -124,7 +134,7 @@ func neFiltValuesHTML(fd *neFiltField) string {
 
 // neFilterRefCSS — subtle: a muted summary line; the table inherits the page's.
 const neFilterRefCSS = `details.fref{margin:.6rem 0 1rem}details.fref kbd{font:inherit;font-size:.86em;padding:0 .3em;border:1px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:3px;white-space:nowrap}details.fref summary{cursor:pointer;color:var(--mut);font-size:.9em;list-style:none}details.fref summary::before{content:"▸ ";font-size:.85em}details.fref[open] summary::before{content:"▾ "}details.fref summary::-webkit-details-marker{display:none}details.fref summary:hover{color:var(--fg)}
-.fref-cols{columns:2;column-gap:2.5rem;font-size:.85em;line-height:1.5}.fref-cols h4{margin:.4em 0 .1em;font-size:.78em;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:700;break-after:avoid}.fref-cols ul{list-style:none;margin:0 0 .3em;padding:0}.fref-cols li{margin:0;padding:0;break-inside:avoid;overflow-wrap:anywhere}.fref-cols code{color:var(--acc)}.fref-cols .a,.fref-cols .v,.fref-cols .w{color:var(--mut)}.fref-cols .a:before{content:"= "}.fref-cols .v{color:var(--fg);opacity:.75}.fref-cols .v:before{content:"· "}.fref-cols .w:before{content:"· "}.fref-cols abbr{text-decoration:none;border-bottom:1px dotted var(--rule);cursor:help}@media(max-width:640px){.fref-cols{columns:1}}`
+.fref-cols{columns:2;column-gap:2.5rem;font-size:.85em;line-height:1.5}.fref-cols h4{margin:.4em 0 .1em;font-size:.78em;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:700;break-after:avoid}.fref-cols ul{list-style:none;margin:0 0 .3em;padding:0}.fref-cols li{margin:0 0 .45em;padding:0;break-inside:avoid;overflow-wrap:anywhere}.fref-cols code{color:var(--acc)}.fref-cols .a,.fref-cols .v,.fref-cols .w{color:var(--mut)}.fref-cols .a:before{content:"= "}.fref-cols .v{color:var(--fg);opacity:.75}.fref-cols .v:before{content:"· "}.fref-cols .w:before{content:"· "}.fref-cols .m{color:var(--acc);opacity:.85}.fref-cols .d{display:block;color:var(--mut);line-height:1.4}@media(max-width:640px){.fref-cols{columns:1}}`
 
 // neFilterRefText — the same reference as plain text, spliced into llm.txt as
 // {FILTER_REF}: one line per field (id · label · aliases · values · words),

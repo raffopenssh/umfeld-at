@@ -255,7 +255,7 @@ GET /api/v1/ne/filter?bbox=w,s,e,n|kg=|adm=&f=[&format=count|cells|h3|geojson]
                                             and leaves attribution/notice to the headers.
                                             &ov=chg,dif,rd,sub|subc[&t=<window>][&raw=1] adds ov{}: per overlay the sums of the
                                             box in the grammar of that tile's X-NE-Tile header (exact cell centres in the box).
-GET /api/v1/ne/filter/fields                the field catalogue: {fields[]: {id, label, kind (num|set|bits|flag|bucket|sites),
+GET /api/v1/ne/filter/fields                the field catalogue: {fields[]: {id, label, about, kind (num|set|bits|flag|bucket|sites),
                                             unit, plane (core|ext), dtype, scale, nodata, members[], labels[], edges[], min, max,
                                             source, group}, words{}, presets[], grammar, bin_deg, histogram{field: {known,
                                             unknown, bins[], edges[]?}} (national cell counts per field from the 1-in-49 sample,

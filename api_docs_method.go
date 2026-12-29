@@ -59,6 +59,12 @@ var publicMethodParas = []methodPara{
 		`map tiles for QGIS (ht_p90, ht_p25). A height is the surface minus the ground under the crown; on cliffs that ground can be the foot ` +
 		`of the cliff, so the tree is real and its height is not. Trees on terrain that steep are drawn grey and counted, but ` +
 		`left out of the tallest, the height bands and every height filter, unless you include uncertain heights.`},
+	{"Height mosaic", `Hold the tree icon a little longer (or alt-click, key m) and the forest is coloured by how the ` +
+		`heights are mixed. ` + neHMWhat + ` {OBS_NAME} measures the height difference between trees less than 8 m apart ` +
+		`against the spread of heights in the stand around them (about 8 ha). We compare that figure with what is usual ` +
+		`for forest at the same altitude with the same stand height, the median of all of Austria: orange means neighbours ` +
+		`more alike than usual, blue-green more mixed, and stronger colour a stand taller than usual there. ` + neHMLow +
+		` ` + neHMSurvey},
 	{"Filter and counts", `Every filter field is a per-cell value from the layers above, or a distance computed from ` +
 		`OpenStreetMap. Zoomed in, the filter and its counts are exact cell by cell; farther out they come from a ` +
 		`national sample of one cell in 49, so those counts are estimates — responses say so ` +
