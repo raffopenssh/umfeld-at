@@ -147,6 +147,9 @@ func placeSrcWith(key string, o placeSrcIn, old *placeSource) *placeSource {
 	s := placeSrcLink(placeSrcMake(key, is(o.Cite, old.Cite), is(o.Short, old.short), pdf, old.wait), link,
 		placeSrcDOIPre.ReplaceAllString(is(o.DOI, old.DOI), ""), strings.ToLower(is(o.Type, old.Type)))
 	s.Rev, s.Since, s.Changed, s.Why = old.Rev, old.Since, old.Changed, old.Why
+	if old.Key == key && s.Cite == old.Cite && s.short == old.short {
+		s.Short = old.Short // with its letter: 2005a
+	}
 	return s
 }
 
