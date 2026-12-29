@@ -128,7 +128,8 @@ Your own polygon (no key, no account)
   f = group(,group)*   group = term(|term)*      , AND · | OR
   term: field>=n · field<=n · field=lo..hi · field=a+b (set) · field (flag) · field=unk (no value) · k>=n (match clusters ≥ n cells)
         hr=all (take in tree heights that are uncertain on steep terrain; without it they count as trees but match no height term)
-  words expand (forest, steep, giants, organic, remote, protected, changed …); unknown terms come back in ignored[], never an error.
+        heights compare in 0.5 m steps: 44.75 m rounds to 45 and passes ht>=45
+  words expand (forest, steep, giants = ht>=45, organic, remote, protected, changed …); unknown terms come back in ignored[], never an error.
   ht>=40 · d=wald,sl>=20,as=s+sw+se · n2k,scov>=50 · d=acker+gruen,sub=none · ver=forest_loss|loss>=2020 · hb>=12,rd>=250
   Fields (plane ext = extended; live catalogue with national histograms: GET /api/v1/ne/filter/fields):
 {FILTER_REF}

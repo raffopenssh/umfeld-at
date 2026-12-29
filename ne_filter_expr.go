@@ -303,7 +303,7 @@ func neFiltNorm(t string) string {
 }
 
 var neFiltWords = map[string]string{
-	"uncertain-heights": "hr=all", "tall-trees": "ht>=20", "giants": "ht>=40", "treeless": "ht=unk", "remote": "rem>=60", "central": "rem<=20", "sparse": "canopy<=25", "dense": "canopy>=75",
+	"uncertain-heights": "hr=all", "tall-trees": "ht>=20", "giants": "ht>=45", "treeless": "ht=unk", "remote": "rem>=60", "central": "rem<=20", "sparse": "canopy<=25", "dense": "canopy>=75",
 	"steep": "sl>=20", "flat": "sl<=3", "high": "el>=1500", "low": "el<=400",
 	"south-facing": "as=s+sw+se", "north-facing": "as=n+nw+ne",
 	"tall": "hb>=12", "built": "bn>=1", "unbuilt": "bn=0", "wooded": "canopy>=50", "open": "canopy<=10",
@@ -317,7 +317,7 @@ var neFiltPresets = [][2]string{
 	{"steep south-facing farmland", "d=acker+gruen,sl>=15,as=s+sw+se"},
 	{"tall structures outside settlements", "hb>=12,d=acker+gruen+wald+sonst"},
 	{"Natura 2000 land under subsidy claim", "n2k,scov>=50"},
-	{"tree giants (over 40 m)", "ht>=40"},
+	{"tree giants (45 m and more)", "ht>=45"},
 	{"remote forest, no road within 500 m", "d=wald,remote,rd>=500"},
 }
 

@@ -1386,6 +1386,13 @@ the same line, the same dial, the same clock words.
 | **Tallest near** | nothing in sight for 1.5 s → the line offers `● tallest near · 30 m tall · 130 m SE ›`, a tap guides there. The **trees icon of the height scale** (accent while the finder runs) does it on demand: tallest within `SG_FAR` 250 m, again = 2nd, 3rd (≥ 20 m apart: no twin, no clump-mate), then off. The scale's height window / the filter apply; a tree arrived at is not offered again. The apex tiles the range reaches into are asked for (≤ 4, every 5 s) | `sgNear`, `sgTallGo`, `sgFar`, `sgAround`, `sgTallest` |
 | **Link** | `;to=lon,lat` after `;sight` (only then). Read: the guide waits for the reader's pin like the rest of the finder | `sgLinkTo`, `applyHash` |
 
+**Uncertain heights in the finder (2026-12-29).** The ring switch at the end of the height scale (`unc.on`) counts here
+too, and the line says the same thing the ring's colour says (`sgHt`, `sgCol`, flag `ur`): off = grey, `tree, height
+uncertain`, never offered as tallest; on = height colour and `52 m, uncertain` in all three lines (in sight, guide,
+tallest near). `G.h` keeps the figure either way, so a flip re-words a running guide without choosing another tree;
+`sgNear`'s memo key holds the switch and `sgTallGo` starts again at the tallest after a flip. Soak: *finder: the
+uncertain-heights switch…*.
+
 Not in the find box (considered, 2026-11-30): the find box answers names typed; "tallest near" has no name to type
 and depends on a pinned position — a row there would be a mode in a list of places.
 Hooks: `neGlyph.guide(lon,lat)` · `guide('tallest')` · `guide(null)`; `sight().guide` `{lon,lat,h,src,at,arrived,d,line}`,

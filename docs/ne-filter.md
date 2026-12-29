@@ -943,3 +943,11 @@ the sample stay as they are, a new rule needs no rebuild and no download.
 - Page: one grey (`AP_UNC`, `neTrsUncertain`), thin and faint: rings are hairlines, cells 40 % ink. Switch on = height
   colours (sheet tiles `x=pu|lu|du`, `neTrsMode`); the card says *height uncertain (steep
   terrain)*, shows the LiDAR figure as a measurement, and *height is right* reports to the peer (`trHiOk`).
+
+## Giants = 45 m and more (2026-12-29)
+
+- Word `giants` and the preset *tree giants (45 m and more)* are `ht>=45` (was 40). Links hold the canonical term, so old ones keep 40.
+- Heights are compared in 0.5 m steps: 44.75 m rounds to 45 and is in. The chip stays `≥ 45 m`; only the card of
+  a tree whose own figure lies outside the window it passed says so: *counts as 45 m* (`apAs`).
+- Height scale: `ts.lo` may stand at `TS_MAX` while nothing limits above (`tsLoMax`) — one pin (`.glyph-ts.top`), the
+  end of the ramp behind it stays lit. Before, two pins lay on each other there and the upper one, which could not move, took the drag.
