@@ -68,7 +68,7 @@ const neGlyphSightCSS = `
 .glyph-tip .tsh .sgo .go,.glyph-sg .go{margin-left:.55em;color:var(--mut);opacity:.8}
 .glyph-tip .tsh .sgo .k{display:inline-block;width:.72em;height:.72em;margin-right:.45em;vertical-align:-.04em;border-radius:50%;border:2px solid currentColor;box-sizing:border-box}.glyph-tip .tsh .sgo b{color:var(--fg);font-weight:600}
 /* the finder (svg.sgf, sgStage): the photo is the ground the reader compares with — the heights veil and the land-use fills step almost out of it; the rings carry the data */
-svg.glyph.sgf.v-ortho .hi .thg{fill-opacity:.1}svg.glyph.sgf.v-ortho .hi .b,svg.glyph.sgf.v-ortho .hi .ov-obs{--otf:.16}
+svg.glyph.sgf.v-ortho .hi .thg{opacity:.1}svg.glyph.sgf.v-ortho .hi .b,svg.glyph.sgf.v-ortho .hi .ov-obs{--otf:.16}
 /* a folded card keeps the sight line: the one thing read while walking */
 figure.glyph .glyph-tip.min.sgv>div>.lg12{display:block!important;margin-top:.35em;padding-top:0;border-top:0}figure.glyph .glyph-tip.min.sgv>div>.lg12>*:not(.tsh){display:none!important}figure.glyph .glyph-tip.min.sgv>div>.lg12>.tsh{display:flex!important;margin-top:0;padding-right:0}figure.glyph .glyph-tip.min.sgv .tsh.sg .l1{display:none}/* folded, the line has the row to itself: height, distance and hour fit a 360 px phone */.glyph-sg:active{transform:scale(.98)}
 /* the guide (sg.G): the chosen tree keeps its ring (a second hairline ring = chosen, not merely in sight), a hairline runs from the dot to it, the line keeps the sight mode's dial and clock words, distance and hour first; × ends it */

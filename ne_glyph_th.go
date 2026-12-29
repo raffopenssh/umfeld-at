@@ -88,8 +88,8 @@ var neGlyphThCSS = `
 @media(prefers-reduced-motion:reduce){.glyph-view .gv-tree.hold::after,.glyph-view .gv-tree.thp svg{animation:none}}
 figure.glyph{` + neGlyphThVars(&neGlyphThRampL) + `}figure.glyph.th-dk{` + neGlyphThVars(&neGlyphThRamp) + `}
 .glyph-tip .g-th0,.glyph-peek .g-th0{fill:var(--th0)}.glyph-tip .g-th1,.glyph-peek .g-th1{fill:var(--th1)}.glyph-tip .g-th2,.glyph-peek .g-th2{fill:var(--th2)}.glyph-tip .g-th3,.glyph-peek .g-th3{fill:var(--th3)}.glyph-tip .g-th4,.glyph-peek .g-th4{fill:var(--th4)}
-/* the ground steps back INTO THE PAGE (light or dark), inside Austria only */svg.glyph .thg{fill:var(--bg,#fafaf7);fill-opacity:.8;stroke:none;pointer-events:none}
-/* over the photo: the same page-colour veil, thinner — the photo stays to orient by */svg.glyph.v-ortho .hi .thg{fill-opacity:.55}
+/* the ground steps back INTO THE PAGE (light or dark), inside Austria only */svg.glyph .thg{fill:var(--bg,#fafaf7);opacity:.8;stroke:none;pointer-events:none}/* cells are kept by their centre, so the outermost stick out over the border by up to half a cell: the veil takes them in, or they line it in full colour. Opacity on the whole path: rim and face are one tone */svg.glyph .hi .thg{stroke:var(--bg,#fafaf7);stroke-width:.7;stroke-linejoin:round}
+/* over the photo: the same page-colour veil, thinner — the photo stays to orient by */svg.glyph.v-ortho .hi .thg{opacity:.55;stroke-width:.4}
 /* a hint has the bottom edge to itself: the trees chip steps out while it speaks (and the hint is opaque and on top where :has is missing) */.glyph-hint{z-index:6;max-width:calc(100% - 16px);box-sizing:border-box}.glyph-main:has(.glyph-hint.on) .glyph-trn{opacity:0!important;transition:opacity .2s}
 svg.glyph .tro .co{display:none}svg.glyph .tro.cz .co{display:inline}
 .glyph-hint svg.thk{width:1.05em;height:1.05em;vertical-align:-.18em;margin:0 .25em 0 .1em}

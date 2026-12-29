@@ -233,6 +233,8 @@ func neHMFetchFor(L neGlyphLOD, w, s, e, n float64, wait time.Duration) {
 	wg.Wait()
 }
 
+const neHMFirstWait = 40 * time.Millisecond // enough for the disk, not for the peer
+
 var neHMTiles, neHMTilePend atomic.Int64
 
 // neHMServe — GET glyph/tile?…&v=tree&x=m|n. Kept under the peer's generation once every cell in it is its own.
@@ -283,7 +285,9 @@ func neHMServe(w http.ResponseWriter, r *http.Request, L neGlyphLOD, lod, i, j i
 	}
 	defer leaveQ()
 	t0 := time.Now()
-	wait := neTrsFirstWait
+	// Coarse first: what is in memory or on disk is painted at once, a block still at the peer from the res-10
+	// table; the page asks again (late=1) and the fine cells swap in.
+	wait := neHMFirstWait
 	if r.URL.Query().Get("late") == "1" {
 		wait = 2500 * time.Millisecond
 	}

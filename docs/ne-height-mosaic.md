@@ -32,6 +32,7 @@ filter plane, tiles, cards and exports all carry finished values.
   Never fetched per tile.
 - **Res 11** in 0.1° blocks on demand (`neHMBlockGet`): 48 MB LRU, the peer's gzip body on disk, keyed by
   generation. Missing block → the res-10 value stands in, the answer is `pend`/`late`, `no-store`, and the page asks again.
+  Coarse first: the first ask waits `neHMFirstWait` (40 ms: the disk, not the peer), the page's `late=1` asks follow at once.
 - `neHMKey()` (generation + method) is part of every key that depends on the values.
 - debug/inflight: `ne_height_mosaic`.
 
@@ -56,7 +57,8 @@ Right-click, shift-click and `h` stay heights. `setTreeC(0|1|2)` is the one swit
 `state().treeMosaic`.
 
 **Scale pill**: on this view it runs from a quarter to four times the usual value; the two pins write the `mix` term.
-**Legend**: the classes in view as a bar; a tap on alike / mixed filters. **Cards**: cell (`mosaic` in
+**Legend**: the five classes in view as a bar, three named shares (alike, usual, mixed; a tap filters) and the same three for all of
+Austria (`HM_AT`, res-10 table by share) as the yardstick; a tile counts for the part of it in view. **Cards**: cell (`mosaic` in
 `glyph/cell`), hexagon, unit (`glyph/trees?mosaic=1&u=`).
 
 ## Filter (`ne_tree_mosaic_filt.go`)

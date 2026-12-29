@@ -89,6 +89,9 @@ func hmTestNat(t *testing.T, lon, lat, lg float64) *neHMNat {
 }
 
 func hmTestUse(t *testing.T, nat *neHMNat) {
+	if err := neGlyphLoadFrame(); err != nil {
+		t.Fatal(err)
+	}
 	old := neHMState.cur.Swap(nat)
 	t.Cleanup(func() { neHMState.cur.Store(old) })
 }
@@ -178,7 +181,7 @@ func TestHMZeroNullYear(t *testing.T) {
 	}
 	nx, ny := neGlyphProj(neCellCentre(nb))
 	if img.ColorIndexAt(int((nx-g.x0)*L.px), int((ny-g.y0)*L.px)) == 0 {
-		t.Error("0.00 left no ink")
+		t.Errorf("0.00 left no ink: at %.1f %.1f of %d %d, m %+v", (nx-g.x0)*L.px, (ny-g.y0)*L.px, g.pw, g.ph, m)
 	}
 }
 
