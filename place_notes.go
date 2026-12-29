@@ -4,6 +4,7 @@
 //	POST /api/v1/notes            suggest: one note, {"notes":[…]} or a GeoJSON FeatureCollection → 202, a receipt
 //	GET  /api/v1/notes?bbox=|id=|lon=&lat=[&radius=]|n=   what is published (json | geojson); n= with its versions
 //	POST /api/v1/notes/mine       the sender's side: {"receipt":…} or an issued key in the header → state, withdraw
+//	GET  /api/v1/notes/sources    the source list behind the short names in `source` (place_sources.go)
 //	     /api/v1/notes/review     PRIVATE tier: list · approve · edit · reject (scripts/notes is the client)
 //
 // Privacy. A row is the text, the anchor, a DAY and the sha256 of a random receipt that only the sender's
@@ -51,7 +52,8 @@ import (
 )
 
 const (
-	placeNoteTextMax    = 1500
+	placeNoteTextMax    = 1500 // without the [source] brackets …
+	placeNoteRawMax     = 3000 // … and with them
 	placeNoteTextMin    = 8
 	placeNoteSourceMax  = 400
 	placeNoteTitleMax   = 80
@@ -70,22 +72,24 @@ const (
 var placeNotesPath = "data/place_notes.db"
 
 type placeNote struct {
-	N        int64   `json:"n"`
-	TopoID   string  `json:"id,omitempty"`   // BEV GLOBALID; "" = a bare coordinate
-	Name     string  `json:"name,omitempty"` // the toponym's name
-	Title    string  `json:"title,omitempty"`
-	Lon      float64 `json:"lon"`
-	Lat      float64 `json:"lat"`
-	Near     string  `json:"near,omitempty"` // bare coordinate: the nearest official name
-	Text     string  `json:"text"`
-	Source   string  `json:"source,omitempty"`
-	Lang     string  `json:"lang,omitempty"`
-	Since    string  `json:"since,omitempty"`    // day of first publication
-	Rev      int     `json:"rev,omitempty"`      // version, from 1; 0 = never published
-	Changed  string  `json:"changed,omitempty"`  // day this version was published, from version 2 on
-	Why      string  `json:"why,omitempty"`      // what this version changed, in the words of who changed it
-	Replaces int64   `json:"replaces,omitempty"` // a waiting correction: the number of the note it is for
-	Row      uint32  `json:"row,omitempty"`      // the toponym in the live index (= /toponyms/view row), 0 = none
+	N        int64       `json:"n"`
+	TopoID   string      `json:"id,omitempty"`   // BEV GLOBALID; "" = a bare coordinate
+	Name     string      `json:"name,omitempty"` // the toponym's name
+	Title    string      `json:"title,omitempty"`
+	Lon      float64     `json:"lon"`
+	Lat      float64     `json:"lat"`
+	Near     string      `json:"near,omitempty"` // bare coordinate: the nearest official name
+	Text     string      `json:"text"`
+	Source   string      `json:"source,omitempty"`  // the line as written …
+	Sources  []placeCite `json:"sources,omitempty"` // … and all the note names, short names resolved (place_sources.go)
+	Parts    []placePart `json:"parts,omitempty"`   // the text cut at its [source] brackets, only where it has some
+	Lang     string      `json:"lang,omitempty"`
+	Since    string      `json:"since,omitempty"`    // day of first publication
+	Rev      int         `json:"rev,omitempty"`      // version, from 1; 0 = never published
+	Changed  string      `json:"changed,omitempty"`  // day this version was published, from version 2 on
+	Why      string      `json:"why,omitempty"`      // what this version changed, in the words of who changed it
+	Replaces int64       `json:"replaces,omitempty"` // a waiting correction: the number of the note it is for
+	Row      uint32      `json:"row,omitempty"`      // the toponym in the live index (= /toponyms/view row), 0 = none
 	status   string
 	day, via string
 	acct     string
@@ -98,8 +102,9 @@ var placeNotes struct {
 	sync.RWMutex
 	db    *sql.DB
 	pub   []placeNote
-	byID  map[string][]int // toponym id → pub
-	byRow map[uint32]uint8 // toponym rowid → number of notes (the names layer)
+	byID  map[string][]int        // toponym id → pub
+	byRow map[uint32]uint8        // toponym rowid → number of notes (the names layer)
+	src   map[string]*placeSource // the published source list, replaced whole (place_sources.go)
 	pend  int
 	bytes int
 	wmu   sync.Mutex // writers one at a time: caps and duplicates are checked before the insert
@@ -164,11 +169,11 @@ func placeNoteSplit(s string) (text, source string) {
 
 // placeNoteRefuse — why a text is not taken at all ("" = it is): the public must not read a person's contact here.
 func placeNoteRefuse(n *placeNote) string {
-	c := utf8.RuneCountInString
+	c, bare := utf8.RuneCountInString, placeBare(n.Text)
 	switch {
-	case c(n.Text) < placeNoteTextMin:
+	case c(bare) < placeNoteTextMin:
 		return "text: a sentence, at least " + strconv.Itoa(placeNoteTextMin) + " characters"
-	case c(n.Text) > placeNoteTextMax:
+	case c(bare) > placeNoteTextMax || c(n.Text) > placeNoteRawMax:
 		return "text: ≤ " + strconv.Itoa(placeNoteTextMax) + " characters"
 	case c(n.Source) > placeNoteSourceMax:
 		return "source: ≤ " + strconv.Itoa(placeNoteSourceMax) + " characters"
@@ -178,8 +183,8 @@ func placeNoteRefuse(n *placeNote) string {
 		return "why: ≤ " + strconv.Itoa(placeNoteWhyMax) + " characters"
 	case n.Lang != "" && !placeNoteLangRe.MatchString(n.Lang):
 		return "lang: a two- or three-letter code"
-	case placeNoteURLRe.MatchString(n.Text + " " + n.Title + " " + n.Why):
-		return "links belong in source, not in text"
+	case placeNoteURLRe.MatchString(bare + " " + n.Title + " " + n.Why):
+		return "links belong in source (or in [brackets] behind the sentence), not in text"
 	}
 	all := n.Title + "\n" + n.Text + "\n" + n.Source + "\n" + n.Why
 	if placeNoteMailRe.MatchString(all) || placeNoteTelRe.MatchString(all) {
@@ -204,7 +209,7 @@ func placeNoteFlags(n *placeNote) []string {
 	if placeNoteURLRe.MatchString(n.Source) {
 		f = append(f, "link in source")
 	}
-	if n.Source == "" {
+	if n.Source == "" && placeBare(n.Text) == n.Text {
 		f = append(f, "no source")
 	}
 	if n.TopoID != "" && n.Row == 0 {
@@ -245,6 +250,7 @@ func placeNotesOpenLocked() (*sql.DB, error) {
 		`CREATE INDEX IF NOT EXISTS notes_receipt ON notes(receipt)`,
 		`CREATE INDEX IF NOT EXISTS notes_acct ON notes(acct) WHERE acct <> ''`,
 		`CREATE INDEX IF NOT EXISTS notes_topo ON notes(topo_id)`,
+		placeSrcSchema,
 	} {
 		if _, err := db.Exec(s); err != nil {
 			db.Close()
@@ -424,11 +430,32 @@ func PlaceNotesReload() {
 		return
 	}
 	placeBind(pub)
+	src, err := placeSrcRead(db)
+	if err != nil {
+		log.Printf("📝 notes: sources: %v", err)
+		return
+	}
+	placeSrcSweep(db, src)
+	listed := map[string]*placeSource{}
+	for k, s := range src {
+		if !s.wait {
+			listed[k] = s
+		}
+	}
 	pend := 0
 	_ = db.QueryRow(`SELECT COUNT(*) FROM notes WHERE status='pending'`).Scan(&pend)
 	byID, byRow, size := map[string][]int{}, map[uint32]uint8{}, 0
+	for _, s := range listed {
+		size += len(s.Cite) + len(s.Short) + 200
+	}
+	get := placeSrcAll(listed)
 	for i := range pub {
 		n := &pub[i]
+		placeResolve(n, get)
+		if n.Parts != nil {
+			size += len(n.Text) + 60*len(n.Parts)
+		}
+		size += 100 * len(n.Sources) // the strings are the list's
 		size += len(n.Text) + len(n.Source) + len(n.Name) + len(n.Title) + len(n.Near) + len(n.Why) + 340
 		if n.TopoID == "" {
 			continue
@@ -439,7 +466,7 @@ func PlaceNotesReload() {
 		}
 	}
 	placeNotes.Lock()
-	placeNotes.pub, placeNotes.byID, placeNotes.byRow, placeNotes.pend, placeNotes.bytes = pub, byID, byRow, pend, size
+	placeNotes.pub, placeNotes.byID, placeNotes.byRow, placeNotes.pend, placeNotes.bytes, placeNotes.src = pub, byID, byRow, pend, size, listed
 	placeNotes.Unlock()
 }
 
@@ -471,7 +498,7 @@ func placeNotesFor(id string) []placeNote {
 func PlaceNotesStats() map[string]interface{} {
 	placeNotes.RLock()
 	defer placeNotes.RUnlock()
-	return map[string]interface{}{"published": len(placeNotes.pub), "pending": placeNotes.pend, "bytes": placeNotes.bytes, "max": placeNotePubMax}
+	return map[string]interface{}{"published": len(placeNotes.pub), "pending": placeNotes.pend, "sources": len(placeNotes.src), "bytes": placeNotes.bytes, "max": placeNotePubMax}
 }
 
 // placeNearest — the closest live official name and its distance in metres.
@@ -546,22 +573,22 @@ var placeReceiptRe = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
 // ── suggest ──
 
 type placeIn struct {
-	ID       string   `json:"id"`
-	BevID    string   `json:"bev_id"`
-	Name     string   `json:"name"`
-	Title    string   `json:"title"`
-	Lon      *float64 `json:"lon"`
-	Lat      *float64 `json:"lat"`
-	Text     string   `json:"text"`
-	Note     string   `json:"note"`
-	History  string   `json:"history"`
-	Source   string   `json:"source"`
-	Sources  string   `json:"sources"`
-	Lang     string   `json:"lang"`
-	Language string   `json:"language"`
-	Replaces int64    `json:"replaces"`
-	Rev      int      `json:"rev"`
-	Why      string   `json:"why"`
+	ID       string          `json:"id"`
+	BevID    string          `json:"bev_id"`
+	Name     string          `json:"name"`
+	Title    string          `json:"title"`
+	Lon      *float64        `json:"lon"`
+	Lat      *float64        `json:"lat"`
+	Text     string          `json:"text"`
+	Note     string          `json:"note"`
+	History  string          `json:"history"`
+	Source   string          `json:"source"`
+	Sources  json.RawMessage `json:"sources"` // the same line as an array; an object = the source list, read by placeNoteParse
+	Lang     string          `json:"lang"`
+	Language string          `json:"language"`
+	Replaces int64           `json:"replaces"`
+	Rev      int             `json:"rev"`
+	Why      string          `json:"why"`
 }
 
 func placeFirst(s ...string) string {
@@ -574,7 +601,7 @@ func placeFirst(s ...string) string {
 }
 
 // placeNoteParse — a note, {"notes":[…]} or a FeatureCollection of points → items.
-func placeNoteParse(raw []byte) (items []placeIn, match placeMatch, why string, err error) {
+func placeNoteParse(raw []byte) (items []placeIn, src map[string]*placeSource, match placeMatch, why string, err error) {
 	var env struct {
 		Type     string            `json:"type"`
 		Notes    []json.RawMessage `json:"notes"`
@@ -589,18 +616,23 @@ func placeNoteParse(raw []byte) (items []placeIn, match placeMatch, why string, 
 		Match bool   `json:"match"`
 		Dry   bool   `json:"dry"`
 		Why   string `json:"why"`
+
+		Sources json.RawMessage `json:"sources"`
 	}
 	if err = json.Unmarshal(raw, &env); err != nil {
-		return nil, match, "", errors.New("body must be JSON: a note, {\"notes\":[…]} or a GeoJSON FeatureCollection")
+		return nil, nil, match, "", errors.New("body must be JSON: a note, {\"notes\":[…]} or a GeoJSON FeatureCollection")
 	}
 	match, why = placeMatch{env.Match, env.Dry}, env.Why
+	if src, err = placeSrcParse(env.Sources); err != nil {
+		return nil, nil, match, "", err
+	}
 	switch {
 	case env.Type == "FeatureCollection":
 		for i, f := range env.Features {
 			var it placeIn
 			if len(f.Properties) > 0 {
 				if e := json.Unmarshal(f.Properties, &it); e != nil {
-					return nil, match, "", fmt.Errorf("features[%d].properties: id, name, title, text, source, lang are strings", i)
+					return nil, nil, match, "", fmt.Errorf("features[%d].properties: id, name, title, text, source, lang are strings", i)
 				}
 			}
 			if it.ID == "" && it.BevID == "" {
@@ -612,7 +644,7 @@ func placeNoteParse(raw []byte) (items []placeIn, match placeMatch, why string, 
 			if f.Geometry != nil {
 				var c []float64
 				if f.Geometry.Type != "Point" || json.Unmarshal(f.Geometry.Coordinates, &c) != nil || len(c) < 2 {
-					return nil, match, "", fmt.Errorf("features[%d]: geometry must be a Point", i)
+					return nil, nil, match, "", fmt.Errorf("features[%d]: geometry must be a Point", i)
 				}
 				it.Lon, it.Lat = &c[0], &c[1]
 			}
@@ -622,18 +654,18 @@ func placeNoteParse(raw []byte) (items []placeIn, match placeMatch, why string, 
 		for i, b := range env.Notes {
 			var it placeIn
 			if e := json.Unmarshal(b, &it); e != nil {
-				return nil, match, "", fmt.Errorf("notes[%d]: %v", i, e)
+				return nil, nil, match, "", fmt.Errorf("notes[%d]: %v", i, e)
 			}
 			items = append(items, it)
 		}
 	default:
 		var it placeIn
 		if e := json.Unmarshal(raw, &it); e != nil {
-			return nil, match, "", errors.New("id, name, title, text, source, lang are strings; lon, lat are numbers")
+			return nil, nil, match, "", errors.New("id, name, title, text, source, lang are strings; lon, lat are numbers")
 		}
 		items = []placeIn{it}
 	}
-	return items, match, why, nil
+	return items, src, match, why, nil
 }
 
 type placeOut struct {
@@ -642,6 +674,7 @@ type placeOut struct {
 	Name  string `json:"name,omitempty"`
 	State string `json:"state"` // waiting · published · replaced · known (the same words are here already) · refused
 	Error string `json:"error,omitempty"`
+	Hint  string `json:"hint,omitempty"` // taken, but a reader could not tell what a short name stands for
 
 	Replaces int64      `json:"replaces,omitempty"`
 	Now      *placeNote `json:"now,omitempty"` // match mode: what the note says today …
@@ -686,7 +719,7 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "body too large (≤ 1 MB)", http.StatusRequestEntityTooLarge)
 		return
 	}
-	items, match, why, err := placeNoteParse(raw)
+	items, src, match, why, err := placeNoteParse(raw)
 	if err != nil {
 		apiError(w, err.Error(), 400)
 		return
@@ -702,7 +735,7 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 	}
 	who := placeNoteWho(r)
 	if !who.priv {
-		match = placeMatch{}
+		match.on = false // a dry run is for everybody
 	}
 	if why != "" {
 		for i := range items {
@@ -749,6 +782,24 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	have, err := placeSrcRead(db)
+	if err != nil {
+		apiError(w, "notes are not available right now", http.StatusServiceUnavailable)
+		return
+	}
+	if bad := placeSrcClash(have, src); bad != "" {
+		apiError(w, bad, 400)
+		return
+	}
+	for k, s := range src {
+		if have[k] == nil {
+			have[k] = s
+		}
+	}
+	if len(have) > placeSrcMax {
+		apiError(w, "the source list is full — write the citation into source instead", http.StatusServiceUnavailable)
+		return
+	}
 	var pendAll, pendAnon int
 	_ = db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(acct=''),0) FROM notes WHERE status='pending'`).Scan(&pendAll, &pendAnon)
 	if !who.priv && (pendAll+len(items) > placeNotePendAll || who.acct == "" && pendAnon+len(items) > placeNotePendAnon) {
@@ -762,7 +813,7 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 			via = "page"
 		}
 	}
-	out, stored, err := placeNotesInsert(db, items, placeNoteHash(receipt), who.acct, via, match)
+	out, stored, err := placeNotesInsert(db, items, placeNoteHash(receipt), who.acct, via, match, src, have)
 	if err != nil {
 		log.Printf("📝 notes: write failed") // the error may quote a value
 		apiError(w, "could not be stored — nothing was kept, please try again", 500)
@@ -776,6 +827,9 @@ func handlePlaceNotesPost(w http.ResponseWriter, r *http.Request) {
 		log.Printf("📝 notes: +%d (%s), %d wait for review", stored, via, pend)
 	} else {
 		receipt = ""
+	}
+	if match.dry {
+		w.Header().Set("X-Dry-Run", "1")
 	}
 	placeNoteAnswer(w, who, receipt, out)
 }
@@ -814,7 +868,7 @@ func placeNoteAnswer(w http.ResponseWriter, who placeWho, receipt string, out []
 	writeJSON(w, code, m)
 }
 
-func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string, match placeMatch) ([]placeOut, int, error) {
+func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string, match placeMatch, src, have map[string]*placeSource) ([]placeOut, int, error) {
 	var ids []string
 	for _, it := range items {
 		if id := placeTopoID(placeFirst(it.ID, it.BevID)); id != "" {
@@ -835,7 +889,7 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 	notes := make([]placeNote, len(items))
 	for i, it := range items {
 		n := placeNote{TopoID: placeTopoID(placeFirst(it.ID, it.BevID)), Title: placeNoteClean(it.Title), Text: placeNoteClean(placeFirst(it.Text, it.Note, it.History)),
-			Source: placeNoteClean(placeFirst(it.Source, it.Sources)), Lang: strings.ToLower(strings.TrimSpace(placeFirst(it.Lang, it.Language))),
+			Source: placeNoteClean(placeFirst(it.Source, placeSrcLine(it.Sources))), Lang: strings.ToLower(strings.TrimSpace(placeFirst(it.Lang, it.Language))),
 			Why: placeNoteClean(it.Why), Replaces: it.Replaces, base: it.Rev}
 		if n.Source == "" {
 			n.Text, n.Source = placeNoteSplit(n.Text)
@@ -883,6 +937,8 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 		out[i] = placeOut{ID: n.TopoID, Name: placeFirst(n.Name, n.Title), State: "waiting", Replaces: n.Replaces}
 		if bad != "" {
 			out[i].State, out[i].Error = "refused", bad
+		} else if odd := placeSrcOdd(placeCiteLine(&n, placeSrcAll(have)), placeSrcAll(have)); len(odd) > 0 {
+			out[i].Hint = "not in the source list: " + strings.Join(odd, ", ") + " — define it in \"sources\", or write it out"
 		}
 		notes[i] = n
 	}
@@ -971,6 +1027,20 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 	if _, err := tx.Exec(`UPDATE notes SET head=n WHERE head=0`); err != nil {
 		return nil, 0, err
 	}
+	if len(src) > 0 { // new sources: those a note that was stored names, nothing else
+		for i := range notes {
+			if out[i].State != "waiting" {
+				continue
+			}
+			for _, c := range placeCites(placeCiteLine(&notes[i], placeSrcAll(have)), placeSrcAll(have)) {
+				if s := src[c.Key]; s != nil {
+					if _, err := tx.Exec(`INSERT OR IGNORE INTO sources(key,cite,short,pdf) VALUES(?,?,?,?)`, s.Key, s.Cite, s.short, s.PDF); err != nil {
+						return nil, 0, err
+					}
+				}
+			}
+		}
+	}
 	return out, stored, tx.Commit()
 }
 
@@ -1047,7 +1117,7 @@ func placeNotesMatch(db *sql.DB, notes []placeNote, out []placeOut, current map[
 			continue // a text that was replaced already is known, not a correction back
 		}
 		for _, c := range at[key(&notes[i])] {
-			if s := placeAlike(c.Text, notes[i].Text); s >= 0.5 {
+			if s := placeAlike(placeBare(c.Text), placeBare(notes[i].Text)); s >= 0.5 {
 				if c.Text == notes[i].Text {
 					s = 2
 				}
@@ -1358,8 +1428,12 @@ func handlePlaceNotesMine(w http.ResponseWriter, r *http.Request) {
 		placeNote
 		State string `json:"state"`
 	}
+	placeNotes.RLock()
+	src := placeNotes.src
+	placeNotes.RUnlock()
 	out := make([]row, len(ns))
 	for i, n := range ns {
+		placeResolve(&n, placeSrcAll(src))
 		out[i] = row{placeNote: n, State: placeState(n.status)}
 	}
 	m := map[string]interface{}{"notes": out}
@@ -1402,6 +1476,11 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		placeBind(ns)
+		src, err := placeSrcRead(db)
+		if err != nil {
+			apiError(w, err.Error(), 500)
+			return
+		}
 		cur := map[int64]placeNote{}
 		placeNotes.RLock()
 		for i := range ns {
@@ -1427,7 +1506,16 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 		out := make([]row, len(ns))
 		for i := range ns {
 			n := ns[i]
+			placeResolve(&n, placeSrcAll(src))
 			out[i] = row{placeNote: n, Status: n.status, Day: n.day, Via: n.via, Account: n.acct != "", Flags: placeNoteFlags(&n)}
+			for _, c := range n.Sources {
+				if s := src[c.Key]; s != nil && s.wait {
+					out[i].Flags = append(out[i].Flags, "new source "+c.Key+": "+c.Cite)
+				}
+			}
+			for _, k := range placeSrcOdd(placeCiteLine(&n, placeSrcAll(src)), placeSrcAll(src)) {
+				out[i].Flags = append(out[i].Flags, "source not in the list: "+k)
+			}
 			if n.Replaces != 0 {
 				if c, ok := cur[n.Replaces]; !ok {
 					out[i].Flags = append(out[i].Flags, "the note it corrects is gone")
@@ -1540,6 +1628,7 @@ func handlePlaceNotesReview(w http.ResponseWriter, r *http.Request) {
 					done++
 				}
 			}
+			return placeSrcAdopt(tx, in.N)
 		case "reject":
 			for _, n := range in.N { // a correction alone, or the note of this number with everything that hangs on it
 				res, err := tx.Exec(`DELETE FROM notes WHERE head=? OR (n=? AND status='pending')`, n, n)
@@ -1607,5 +1696,6 @@ func placeNotesForget(id string) {
 func RegisterPlaceNotes(mux *http.ServeMux) {
 	mux.Handle("/api/v1/notes", apiMiddleware(handlePlaceNotes))
 	mux.Handle("/api/v1/notes/mine", apiMiddleware(handlePlaceNotesMine))
+	mux.Handle("/api/v1/notes/sources", apiMiddleware(handlePlaceSources))
 	mux.Handle("/api/v1/notes/review", apiMiddleware(handlePlaceNotesReview))
 }

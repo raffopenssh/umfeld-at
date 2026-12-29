@@ -19,8 +19,16 @@ live at once (browsers keep a map's answer for up to 2 minutes).
                                  a file into the queue. Sent again after corrections: what changed becomes a new
                                  version of its note, the rest is known. --dry shows the differences and writes
                                  nothing; --approve publishes what has no flag
+  notes sources                  the source list: short name, citation, how often cited; what is cited but not listed
+  notes sources set <key> "Author year. Title. Place" [--short S] [--pdf]
+                                 add or correct one: every note that names it shows it at once
+                                 (--pdf: page numbers count the PDF file)
+  notes sources rm <key>…        off the list; the notes keep the short name
+  notes sources import <file.json> [--pdf]       {"key": "citation" | {"cite":…, "short":…, "pdf":true}, …}
   notes export                   the published notes as GeoJSON, with number and version: edit it, import it
 
+A source for one sentence stands in brackets behind it: "Farmed since 1619 [AZ 7]." The source line is for the whole
+note. A file to import may bring its own list: "sources": {"AZ": "Author year. Title. Place"} beside the notes.
 <n> takes ranges: 12 14 20-31. `no source` alone is a hint, not a flag. --json for machines.
 """
 import difflib, json, os, re, subprocess, sys, tempfile, textwrap, urllib.error, urllib.request
@@ -212,6 +220,17 @@ def do_import(path, approve, dry, why):
     items = d.get("features") if d.get("type") == "FeatureCollection" else d.get("notes", [d])
     key = "features" if d.get("type") == "FeatureCollection" else "notes"
     published = {n["n"]: n for n in call("GET", "/review?status=approved")["notes"]}
+    # new short names travel with the notes that name them and go public with them; one that is listed already stays as it is
+    listed = {s["key"]: s["cite"] for s in call("GET", "/sources")["sources"]}
+    src = {}
+    for k, v in (d.get("sources") or {}).items() if isinstance(d.get("sources"), dict) else ():
+        c = " ".join((v if isinstance(v, str) else v.get("cite", "")).split())
+        if k not in listed:
+            src[k] = v
+        elif c != listed[k]:
+            print("source %s is listed as: %s\n    the file says: %s\n    (notes sources set %s … corrects it)" % (k, listed[k], c, k))
+    if len(src) > 500:
+        die("more than 500 new sources: notes sources import <file> first")
     send = []
     for it in items:  # from `notes export`: the number says which note it is, the version which one was edited
         p = dict(it.get("properties") or {}) if key == "features" else dict(it)
@@ -236,6 +255,8 @@ def do_import(path, approve, dry, why):
             body["why"] = why
         if key == "features":
             body["type"] = "FeatureCollection"
+        if src:
+            body["sources"] = src
         got += call("POST", "", body)["notes"]
     waiting = [g for g in got if g["state"] == "waiting"]
     for g in got:
@@ -254,6 +275,49 @@ def do_import(path, approve, dry, why):
     if approve and not dry:
         ok = [n["n"] for n in pending() if n["n"] in new and not flags(n)]
         print("%d published · %d wait for a look (notes)" % (act("approve", ok) if ok else 0, len(new) - len(ok)))
+
+
+def sources(a, js):
+    opt = {}
+    if "--pdf" in a:
+        a.remove("--pdf")
+        opt["pdf"] = True
+    if "--short" in a:
+        i = a.index("--short")
+        opt["short"] = a[i + 1] if len(a) > i + 1 else die("--short needs a value", 2)
+        del a[i:i + 2]
+    put = None
+    if a[:1] == ["set"] and len(a) == 3:
+        old = {s["key"]: s for s in call("GET", "/sources")["sources"]}.get(a[1], {})
+        keep = {"pdf": old.get("pdf", False)}
+        if old.get("custom_short"):
+            keep["short"] = old["short"]
+        put = {a[1]: {**keep, "cite": a[2], **opt}}
+    elif a[:1] == ["rm"] and len(a) > 1:
+        put = {k: None for k in a[1:]}
+    elif a[:1] == ["import"] and len(a) == 2:
+        d = json.load(open(a[1]))
+        d = d["sources"] if isinstance(d.get("sources"), dict) else d
+        put = {k: {**({"cite": v} if isinstance(v, str) else v), **opt} for k, v in d.items()}
+    elif a:
+        die("notes sources [set <key> \"citation\" | rm <key>… | import <file>]", 2)
+    if put is not None:
+        ks = list(put)
+        for i in range(0, len(ks), 500):
+            call("POST", "/sources", {"sources": {k: put[k] for k in ks[i:i + 500]}})
+        print("%d %s" % (len(ks), "off the list" if a[0] == "rm" else "listed"))
+        return
+    d = call("GET", "/sources")
+    if js:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return
+    for s in d["sources"]:
+        print("%-10s %4d  %-32s %s%s%s" % (s["key"], s["notes"], s["short"], s["cite"], " [pdf pages]" if s.get("pdf") else "", " [waits with its note]" if s.get("waits") else ""))
+    print("%d sources" % d["total"])
+    if d.get("unlisted"):
+        print("cited but not listed (notes sources set <key> …):")
+        for k, ns in sorted(d["unlisted"].items(), key=lambda x: -len(x[1])):
+            print("  %-10s in %s" % (k, " ".join("#%d" % n for n in ns[:8]) + (" … %d" % len(ns) if len(ns) > 8 else "")))
 
 
 def main():
@@ -304,6 +368,8 @@ def main():
         history(n[0])
     elif cmd == "review":
         review()
+    elif cmd == "sources":
+        sources(rest, js)
     elif cmd == "import" and rest:
         why = ""
         if "--why" in rest:
@@ -314,7 +380,8 @@ def main():
     elif cmd == "export":
         ns = call("GET", "/review?status=approved")["notes"]
         keep = ("n", "id", "name", "title", "near", "text", "source", "lang", "since", "rev", "changed", "why")
-        print(json.dumps({"type": "FeatureCollection", "license": "CC-BY-4.0", "features": [
+        print(json.dumps({"type": "FeatureCollection", "license": "CC-BY-4.0", "sources": {
+            s["key"]: {k: s[k] for k in ("cite", "short", "pdf") if s.get(k) and (k != "short" or s.get("custom_short"))} for s in call("GET", "/sources")["sources"] if not s.get("waits")}, "features": [
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [n["lon"], n["lat"]]}, "properties": {k: n[k] for k in keep if k in n}} for n in ns]}, ensure_ascii=False, indent=1))
     else:
         die("unknown command — notes --help", 2)
