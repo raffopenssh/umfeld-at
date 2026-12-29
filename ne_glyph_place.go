@@ -5,8 +5,8 @@ package main
 // What is there already does the work: the names layer, the cell card, the tree card's note editor, the
 // outbox. This adds
 //
-//   - a small accent dot behind a name that has a note, and a dot of the same kind where a note sits on a
-//     bare coordinate (full resolution);
+//   - a small accent dot behind every drawn name that has a note, and — only while the names layer is on —
+//     a dot of the same kind where a note sits on a bare coordinate (full resolution);
 //
 //   - a name on the map — of the names layer or a spike's label — is a target: tap / click pins the cell the name stands on and the card says what the
 //     place is, the note clamped to a few lines, its sources quiet underneath. Hover peeks (desktop);
@@ -138,8 +138,10 @@ function nbTopic(b){nb.tf=nb.tf===b?0:b;if(!nb.fp){nb.fp=document.createElement(
 function nbMine(a){var k=nbKey(a);return nb.my.filter(function(m){return m.k===k})}
 
 /* ── the map: dots for the notes on bare spots (the names carry their own), a ring for what this device sent and waits, a fine ring at the spot a card or an editor speaks of ── */
+/* a note on a bare spot has no name to stand behind: its dot belongs to the names layer (signpost on). A name that is drawn, whoever drew it, always carries its own dot (hotNd) */
+function nbBareOn(){return hi.on&&tn.on&&tnCan()}
 function nbPaint(){if(!proj)return;var o='',cw=svgRect().width||W,ppu=cw/vb.w,dp=hotDp(ppu),R=function(p,r,c,w){return'<circle'+(c?' class="'+c+'"':'')+' cx="'+p.x.toFixed(dp)+'" cy="'+p.y.toFixed(dp)+'" r="'+(r/ppu).toFixed(dp+1)+'" stroke-width="'+(w/ppu).toFixed(dp+1)+'"/>'},ins=function(p){return p.x>=vb.x&&p.x<=vb.x+vb.w&&p.y>=vb.y&&p.y<=vb.y+vb.h},n=0;
- if(hi.on){(nb.l||[]).forEach(function(p){if(!p.id&&ins(p)&&(!nb.tf||nbTm(p.topics)&nb.tf)&&n++<200)o+=R(p,3.6,'',1.6)});nb.my.forEach(function(m){if(!m.row&&!m.pub&&proj){var q=xyOf(m.lon,m.lat);q={x:q[0],y:q[1]};if(ins(q))o+=R(q,3.6,'my',1.4)}});var a=nb.ed&&nb.ed.a;if(a&&!a.row)o+=R(a,7,'at',1.3);var sp=a||nb.at;if(sp&&!sp.row&&(a||nbOn())){var my=Math.abs(xyOf(sp.lon,sp.lat+.01)[1]-xyOf(sp.lon,sp.lat)[1])/1113.2;/* frame units per metre */nbNotes(sp).slice(0,1).forEach(function(q){[['ar',q.radius_m],['ac',q.acc_m]].forEach(function(z){var u=(z[1]||0)*my*ppu;if(u>7&&u<6*cw)o+=R(sp,u,z[0],1.2)})})}}
+ if(hi.on){if(nbBareOn()){(nb.l||[]).forEach(function(p){if(!p.id&&ins(p)&&(!nb.tf||nbTm(p.topics)&nb.tf)&&n++<200)o+=R(p,3.6,'',1.6)});nb.my.forEach(function(m){if(!m.row&&!m.pub&&proj){var q=xyOf(m.lon,m.lat);q={x:q[0],y:q[1]};if(ins(q))o+=R(q,3.6,'my',1.4)}})}var a=nb.ed&&nb.ed.a;if(a&&!a.row)o+=R(a,7,'at',1.3);var sp=a||nb.at;if(sp&&!sp.row&&(a||nbOn())){if(!a&&!nbBareOn())o+=R(sp,3.6,'',1.6)/* the spot a card speaks of keeps its dot */;var my=Math.abs(xyOf(sp.lon,sp.lat+.01)[1]-xyOf(sp.lon,sp.lat)[1])/1113.2;/* frame units per metre */nbNotes(sp).slice(0,1).forEach(function(q){[['ar',q.radius_m],['ac',q.acc_m]].forEach(function(z){var u=(z[1]||0)*my*ppu;if(u>7&&u<6*cw)o+=R(sp,u,z[0],1.2)})})}}
  if(o===nb.gk&&(!o||nb.g&&nb.g.parentNode===svg))return;if(!nb.g){if(!o)return;nb.g=document.createElementNS('http://www.w3.org/2000/svg','g');nb.g.setAttribute('class','nbg')}if(nb.g.parentNode!==svg)svg.appendChild(nb.g);nb.g.innerHTML=o;nb.gk=o}
 
 /* ── hit test: the names as they are drawn, on any sheet (their boxes, read once per painting), then the dots ── */
@@ -149,7 +151,7 @@ function nbBoxes(){var k=[tn.on&&tn.pk&&tn.pk!=='x'?tn.L:0,hot.on?hot.L:0,typeof
 /* on the very words of a name (no finger's pad): then the tap is not the spike's under them */
 function nbOver(p){return nbHitIn(nbBoxes(),p[0],p[1],0)>=0}
 function nbAt(p,touch,only){var ppu=(svgRect().width||W)/vb.w,B=nbBoxes(),L=nb.bl,i=nbHitIn(B,p[0],p[1],(touch?9:3)/ppu,function(j){return !only||L[j].p.nn});if(i<0&&only)/* a spike's label is drawn over the crowns: on its very words the tap is the name's, note or not */i=nbHitIn(B,p[0],p[1],0,function(j){return L[j].sp});if(i>=0){var q=L[i].p,l=lonlat(q.x,q.y);return{row:q.row,t:q.t,x:q.x,y:q.y,lon:l[0],lat:l[1],c:q.c0,e:q.m,nn:q.nn}}
- if(!hi.on)return null;var best=null,bd=Math.pow((touch?16:9)/ppu,2);(nb.l||[]).forEach(function(n){if(n.id)return;var d=Math.pow(n.x-p[0],2)+Math.pow(n.y-p[1],2);if(d<bd){bd=d;best={x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1}}});return best}
+ if(!nbBareOn())return null;var best=null,bd=Math.pow((touch?16:9)/ppu,2);(nb.l||[]).forEach(function(n){if(n.id)return;var d=Math.pow(n.x-p[0],2)+Math.pow(n.y-p[1],2);if(d<bd){bd=d;best={x:n.x,y:n.y,lon:n.lon,lat:n.lat,nn:1}}});return best}
 /* a tap: first = before the trees are asked — only a place that has something to say goes ahead of a tree standing under its name */
 function nbTap(e,p,first){if((ofl&&ofl.pk)||TR.pick)return false;var a=nbAt(p,e.pointerType!=='mouse',first);if(!a)return false;tapT=0;tapP=null;nb.ty=e.clientY;nbPin(a);if(e.pointerType==='mouse')main.focus({preventScroll:true});return true}
 /* the name a card speaks of stands out on the map, from the tap on (before the card has its data) until the card goes */

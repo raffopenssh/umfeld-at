@@ -146,7 +146,9 @@ day or reporter id; no text in the journal (`TestPlaceNotesPrivacy`). Rejected, 
 
 ## In the map
 
-- An accent dot behind a name = it has a note; a dot alone = a note on a bare spot (full resolution).
+- An accent dot behind a name = it has a note; it shows wherever the name is drawn (`;names` or a spike's label).
+  A dot alone = a note on a bare spot: full resolution, and only while place names are on (`nbBareOn`; signpost).
+  Hidden dots take no tap; the spot an open card speaks of keeps its dot.
 - Tap / click a name → its cell is pinned, the card says what the place is, then the note (four lines, *more*),
   sources underneath: *Hasitschka 2005, pp. 45, 55*, one tap further the whole citations with links. A sentence with
   its own source ends in a small number; hover names it, a tap opens the list at it. Hover on a name peeks. A **noted** name goes ahead of a tree under it; one without a note does not.
