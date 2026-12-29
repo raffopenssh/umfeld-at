@@ -25,6 +25,8 @@ A.equal(nbHead('Hochsteg, the narrow place'),'Hochsteg');A.equal(nbHead('Kalktal
 var V=[0,0,100,50],P=function(D,T,m){return nbPut(D,T||[],V,4,2,m||9).map(function(q){return q.i+(q.e?'l':'r')}).join()};
 A.equal(P([{x:50,y:25,t:'a',w:20}]),'0r');A.equal(P([{x:90,y:25,t:'a',w:20}]),'0l');A.equal(P([{x:50,y:25,t:'a',w:20},{x:60,y:25,t:'',w:0}]),'0l');A.equal(P([{x:50,y:25,t:'a',w:20}],[[0,20,100,30]]),'');A.equal(P([{x:50,y:10,t:'a',w:20},{x:50,y:30,t:'b',w:20}],[],1),'0r');A.equal(P([{x:50,y:0,t:'a',w:20}]),'');
 A.equal(nbHitIn(B,5,2,0),0);A.equal(nbHitIn(B,13,2,0),2);
+A.equal(nbRing(.01),6.5);A.equal(nbRing(.8),8);A.equal(nbRing(20),9);   // far out · about a cell · close
+A.equal(nbHalo(8,800,6.5),0);A.equal(nbHalo(20,800,6.5),1);A(nbHalo(120,800,6.5)>nbHalo(200,800,6.5)&&nbHalo(200,800,6.5)>0);A.equal(nbHalo(300,800,6.5),0);
 A.equal(nbHitIn(B,8.5,2,0),0);A.equal(nbHitIn(B,9.5,2,0),2);      // on both: the nearer middle
 A.equal(nbHitIn(B,30,30,3),-1);A.equal(nbHitIn(B,48,52,1),-1);A.equal(nbHitIn(B,48,52,3),3);   // the pad of a finger
 A.equal(nbLift(100,0,300),0);A.equal(nbLift(400,0,300),265);A.equal(nbLift(290,0,300),155);A.equal(nbLift(90,0,100),0);   // free · under the sheet · at its edge · no room to show it

@@ -160,7 +160,8 @@ day or reporter id; no text in the journal (`TestPlaceNotesPrivacy`). Rejected, 
   shows the quote for that sentence's page, the *sources* line does not.
 - A note in several languages opens in the reader's (browser languages); the others are one button away, and
   *edit* changes the one shown. A topic under a note marks only its notes on the map; a pill at the top of the
-  map says so and lets go. A selected bare spot shows its extent (tint) and accuracy (thin ring).
+  map says so and lets go. A selected bare spot wears a ring of 6.5–9 px (`nbRing`);
+  its extent (tint, line) and accuracy (soft halo, no line: a line reads as the selection) fade as they grow over the map (`nbHalo`), the card keeps the figure.
 - Names are the names layer's (`;names`) **and** the labels of the spikes (`;spots`, large change): same dot, same tap
   (`nbLabels`). On the words = the place,
   ahead of a crown under them, note or not; on the spike = closes in, as before.

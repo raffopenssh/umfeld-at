@@ -388,6 +388,8 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   The × must always be visible feedback: floating → the card slides
   away; docked → `hide()` folds whatever is on the sheet to the one-line placeholder `PH` with the `setHTML`
   height animation, even when the caller (`hiUnpin`, `apUnpin`) nulled `picked` before `hide()`.
+- **A cell inside an area** is written as both, `h3=…;adm=…` (or `kg=` / `sel=`): `applyHash` selects the area without flying, then pins the cell.
+  The cell stands first because exports and `share=` take the first unit.
 - **Share links**: `curHash()` writes `kg= cell= h3= q= tree= v= change diff[=raw] full trees relief ortho[=op] roads[=op] subsidy screen info
   at= open min below card= export`; read-only, for drivers and hand-written links: `ll=lon,lat span=<m>
   box=w,s,e,n` (the view in degrees and metres, §Agent toolkit); `applyHash()` parses the same (regex per token, unknown token → ignore

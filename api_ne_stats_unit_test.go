@@ -20,6 +20,10 @@ func TestNEStatsParseShare(t *testing.T) {
 	if k != "h3" || v != "871e108d9ffffff" {
 		t.Fatalf("got %q %q", k, v)
 	}
+	// a cell opened inside a selected area: the cell is the unit
+	if k, v, _ := neStatsParseShare("#h3=8c1e1438305b3ff;adm=PA1;full"); k != "h3" || v != "8c1e1438305b3ff" {
+		t.Fatalf("cell in an area: got %q %q", k, v)
+	}
 	if k, _, _ := neStatsParseShare("#v=obs;change"); k != "" {
 		t.Fatalf("view-only hash must give no unit, got %q", k)
 	}
