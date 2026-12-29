@@ -206,6 +206,7 @@ func startBackground() {
 	go neStandsGet()                                     // trees far out: the observed-layer peer's national stand index, one snapshot, refreshed hourly on demand (ne_tree_stands.go)
 	go neRiskLoop()                                      // which tree heights are uncertain (steep terrain): the observed-layer peer's rule, conditional GET every 6 h (ne_tree_risk.go)
 	go neNatTreesLoop()                                  // trees in the cell tiles z 9–11: the observed-layer peer's national table per res-9 hexagon, one fetch per peer generation, probe every 3 h (ne_mvt_nat_trees.go)
+	go neHMLoop()                                        // height mosaic: the observed-layer peer's three national tables, conditional GET every 3 h (ne_tree_mosaic.go)
 	go neTreeHLoop()                                     // hourly probe: ask the observed-layer peer for apex height lists once it serves them prebuilt (ne_tree_h.go)
 	go neObsCompleteLoop()                               // observed layer vs declared view per KG (ne_obs_complete.go; /ne/revisit kind obs_missing)
 	go func() { neFidxPurgeEmpty(); neFidxWarmLoop() }() // filter index: prebuild the bins behind recent near tiles (ne_glyph_fidx.go)

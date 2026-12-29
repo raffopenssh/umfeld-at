@@ -63,9 +63,32 @@ type neQGSView struct {
 	obs, change, diff, trees, sub, roads, relief, ortho bool
 	treesH                                              bool // ;trees=h: the trees in the height colours (ne_glyph_th.go)
 	filt                                                bool // a live project with a filter: the cell layer starts at z 12, farther out the matches are their own layer of dots (neQGSFarStyles)
+	treesM                                              bool // ;trees=m: the height mosaic (ne_glyph_hm.go); treesH is set with it: ground veil and veil weights are the same
 	treePic                                             bool // the project carries the tree sheet as a picture from z 12 (live projects)
 	orthoOp, roadsOp                                    float64
 	spots, names                                        bool // ;spots / ;names: the spike map of the result and the place names start ticked (ne_mvt_marks.go)
+}
+
+// hmQ — the query that puts the height mosaic on the cell tiles as attributes ("" outside that view: nobody else pays).
+func (v neQGSView) hmQ() string {
+	if v.treesM {
+		return "hm=1"
+	}
+	return ""
+}
+
+// crowns — over the height mosaic the crowns carry no hue of their own: the height classes in greys, taller = darker.
+func (v neQGSView) crowns(style string) string {
+	if !v.treesM {
+		return style
+	}
+	_, _, _, col := neQGSTreeClasses(true)
+	var rp []string
+	for i, c := range col {
+		g := neHMMixRGB([3]uint8{176, 171, 160}, [3]uint8{38, 36, 32}, float64(i)/float64(len(col)-1))
+		rp = append(rp, fmt.Sprintf("%d,%d,%d,", c[0], c[1], c[2]), fmt.Sprintf("%d,%d,%d,", g[0], g[1], g[2]))
+	}
+	return strings.NewReplacer(rp...).Replace(style)
 }
 
 func neQGSViewOf(share string) neQGSView {
@@ -82,6 +105,9 @@ func neQGSViewOf(share string) neQGSView {
 	for _, f := range sv.Flags {
 		if len(f) > 6 && strings.EqualFold(f[:7], "trees=h") {
 			v.treesH = true
+		}
+		if strings.EqualFold(f, "trees=m") {
+			v.treesH, v.treesM = true, true
 		}
 		if strings.HasPrefix(f, "ortho=") {
 			if x, err := strconv.ParseFloat(f[6:], 64); err == nil && x >= 0.1 && x <= 1 {
@@ -156,7 +182,15 @@ func neQGSRules(v neQGSView, pic bool) []neQGSRule {
 	if v.treePic {
 		aggMax = neLayerPicMinZ - 1
 	}
-	if v.treesH {
+	if v.treesM && v.treePic {
+		add(true, "height mosaic · ground veiled", `TRUE`, neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", "250,250,247,209", "250,250,247,209", "0.15"))
+		for k, lbl := range neHMClassLabels { // the classes of the page's legend; "mix" rides on the tiles with hm=1 (neHMAttrs)
+			c := neHMHueRGB([5]int{0, 3, 5, 7, 10}[k], 0)
+			col := fmt.Sprintf("%d,%d,%d,235", c[0], c[1], c[2])
+			lo, hi := [5]int{0, 51, 76, 133, 200}[k], [5]int{51, 76, 133, 200, 100000}[k]
+			add(true, "height mosaic · "+lbl+" (hexagons, far zooms)", fmt.Sprintf(`"mix" >= %d AND "mix" < %d`, lo, hi), neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", col, col, "0.15"))
+		}
+	} else if v.treesH {
 		// the ground under the heights is the PAGE colour, like the page's veil — QGIS's canvas is light
 		// (from z 12 on a live project the veil is its own layer under the tree sheet)
 		add(true, "tree heights · ground veiled", `TRUE`, neMVTMinZ, map[bool]int{true: neLayerPicMinZ - 1, false: neMVTMaxZ}[v.treePic], neQGSFill("0", "250,250,247,209", "250,250,247,209", "0.15"))
@@ -730,6 +764,10 @@ func neQGSTreeAliases(al func(f, n string)) {
 	al("tn_ha", "trees per ha")
 	al("ht", "ht · tallest tree (m)")
 	al("ht_mean", "mean tree height (m)")
+	al("mix", "mix · height mosaic, % of what is usual at that altitude and stand height (low = neighbours alike, high = mixed)")
+	al("mos", "mos · height mosaic (0 = neighbours equally tall, near 1 = as different as any two trees of the stand)")
+	al("sth", "sth · stand height: the tall trees (m)")
+	al("mos_year", "mos_year · flight year behind the mosaic (missing = unknown)")
 	al("ht_p90", "ht_p90 · top height: 9 of 10 trees are lower (m)")
 	al("tn_high_risk", "tn_high_risk · of tn: height uncertain (steep terrain), in no height figure")
 	al("ht_p25", "ht_p25 · lower storey: a quarter of the trees are lower (m)")
@@ -940,14 +978,14 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		}
 		// on the map: the live tiles — the page's rings wherever the reader pans
 		t, l := neQGSTileLayer(neQGSTileOpt{id: "trees", name: tn, url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", ht, tfq, tuq), zmin: tminZ, zmax: neLayerTreesZ,
-			rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: map[bool]string{false: neQGSTreeStyles(view.treesH), true: neQGSTreeStylesF(view.treesH, true)}[treeLim], checked: view.trees, opacity: "0.9", minScale: tminScale,
+			rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crowns(map[bool]string{false: neQGSTreeStyles(view.treesH), true: neQGSTreeStylesF(view.treesH, true)}[treeLim]), checked: view.trees, opacity: "0.9", minScale: tminScale,
 			abstract: "Every tree found by LiDAR as a ring the size of its crown, coloured by height — as on the map. Live tiles: they load wherever the map goes. Visible below 1:" + map[bool]string{false: "34 000", true: "140 000 (the tall trees of the filter; farther out than 1:34 000 as dots)"}[tminZ < neLayerTreesZ] + ". Click a ring with the identify tool: h (m), crown_d (m), crown_m2, species, vitality."})
 		over = append(over, bm{tree: t, layer: l, id: "trees"})
 		// for analysis and export: the trees as real points that FOLLOW the map —
 		// an OGC API Features source (ne_mvt_ogc.go) read by the canvas extent
 		// into QGIS's own cache, so "save features as…" writes what is in view
 		if sp.archive == "" {
-			t, l := neQGSOAPIF("treepts", tp+" (current view)", q(base+"/api/v1/ne/mvt/ogc", ht, tfq, tuq), "trees", pr.ObsName+" (CC BY 4.0), BEV", neQGSTreeGraduated(view.treesH), "0.9", neQGSTreePtsMinScale)
+			t, l := neQGSOAPIF("treepts", tp+" (current view)", q(base+"/api/v1/ne/mvt/ogc", ht, tfq, tuq), "trees", pr.ObsName+" (CC BY 4.0), BEV", view.crowns(neQGSTreeGraduated(view.treesH)), "0.9", neQGSTreePtsMinScale)
 			vec = append(vec, bm{tree: t, layer: l, id: "treepts", grp: true})
 		}
 	}
@@ -1023,13 +1061,13 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				zmin: neVeilPicMinZ, zmax: neLayerPicMaxZ, opacity: veilW, checked: true, hidpi: true, minScale: neQGSVeilFar})
 			l = strings.Replace(l, "</rights>", "</rights><abstract>"+html.EscapeString("Every cell that does NOT pass the filter ("+words+"), whitened — the map's own veil picture, cell for cell. As polygons (a mask): the layer 'Filter result · outline' in the group '"+neQGSVecGroup+"'."+docs)+"</abstract>", 1)
 			// the veiled cells stay clickable: the complement tiles, drawn clear
-			it, il := neQGSTileLayer(neQGSTileOpt{id: "veilid", name: "Veiled cells · click for details", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
+			it, il := neQGSTileLayer(neQGSTileOpt{id: "veilid", name: "Veiled cells · click for details", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq, "veil=1", view.hmQ()), zmin: 12, zmax: neMVTMaxZ,
 				rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(), "250,250,247,255", "255,255,255,0", -1), opacity: "1", minScale: 140000, checked: true,
 				abstract: "The cells the filter veils, drawn clear: click one with the identify tool to see its values and why it fails. Untick when the tiles are not wanted." + docs})
 			over = append(over, bm{tree: it, layer: il, id: "veilid"})
 			// farther out (z < 12): the veil over everything (unfiltered hexagons), the matches over it as dots
 			// at their true share — on the page's order: pictures · ground · trees · veil · matches
-			ft, fl := neQGSTileLayer(neQGSTileOpt{id: "farmatch", name: "Cells in the filter · far zooms (dot = share that passes)", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
+			ft, fl := neQGSTileLayer(neQGSTileOpt{id: "farmatch", name: "Cells in the filter · far zooms (dot = share that passes)", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq, view.hmQ()), zmin: neMVTMinZ, zmax: neLayerPicMinZ - 1,
 				rights: rights, renderer: neQGSFarStyles(view), opacity: "1", checked: true, maxScale: neQGSVeilFar,
 				abstract: "Farther out than 1:400 000 a hexagon is an aggregate: a dot at its centre, its area the share of the hexagon that passes the filter (" + words + "; match_pct, n of n_all cells). Click one for the figures." + docs})
 			over = append(over, bm{tree: ft, layer: fl, id: "farmatch"})
@@ -1072,7 +1110,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			if treeLim && view.trees && pr.ObsAPI != "" {
 				// the page keeps every crown in sight, whitened by the veil: the same rings without the filter, UNDER the veils
 				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base + "/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf"), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
-					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: neQGSTreeStylesF(view.treesH, false), checked: true, opacity: "0.5", minScale: 34000,
+					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crowns(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
 					abstract: "Every tree, also those the filter leaves out — under the veil, as on the map. Untick for the matching trees alone."})
 				al = strings.Replace(al, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 				if view.treePic {
@@ -1099,7 +1137,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				// the selection works on the trees like a filter: the crown layer holds the selection's trees
 				// (u=), every tree lies UNDER the veil — the page's faint rings outside the outline
 				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base + "/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf"), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
-					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: neQGSTreeStylesF(view.treesH, false), checked: true, opacity: "0.5", minScale: 34000,
+					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crowns(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
 					abstract: "Every tree, also those outside the selection — under the veil, as on the map. Untick for the selection's trees alone."})
 				al = strings.Replace(al, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 				bms = append(bms, bm{tree: at, layer: al, id: "treesall"})
@@ -1119,8 +1157,12 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 					op = 0.86
 				}
 			}
+			maxScale := 34000
+			if view.treesM { // the page keeps the mosaic's tint under the crowns
+				pv, pn, maxScale = "mosaic", "Height mosaic · neighbours alike (orange) … mixed (blue-green)", 0
+			}
 			t, l := neQGSRaster(neQGSRasterOpt{id: "treesheet", name: pn, url: q(base + "/api/v1/ne/mvt/pic/" + pv + "/{z}/{x}/{y}.png"), rights: pr.ObsName + " (CC BY 4.0), BEV",
-				zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: op, checked: view.trees, hidpi: true, maxScale: 34000})
+				zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: op, checked: view.trees, hidpi: true, maxScale: maxScale})
 			put := func(m bm) {
 				if sp.canon != "" && view.trees {
 					over = append(over, m)
@@ -1130,7 +1172,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			}
 			put(bm{tree: t, layer: l, id: "treesheet"})
 			if view.treesH {
-				t, l := neQGSTileLayer(neQGSTileOpt{id: "treeground", name: "Tree heights · ground veil", url: q(base + "/api/v1/ne/mvt/{z}/{x}/{y}.pbf"), zmin: map[bool]int{true: neMVTMinZ, false: neLayerPicMinZ}[view.filt], zmax: neMVTMaxZ,
+				t, l := neQGSTileLayer(neQGSTileOpt{id: "treeground", name: map[bool]string{false: "Tree heights · ground veil", true: "Height mosaic · ground veil"}[view.treesM], url: q(base + "/api/v1/ne/mvt/{z}/{x}/{y}.pbf"), zmin: map[bool]int{true: neMVTMinZ, false: neLayerPicMinZ}[view.filt], zmax: neMVTMaxZ,
 					rights: rights, renderer: neQGSGroundStyle(view.filt), opacity: map[bool]string{true: "0.55", false: "0.8"}[view.ortho], // the page's .thg, thinner over the photo
 					minScale: map[bool]int{true: 0, false: 140000}[view.filt], checked: true,
 					abstract: "The paper colour over the land use, so the height colours read. Untick to see the land use between the trees."})
@@ -1194,7 +1236,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		cname = map[bool]string{true: "Cells of the selection in the filter · click for details", false: "Cells of the selection · click for details"}[sp.canon != ""]
 	}
 	if sp.archive == "" {
-		src := html.EscapeString(fmt.Sprintf("type=xyz&url=%s&zmin=%d&zmax=%d", neQGSEnc(q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq)), neMVTMinZ, neMVTMaxZ))
+		src := html.EscapeString(fmt.Sprintf("type=xyz&url=%s&zmin=%d&zmax=%d", neQGSEnc(q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", fq, uq, view.hmQ())), neMVTMinZ, neMVTMaxZ))
 		ctree = fmt.Sprintf(`<layer-tree-layer id="%s" name="%s" source="%s" providerKey="xyzvectortiles" checked="Qt::Checked" expanded="0" legend_exp="" patch_size="-1,-1"><customproperties><Option/></customproperties></layer-tree-layer>`, cid, html.EscapeString(cname), src)
 		clayer = fmt.Sprintf(`<maplayer type="vector-tile" hasScaleBasedVisibilityFlag="0" autoRefreshMode="Disabled" styleCategories="AllStyleCategories"><id>%s</id><datasource>%s</datasource><layername>%s</layername><srs>%s</srs>`, cid, src, html.EscapeString(cname), neQGSCRS3857) + meta +
 			`<provider>xyzvectortiles</provider><map-layer-style-manager current="default"><map-layer-style name="default"/></map-layer-style-manager><flags><Identifiable>1</Identifiable><Removable>1</Removable><Searchable>1</Searchable><Private>0</Private></flags><customproperties><Option/></customproperties>` +

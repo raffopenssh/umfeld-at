@@ -1146,7 +1146,10 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "tile outside Austria", 404)
 		return
 	}
-	if x := q.Get("x"); view == "tree" && neTrsMode(x) {
+	if x := q.Get("x"); view == "tree" && neHMMode(x) {
+		neHMServe(w, r, L, lod, i, j, x, ds) // the height mosaic (ne_tree_mosaic_tile.go)
+		return
+	} else if view == "tree" && neTrsMode(x) {
 		neTrsServe(w, r, L, lod, i, j, x, ds) // the trees as a cell sheet, from the peer's tree blocks (ne_glyph_trs.go)
 		return
 	}
@@ -1164,7 +1167,7 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 	}
 	if chgExpr != nil {
 		tw, ts, te, tn := neGlyphTileBox(L, i, j)
-		key += "/f=" + chgExpr.Canonical() + "/" + neFidxBoxState(tw, ts, te, tn)
+		key += "/f=" + chgExpr.Canonical() + chgExpr.hmKey() + "/" + neFidxBoxState(tw, ts, te, tn)
 	}
 	if chgHL > 1 {
 		key += "/hl" + strconv.Itoa(chgHL)
@@ -1188,7 +1191,7 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 	}
 	if view == "flt" {
 		tw, ts, te, tn := neGlyphTileBox(L, i, j)
-		key += "/l1/" + fltExpr.Canonical() + "/" + q.Get("th") + strconv.Itoa(fltHL) + "/" + neFidxBoxState(tw, ts, te, tn) // l1: tiles painted over list-less bins are no longer kept (late=, 2026-11-22)
+		key += "/l1/" + fltExpr.Canonical() + fltExpr.hmKey() + "/" + q.Get("th") + strconv.Itoa(fltHL) + "/" + neFidxBoxState(tw, ts, te, tn) // l1: tiles painted over list-less bins are no longer kept (late=, 2026-11-22)
 		if fltSP > 0 {
 			key += "/v" + strconv.FormatFloat(fltSP, 'f', 2, 64)
 		}
@@ -1254,6 +1257,10 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if view == "flt" && neFiltNeedsHM(fltExpr) { // the mosaic cells of the box, asked for before the gate — never under it
+		tw, ts, te, tn := neGlyphTileBox(L, i, j)
+		neHMWarm(tw, ts, te, tn, neTrsFirstWait)
 	}
 	// render gate: at most NumCPU tiles render at once, the rest wait in request
 	// order (channel waiters are FIFO). The page asks centre-first, so the
@@ -1525,6 +1532,10 @@ func handleNEGlyphCell(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "public, max-age=300")
 	}
+	hm, owed := neHMCard(id, 1500*time.Millisecond)
+	if hm != nil {
+		out["mosaic"] = hm
+	}
 	if q.Get("sub") == "1" {
 		// the subsidy reading of this cell from the bin LRU (never the raw columns)
 		if sv, up := neSubCellAt(id); up {
@@ -1543,7 +1554,7 @@ func handleNEGlyphCell(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	if out["dbg"] != nil {
+	if out["dbg"] != nil || owed {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeJSON(w, 200, out)

@@ -437,6 +437,10 @@ func neStandsBox(ctx context.Context, res int, w, s, e, n float64, hb bool) ([]b
 func handleNEGlyphTrees(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	q := r.URL.Query()
+	if q.Get("mosaic") == "1" {
+		neHMTrees(w, r)
+		return
+	}
 	sn := neStandsAwait(r.Context())
 	if u := q.Get("u"); u != "" && sn != nil {
 		neStandsUnit(w, r, sn, u)

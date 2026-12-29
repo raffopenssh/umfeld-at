@@ -79,6 +79,7 @@ sum equals its `/trees/stats`):
 | `tn_ha` | per hectare of the hexagon (aggregates) |
 | `ht` | tallest tree, m |
 | `ht_p90` · `ht_p25` | top height (9 of 10 tree tops stand below) and lower storey (a quarter stand below), m, from the band counts — the two figures the page's height colours (`;trees=h`) draw: close together = even-aged, far apart = layered |
+| `mix` · `mos` · `sth` · `mos_year` | only with `?hm=1` on the tile address (a project from a `;trees=m` link sets it): height mosaic in % of what is usual at that altitude and stand height (low = neighbours alike, high = mixed), the measured ratio, stand height in m, flight year; no value = absent |
 | `ht_mean` | mean tree height, m — exact from z 12; at z 9–11 from the band counts (± 0.3 m) |
 | `tn_3` `tn_5` `tn_10` … `tn_50` `tn_55` | tree tops per height band: 3–5 m, 5–10 m, then 5 m steps, `tn_55` = 55 m and taller; a band without a tree is absent (aggregates) |
 

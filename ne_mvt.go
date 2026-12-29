@@ -786,6 +786,7 @@ func neMVTRenderNat(nat *neNat, z, x, y int, clip *[4]float64, expr *neFiltExpr,
 		a := l.Rows[q].agg()
 		nt.fill(&a.tr, res, p)
 		neMVTAggAttrs(f, a, area/1e4)
+		neHMAttrs(f, expr, p, res)
 		bd, err := h3.Cell(p).Boundary()
 		if err != nil || len(bd) < 3 {
 			continue
@@ -872,6 +873,7 @@ func neMVTRenderSample(sp *neSamp, z, x, y int, w, s, e, n float64, res int, exp
 		f.i64("res", int64(res))
 		area, _ := h3.CellAreaM2(h3.Cell(p))
 		neMVTAggAttrs(f, a, area/1e4)
+		neHMAttrs(f, expr, p, res)
 		f.flag("approx", true)
 		f.i64("sample", neSampK)
 		bd, err := h3.Cell(p).Boundary()
@@ -979,6 +981,7 @@ func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []s
 				f.str("h3", neCellHex(ids[k]))
 				f.i64("res", 12)
 				neMVTCellAttrs(f, b, k, rk)
+				neHMAttrs(f, expr, ids[k], 12)
 				neMVTEpochs(f, b)
 				proj(f, ids[k])
 				f.done()
@@ -1044,6 +1047,7 @@ func neMVTRenderFromBlobs(z, x, y int, bins [][2]int, blobs [][]byte, states []s
 			f.i64("res", int64(res))
 			area, _ := h3.CellAreaM2(h3.Cell(p))
 			neMVTAggAttrs(f, a, area/1e4)
+			neHMAttrs(f, expr, p, res)
 			proj(f, p)
 			f.done()
 			features++
@@ -1079,6 +1083,9 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask
 			key = fmt.Sprintf("nat3/%s%s~r%s/%d/%d/%d", nat.State, neNatTreesGet().state(), neRiskHash(), z, x, y) // nat2: seam-free (neMVTKeepBox)
 			if clip != nil {
 				key += fmt.Sprintf("/clip%.5f,%.5f,%.5f,%.5f", clip[0], clip[1], clip[2], clip[3])
+			}
+			if expr != nil && expr.HM {
+				key += "/hm" + neHMKey()
 			}
 			if canon != "" || mask != nil {
 				st := ""
@@ -1127,7 +1134,15 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask
 		extra = append(extra, fmt.Sprintf("clip%.5f,%.5f,%.5f,%.5f", clip[0], clip[1], clip[2], clip[3]))
 	}
 	if canon != "" {
-		extra = append(extra, "f="+canon)
+		extra = append(extra, "f="+canon+neHMCanonKey(canon))
+	}
+	if expr != nil && expr.HM { // the mosaic as attributes: a tile made from the coarse table is not kept as the final one
+		bw, bs, be, bn := mvtTileBox(z, x, y)
+		if ok := neHMWarm(bw, bs, be, bn, 8*time.Second); ok {
+			extra = append(extra, "hm"+neHMKey())
+		} else {
+			extra = append(extra, "hmc"+neHMKey())
+		}
 	}
 	if mask != nil {
 		extra = append(extra, "u="+mask.key)
@@ -1215,8 +1230,15 @@ func handleNEMVT(w http.ResponseWriter, r *http.Request, rest string) {
 		apiError(w, mmsg, 400)
 		return
 	}
-	if mask != nil && expr == nil && r.URL.Query().Get("veil") == "1" { // the veil of a bare selection: every cell outside it
-		expr = &neFiltExpr{Veil: true}
+	hm := r.URL.Query().Get("hm") == "1"
+	if hm && expr == nil {
+		expr = &neFiltExpr{}
+	}
+	if hm {
+		expr.HM = true
+	}
+	if mask != nil && (expr == nil || expr.empty()) && r.URL.Query().Get("veil") == "1" { // the veil of a bare selection: every cell outside it
+		expr = &neFiltExpr{Veil: true, HM: hm}
 	}
 	gz, key, prog, complete, err := neMVTTile(z, x, y, neMVTWaitBins, nil, expr, mask)
 	if err == errBusy {

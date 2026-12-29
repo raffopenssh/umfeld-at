@@ -67,7 +67,7 @@ func neTreePassFor(f string, w, s, e, n float64) (*neTreePass, error) {
 			}
 		}
 	}
-	p.key = sb.String() + "r" + neRiskHash() // the height rule: ne_tree_risk.go
+	p.key = sb.String() + "r" + neRiskHash() + expr.hmKey() // the height rule: ne_tree_risk.go
 	return p, nil
 }
 

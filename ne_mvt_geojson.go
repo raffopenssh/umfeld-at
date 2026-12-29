@@ -309,7 +309,7 @@ func handleNELayerCellsGeoJSON(w http.ResponseWriter, r *http.Request) {
 			"hint": "the area is being prepared — reload the layer in a moment; /api/v1/ne/mvt/status?bbox= shows progress for a box"})
 		return
 	}
-	key := "cellj/" + neMVTTileKey(res, 0, 0, append(append([]string{}, states...), fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]), "f="+canon, fmt.Sprint(veil)))
+	key := "cellj/" + neMVTTileKey(res, 0, 0, append(append([]string{}, states...), fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]), "f="+canon+neHMCanonKey(canon), fmt.Sprint(veil)))
 	if um != nil {
 		key += "/u=" + um.key
 	}

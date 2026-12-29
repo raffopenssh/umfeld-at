@@ -410,7 +410,7 @@ func (e *neFiltExpr) riskKey() string {
 	if e != nil {
 		canon = e.Canonical()
 	}
-	return canon + "~r" + neRiskHash()
+	return canon + "~r" + neRiskHash() + e.hmKey()
 }
 
 // neRiskOf — the store's rule for an expression: nil when it asks for every height (hr=all).

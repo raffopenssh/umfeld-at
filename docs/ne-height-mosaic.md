@@ -1,0 +1,76 @@
+# Height mosaic (Höhenmosaik) — `;trees=m`, filter `mix` / `mos` / `sth`
+
+Third reading of the trees layer. The observed-layer peer measures, per hexagon, how different trees less than
+8 m apart are in height, over the height variance of the stand (~8 ha): near 0 = neighbours alike, near 1 = as
+different as any two trees of the stand. We add the comparison: is that more or less than usual for a stand of
+this height at this altitude?
+
+**Wording** (`neHMWhat`, `neHMLow`, `neHMSurvey`): "neighbours alike" / "neighbours mixed". It describes structure.
+Never call it age, naturalness, old growth or quality. A low value is not a uniform forest: separate blocks of
+different height read low too.
+
+## Numbers
+
+| | |
+|---|---|
+| `mos` | the peer's ratio. 0.00 is a value and is drawn; no row = no value, nothing is drawn, no attribute |
+| `sth` | height of the stand's tall trees, m |
+| usual | median of log2(max(mos, 0.02)) by altitude (200 m nodes) × `sth` (2.5 m nodes), `neHMMed`, bilinear, clamped — no altitude lines; ONE table for every zoom |
+| dev | log2(mos) − usual. sd ≈ 0.78, p10 / p90 ≈ −1.07 / +0.93 |
+| `mix` | 100 · 2^dev, % of usual (50 = half, 200 = double) — the form people filter by |
+| tall | `sth` − usual stand height at that altitude (`neHMStandMed`) |
+| classes | `neHMClass`: dev −1 · −0.4 · +0.4 · +1 → `mix` 50 · 76 · 132 · 200 |
+
+The model was fitted offline on the res-10 table (share ≥ 0.25) joined with the peer's altitude sample. Refit only
+when the peer changes its method (generation prefix), not per generation. The page has **no copy of it**: the
+filter plane, tiles, cards and exports all carry finished values.
+
+## Store (`ne_tree_mosaic.go`)
+
+- **National** `data/ne_mvt/nat_mosaic.bin`, read-only map, 43 MB: res 10, 9, 8 with altitude. `neHMLoop` asks every
+  3 h with `If-None-Match`; a new generation refetches the three tables (≈ 7 MB gzip) and reuses the altitudes.
+  Never fetched per tile.
+- **Res 11** in 0.1° blocks on demand (`neHMBlockGet`): 48 MB LRU, the peer's gzip body on disk, keyed by
+  generation. Missing block → the res-10 value stands in, the answer is `pend`/`late`, `no-store`, and the page asks again.
+- `neHMKey()` (generation + method) is part of every key that depends on the values.
+- debug/inflight: `ne_height_mosaic`.
+
+## Drawing (`ne_tree_mosaic_tile.go`, `ne_glyph_hm.go`)
+
+Hue = dev (orange — pale — blue-green), strength = tall, fade = share. `glyph/tile?v=tree&x=m` (light page) / `n` (dark).
+
+| Zoom | Drawn |
+|---|---|
+| far, full resolution off | res-7 faces folded from res 8 (`glyph/trees?mosaic=1`, fetched only in this mode) |
+| LOD 2 | ds 8 → res 8, 4 → 9, 2 → 10, 1 → 11. Reduced by point sampling (`neHMThin`): averaging orange with blue-green gave pinks that mean nothing |
+| LOD 0 (110–300×) | res 11, inner dot = stand height |
+| ≥ 300× | the tint stays under the crowns; crowns in greys, taller = stronger |
+
+**Gesture**: hold the trees icon 380 ms = heights, keep holding to 1.25 s = mosaic (a second ramp runs in; the tiles
+of the heights are not asked for while the finger is still down). Mouse: the same, or alt-click, or key `m`.
+Right-click, shift-click and `h` stay heights. `setTreeC(0|1|2)` is the one switch; `neGlyph.treeMosaic(bool)`,
+`state().treeMosaic`.
+
+**Scale pill**: on this view it runs from a quarter to four times the usual value; the two pins write the `mix` term.
+**Legend**: the classes in view as a bar; a tap on alike / mixed filters. **Cards**: cell (`mosaic` in
+`glyph/cell`), hexagon, unit (`glyph/trees?mosaic=1&u=`).
+
+## Filter (`ne_tree_mosaic_filt.go`)
+
+`mix`, `mos`, `sth` are not stored in the index bins: a new peer generation would rebuild all of them. They are laid
+over a decoded bin by each cell's res-11 parent (`hmLay`), and the page's Worker fetches them as plane
+`glyph/fidx?p=hm` when an expression needs them. Words `neighbours-alike` (≤ 70), `neighbours-mixed` (≥ 140). A
+mosaic term turns the trees on in these colours. Under `mix` the veil cuts along the hexagons drawn.
+
+## QGIS
+
+A `;trees=m` project: picture layer `mvt/pic/mosaic/{z}/{x}/{y}.png` (z 12–16) under grey crowns, five classes on `mix`
+farther out. The cell tiles carry `mix`, `mos`, `sth`, `mos_year` only with `?hm=1` (that project sets it); nobody
+else pays for them. Archives do not carry the mosaic.
+
+## Limits
+
+- It depends on tree detection. Across flight borders: no average step, about 20 % extra difference either way; a few
+  sections jump by a factor of 2 or more, mostly in and southwest of the Wienerwald and near Wiener Neustadt. Not smoothed, not
+  corrected by flight year (the year does not predict the direction). The info text says what a sharp straight edge is.
+- Differences ≤ 0.05 in `mos` along municipality borders are known.

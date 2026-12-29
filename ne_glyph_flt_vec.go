@@ -277,7 +277,12 @@ func neGlyphFltRenderVec(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExp
 			if err != nil || b.N == 0 || len(b.Hdr.Hex) < 6 {
 				continue
 			}
+			b.hmNow = true
 			mask := b.eval(expr)
+			if b.hm != nil && b.hm.late && !m.hm {
+				m.hm = true // counted once, as neGlyphFltOwed does
+				m.late++
+			}
 			tc := neNewTreeCounter(b.TH, b.col("tn"), neRiskOf(b, expr), expr)
 			hex := b.Hdr.Hex
 			lat, E := b.lattice(), neFidxEdgeMap(b)

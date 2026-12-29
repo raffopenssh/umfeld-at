@@ -101,7 +101,8 @@ func neFltGrow(img *image.Paletted, r float64) {
 }
 
 type neGlyphFltMeta struct {
-	n, match, trees, tx, bins, pending, late int // late: bins whose apex lists are owed under a height term (ne_tree_h.go) · tx: matching cells whose trees came from an apex list (= match → the figure is exact, inside the height term if one is set)
+	hm                                       bool // a mosaic block is owed (counted once in late)
+	n, match, trees, tx, bins, pending, late int  // late: bins whose apex lists are owed under a height term (ne_tree_h.go) · tx: matching cells whose trees came from an apex list (= match → the figure is exact, inside the height term if one is set)
 }
 
 func (m *neGlyphFltMeta) String() string {
@@ -226,6 +227,9 @@ func neGlyphFltOwed(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr) (p
 	bj0, bj1 := int(math.Floor((s-ring)/neFidxBinDeg+1e-9)), int(math.Floor((n+ring)/neFidxBinDeg-1e-9))
 	stamp := time.Now().UnixNano()
 	_, _, lists := neFiltApexRange(expr)
+	if neFiltNeedsHM(expr) && !neHMWarm(w-ring, s-ring, e+ring, n+ring, neTrsFirstWait) {
+		late++ // mosaic cells still on their way: the picture stands on the res-10 values meanwhile
+	}
 	for bi := bi0; bi <= bi1; bi++ {
 		for bj := bj0; bj <= bj1; bj++ {
 			_, _, ok, l := neFidxPeekL(bi, bj, stamp)
@@ -310,7 +314,12 @@ func neGlyphFltImage(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr, d
 			if err != nil || b.N == 0 || len(b.Hdr.Hex) < 6 {
 				continue
 			}
+			b.hmNow = true
 			mask := b.eval(expr)
+			if b.hm != nil && b.hm.late && !m.hm {
+				m.hm = true // counted once, as neGlyphFltOwed does
+				m.late++
+			}
 			tc := neNewTreeCounter(b.TH, b.col("tn"), neRiskOf(b, expr), expr)
 			hex := b.Hdr.Hex
 			var hx, hy [6]float64

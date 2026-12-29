@@ -173,23 +173,36 @@ type neFidxCol struct {
 
 // neFidxBin — the parsed index of one bin.
 type neFidxBin struct {
-	Hdr  neFidxHdr
-	N    int
-	IJ   []int32 // 2n: i, j of cell k
-	Cols map[string][]byte
-	TH   *neTreeH // apex height lists (nil: not in this blob / not served yet)
-	effC string   // the effective gens of the peer body it was built from (ne_glyph_fidx_eff.go; never encoded)
-	effT string
-	rk   atomic.Pointer[neRisk] // risk(): the height rule laid over this bin
-	samp *neSamp                // a view of the national sample (asBin): its height rule applies
-	noTH bool                   // built from the prebuilt peer set while the lists are owed (never encoded; neFidxGet files it under the list-less state)
-	idx  map[uint32]int32       // (i<<16|j) → k, built lazily
+	Hdr   neFidxHdr
+	N     int
+	IJ    []int32 // 2n: i, j of cell k
+	Cols  map[string][]byte
+	TH    *neTreeH // apex height lists (nil: not in this blob / not served yet)
+	effC  string   // the effective gens of the peer body it was built from (ne_glyph_fidx_eff.go; never encoded)
+	effT  string
+	rk    atomic.Pointer[neRisk] // risk(): the height rule laid over this bin
+	samp  *neSamp                // a view of the national sample (asBin): its height rule applies
+	hm    *neHMCols              // the height mosaic's columns, laid on first use
+	hmNow bool                   // a map tile: take the mosaic cells at hand, never wait for the peer under the render gate
+	noTH  bool                   // built from the prebuilt peer set while the lists are owed (never encoded; neFidxGet files it under the list-less state)
+	idx   map[uint32]int32       // (i<<16|j) → k, built lazily
 }
 
-func (b *neFidxBin) col(id string) []byte { return b.Cols[id] }
-func (b *neFidxBin) n() int               { return b.N }
-func (b *neFidxBin) sites() []string      { return b.Hdr.N2K }
-func (b *neFidxBin) treeH() *neTreeH      { return b.TH }
+func (b *neFidxBin) col(id string) []byte {
+	if i := neHMFieldIdx(id); i >= 0 { // the height mosaic is laid over the bin, never stored in it (ne_tree_mosaic_filt.go)
+		if b.samp != nil {
+			return b.samp.hmLay().col(i)
+		}
+		if b.hmNow {
+			return b.hmLay(0).col(i)
+		}
+		return b.hmLay(neHMCellWait).col(i)
+	}
+	return b.Cols[id]
+}
+func (b *neFidxBin) n() int          { return b.N }
+func (b *neFidxBin) sites() []string { return b.Hdr.N2K }
+func (b *neFidxBin) treeH() *neTreeH { return b.TH }
 
 func ijKey(i, j int32) uint32 { return uint32(uint16(i))<<16 | uint32(uint16(j)) }
 
@@ -281,11 +294,13 @@ func neFidxColSize(dt string) int {
 
 // encode — the blob for one plane ("core" | "ext" | "th" | "all"); cells must be row-major (j, then i).
 // "th" carries no column, only the apex height list tail (the Worker fetches it for a ht term with an upper bound).
-func (b *neFidxBin) encode(plane string) []byte {
+func (b *neFidxBin) encode(plane string) []byte { return b.encodeOf(plane, neFiltFields) }
+
+func (b *neFidxBin) encodeOf(plane string, fields []neFiltField) []byte {
 	hdr := b.Hdr
 	hdr.Cols = []neFidxCol{} // never null: the th plane has no column
 	hdr.TH = (plane == "all" || plane == "th") && b.TH != nil
-	for _, f := range neFiltFields {
+	for _, f := range fields {
 		if plane == "th" || (plane != "all" && f.Plane != plane) {
 			continue
 		}
@@ -2286,8 +2301,8 @@ func handleNEGlyphFidx(w http.ResponseWriter, r *http.Request) {
 	if plane == "" {
 		plane = "core"
 	}
-	if plane != "core" && plane != "ext" && plane != "th" && plane != "all" {
-		apiError(w, "p=core|ext|th|all", 400)
+	if plane != "core" && plane != "ext" && plane != "th" && plane != "hm" && plane != "all" {
+		apiError(w, "p=core|ext|th|hm|all", 400)
 		return
 	}
 	if bw, bs, be, bn := neFidxBox(i, j); be < 9.4 || bw > 17.3 || bn < 46.3 || bs > 49.1 {
@@ -2298,6 +2313,10 @@ func handleNEGlyphFidx(w http.ResponseWriter, r *http.Request) {
 	full, st, err := neFidxGet(i, j)
 	if err != nil {
 		apiError(w, "index unavailable: "+err.Error(), 503)
+		return
+	}
+	if plane == "hm" {
+		neHMServePlane(w, r, full, st)
 		return
 	}
 	etag := `"` + st + "-" + plane + `"`

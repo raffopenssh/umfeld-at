@@ -118,7 +118,7 @@ func neWhereParseShare(raw string) neWhereView {
 			} else if strings.EqualFold(val, "chg") {
 				v.Flags = append(v.Flags, "change")
 			}
-		case k == "diff" || k == "ortho" || k == "roads" || k == "trees": // trees=h: the height colours (ne_glyph_th.go)
+		case k == "diff" || k == "ortho" || k == "roads" || k == "trees": // trees=h: the height colours (ne_glyph_th.go), trees=m: the height mosaic (ne_glyph_hm.go)
 			v.Flags = append(v.Flags, k+"="+val)
 		case k == "f":
 			f := val
@@ -218,7 +218,7 @@ func neWhereTileKey(lod int, lon, lat float64) (int, int) {
 // bin: number (scaled), member name, member list (bits), bool (flag), class
 // label (bucket), site code; nil = no value held.
 func neWhereFieldVal(fd *neFiltField, b *neFidxBin, k int) (interface{}, int, bool) {
-	c := b.Cols[fd.colID()]
+	c := b.col(fd.colID())
 	if c == nil || k < 0 || (fd.Dtype == "u16" && 2*k+1 >= len(c)) || (fd.Dtype != "u16" && k >= len(c)) {
 		return nil, 0, false
 	}

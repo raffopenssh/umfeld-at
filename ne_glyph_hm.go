@@ -1,0 +1,99 @@
+package main
+
+// ne_glyph_hm.go — the height mosaic on the page (docs/ne-height-mosaic.md): the trees layer's third colour scale beside
+// the plain crowns and the heights (ne_glyph_th.go). Reached by holding the trees icon on past the heights, alt-click, the
+// key m, a link (;trees=m) or a filter on mix · mos · sth. Orange = neighbours more alike than usual, blue-green = more
+// mixed, stronger = taller than usual for the altitude. The sheet is the server's (tile v=tree&x=m|n); this file holds the
+// state, the legend, the card rows, the far-out sheet's data and the scale's own units.
+
+import (
+	"fmt"
+	"strings"
+)
+
+func neHMLutJS(dark int) string {
+	var s []string
+	for h := 0; h < neHMHues; h++ {
+		s = append(s, "'"+neGlyphThHex(neHMHueRGB(h, dark))+"'")
+	}
+	return "[" + strings.Join(s, ",") + "]"
+}
+
+func neHMStops(dark int) string {
+	var s []string
+	for h := 0; h < neHMHues; h++ {
+		s = append(s, neGlyphThHex(neHMHueRGB(h, dark)))
+	}
+	return strings.Join(s, ",")
+}
+
+var neGlyphHMCSS = `
+figure.glyph{--hmg:` + neHMStops(0) + `}figure.glyph.th-dk{--hmg:` + neHMStops(1) + `}
+/* mosaic on: the underline is its scale */.glyph-view .gv-tree.hm[aria-pressed=true]::after{border-bottom:0;height:3px;border-radius:2px;opacity:1;background:linear-gradient(90deg,var(--hmg))}
+/* the hold goes on: the second scale runs in over the first */.glyph-view .gv-tree.hold2::before{content:"";position:absolute;z-index:1;left:.2em;right:.2em;bottom:-.05em;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--hmg));transform-origin:0 50%;animation:thHold .85s linear both;pointer-events:none}
+@media(max-width:640px),(hover:none){.glyph-view .gv-tree.hold2::before{left:.45em;right:.45em;bottom:.15em}}
+@media(prefers-reduced-motion:reduce){.glyph-view .gv-tree.hold2::before{animation-timing-function:steps(1,end)}}
+.hmx{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.18em;margin-right:.35em}
+.hmsw{display:inline-block;width:2.2em;height:.6em;border-radius:2px;margin-right:.4em;vertical-align:.02em;flex:none}
+.hmc{cursor:pointer;-webkit-tap-highlight-color:transparent}.hmc:hover{color:var(--fg)}.hmc[aria-pressed=true]{color:var(--fg);text-decoration:underline;text-underline-offset:.2em}.hmc:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:2px}
+.hmq{appearance:none;-webkit-appearance:none;border:0;background:none;padding:0;margin:0;color:inherit;font:inherit;text-decoration:underline dotted;text-underline-offset:.2em;cursor:pointer;-webkit-tap-highlight-color:transparent}.hmq:hover{color:var(--fg)}
+.glyph-ts.hm .u{display:none}
+`
+
+var neGlyphHMJS = `
+/* ── height mosaic (ne_glyph_hm.go) ── */
+var HM_LUTS=[` + neHMLutJS(0) + `,` + neHMLutJS(1) + `],HM_L=['much more alike','more alike','as usual','more mixed','much more mixed'],HM_T=['mix<=50','mix=50..76','mix=76..132','mix=132..200','mix>=200'],
+ HM_P=[25,30,35,42,50,60,70,85,100,120,140,170,200,240,280,340,400]/* the scale's steps, a quarter octave each */,HM_RX=/(^|[,|])(mix|mos|sth)[<>=]/,hm={d:null,ld:false,err:0,u:{},un:0,inf:false,auto:0};
+function hmOn(){return !!(th&&th.mo)}
+/* either colour scale: opaque ink under the roads, over the ground veil */function thOp(){return thOn()||hmOn()}
+function hmLut(){return HM_LUTS[thDk()?1:0]}
+/* the crowns over the mosaic's tint: no hue of their own, taller = more ink */function hmInk(){var a=thDk()?[104,101,94]:[176,171,160],b=thDk()?[250,248,240]:[38,36,32],o=[],i,k;for(i=0;i<TH_N;i++){var c='#';for(k=0;k<3;k++)c+=('0'+Math.round(a[k]+(b[k]-a[k])*i/(TH_N-1)).toString(16)).slice(-2);o.push(c)}return o}
+function hmSay(){return'height mosaic \u00b7 orange = neighbours alike \u00b7 blue-green = neighbours mixed'}
+/* class of a value in % of the usual (neHMClass) */function hmCls(p){return p<=50?0:p<75.8?1:p<=132?2:p<200?3:4}
+function hmCol(c){return hmLut()[[0,3,5,7,10][c]]}
+function hmHex(h,m){return'<svg class="hmx" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l7.8 4.5v9L10 19l-7.8-4.5v-9z" fill="'+(h==null?'#9a978f':hmLut()[h])+'"/>'+(m!=null?'<circle cx="10" cy="10" r="3.6" fill="'+TH_VIR[thIdx(m)]+'"/>':'')+'</svg>'}
+/* the dot's own ramp is the dark page's on both pages: violet → yellow reads on orange and on blue-green */
+var TH_VIR=(function(){var S=[` + neGlyphThStops("'") + `],o=[],i,k;for(i=0;i<TH_N;i++){var t=i/(TH_N-1)*(S.length-1),j=Math.min(S.length-2,Math.floor(t)),f=t-j,c='#';for(k=1;k<7;k+=2){var u=parseInt(S[j].substr(k,2),16),v=parseInt(S[j+1].substr(k,2),16);c+=('0'+Math.round(u+(v-u)*f).toString(16)).slice(-2)}o.push(c)}return o})();
+/* on ⇄ off by hand (alt-click, m, the long hold): off = the plain crowns */
+function hmFlip(){thPop([12,45,20]);if(!hi.tree){setTreeC(2,true);setTree(true);showHint(hmSay(),4200)}else setTreeC(hmOn()?0:2)}
+/* a condition on the mosaic shows the mosaic — once per filter; the reader's own choice after that stands. The condition goes: back to the colours of before */
+function hmAuto(){if(!HM_RX.test(flt.f||'')){if(hm.auto&&hm.prev!=null&&hmOn())setTreeC(hm.prev,true);hm.auto=0;hm.prev=null;return}if(hm.auto||hi.treeOff)return;hm.auto=1;if(hmOn()&&hi.tree)return;if(hi.tree){hm.prev=thOn()?1:0;setTreeC(2)}else{setTreeC(2,true);setTree(true);showHint(hmSay(),4200)}}
+/* far out, full resolution off: one figure per res-7 hexagon, asked for once and only in this mode */
+function hmLoad(){if(hm.d||hm.ld||Date.now()-hm.err<20000)return;hm.ld=true;fetch('/api/v1/ne/glyph/trees?mosaic=1',{credentials:'omit'}).then(function(r){if(!r.ok)throw new Error('mosaic '+r.status);return r.json()}).then(function(d){hm.ld=false;hm.d=d;if(typeof troPaint==='function')troPaint();if(picked&&pk&&pk.t==='cell')recard();hiLegend()}).catch(function(e){hm.ld=false;hm.err=Date.now();dbgLog('mosaic far: '+(e&&e.message||e));setTimeout(function(){if(hmOn()&&hi.tree&&!hi.on)hmLoad()},21000);hiLegend()})}
+/* the classes in view: counts from the sheet's tiles, far out from the res-7 figures */
+function hmSum(){var c=[0,0,0,0,0],unk=0,st=0,n=0,wait=false,i,k;if(!hi.on){var d=hm.d;if(!d||!cells.length)return null;var x1=vb.x+vb.w,y1=vb.y+vb.h;for(i=0;i<cells.length&&i<d.w.length;i++){var q=cells[i],w=d.w[i];if(!w||q[0]<vb.x||q[0]>x1||q[1]<vb.y||q[1]>y1)continue;c[hmCls(d.mix[i])]+=w;st+=w*d.st[i];n+=w}return{c:c,n:n,unk:0,st:n?st/n:0,wait:false}}
+ var W0=hiWant(hiLOD());for(i=0;i<W0.length;i++){var t=W0[i];if(!(t.x<vb.x+vb.w&&t.x+t.w>vb.x&&t.y<vb.y+vb.h&&t.y+t.h>vb.y))continue;var e=hi.tiles[treeKey(t.k)];if(!e||!e.ok||!e.m||!e.m.hm){wait=true;continue}var a=String(e.m.hm).split(',');for(k=0;k<5;k++){c[k]+=+a[k]||0;n+=+a[k]||0}unk+=+e.m.unk||0;st+=+e.m.st||0}n+=unk;return{c:c,n:n,unk:unk,st:n?st/n:0,wait:wait}}
+function hmBar(c,n){var s='<div class="pb" role="img" aria-label="forest by height mosaic: neighbours alike to mixed">',i;for(i=0;i<5;i++)if(c[i]>0)s+='<svg style="width:'+(100*c[i]/n).toFixed(1)+'%"><rect width="100%" height="100%" fill="'+hmCol(i)+'"/></svg>';return s+'</div>'}
+/* the one single mix condition of the filter, or '' */function hmTerm(){var r='';if(typeof fltActive==='function'&&fltActive())fltGroupsCanon().forEach(function(g){if(/^mix[<>=]/.test(g)&&g.indexOf('|')<0)r=g});return r}
+function hmLeg(c,n,tap){var l=[],cur=tap?hmTerm():'',i;for(i=0;i<5;i++)if(c[i]>0)l.push('<span class="it'+(tap?' hmc" role="button" tabindex="0" aria-pressed="'+(cur===HM_T[i])+'" title="'+(cur===HM_T[i]?'tap: every stand again':'tap: only these')+'" data-hm="'+HM_T[i]:'')+'"><svg class="sw" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" fill="'+hmCol(i)+'"/></svg>'+HM_L[i]+' <span class="mut">'+pct(c[i],n)+'</span></span>');return legend(l,5)}
+function hmBlock(){var s=hmSum(),kn=s?s.c[0]+s.c[1]+s.c[2]+s.c[3]+s.c[4]:0,dot=hi.on&&hiLOD()===0;if(s&&!s.n&&!s.wait)return lgNone('tr','no forest with a height mosaic');
+ var h='<div class="sh ovh" data-b="tr"><span>in view \u00b7 height mosaic <i>neighbouring trees, against the usual there \u00b7 {OBS_NAME}</i></span></div>';
+ if(!s||!s.n)return h+'<div class="nt mut">'+(!hi.on&&hm.err&&!hm.ld?'not reachable just now':'loading height mosaic'+ldots())+'</div>';
+ var cur=hmTerm(),al=s.c[0]+s.c[1],mi=s.c[3]+s.c[4],hf=function(t,p,w){return'<span class="hmc" role="button" tabindex="0" aria-pressed="'+(cur===t)+'" data-hm="'+t+'" title="'+(cur===t?'tap: every stand again':'tap: only these')+'"><b>'+pct(p,kn)+'</b> '+w+'</span>'};
+ if(kn)h+=hmBar(s.c,kn)+'<div class="nt kv">'+hf('mix<=76',al,'neighbours alike')+'<span class="sep"></span>'+hf('mix>=132',mi,'mixed')+'<span class="sep"></span>stands <b>'+Math.round(s.st)+'\u202fm</b></div><div class="dx">'+hmLeg(s.c,kn,true)+'</div>';
+ return h+'<div class="nt mut">stronger = taller than usual at that altitude'+(dot?' \u00b7 dot = stand height':'')+' \u00b7 <button type="button" class="hmq" aria-expanded="'+hm.inf+'">'+(hm.inf?'less':'what it says')+'</button></div>'+(hm.inf?'<div class="nt mut">` + neHMWhat + ` ` + neHMLow + `</div><div class="nt mut">` + neHMSurvey + `</div>':'')}
+/* tap a class = the filter on it; again = off. Capture: cards and legend are rebuilt under the finger */
+(function(){var go=function(e){var q=e.target.closest&&e.target.closest('.hmq,[data-hm]');if(!q)return;if(e.type==='keydown'&&(q.classList.contains('hmq')||e.key!=='Enter'&&e.key!==' '))return;e.preventDefault();e.stopPropagation();if(q.classList.contains('hmq')){hm.inf=!hm.inf;hiLegend();return}hmSet(q.dataset.hm)};fig.addEventListener('click',go,true);fig.addEventListener('keydown',go,true)})();
+function hmSet(t){var gs=typeof fltActive==='function'&&fltActive()?fltGroupsCanon():[],cur=hmTerm(),at=gs.indexOf(cur);if(cur===t)gs.splice(at,1);else if(at>=0)gs[at]=t;else gs.push(t);hm.auto=1;var f=gs.join(',');fltSet(f);if(!f)setHash()}
+/* one cell's card: in words first, the figures behind them on demand */
+function hmYear(y){return'flown '+(y||'unknown')}
+function hmCellLine(d){var m=d&&d.mosaic;if(!hi.tree||!m)return'';var kn=m.class!=null,v=hmHex(kn?m.hue:null,m.stand_h_m)+(kn?(m.class===2?'neighbours as usual':'neighbours <b>'+HM_L[m.class]+'</b>'):'ratio '+m.mosaic.toFixed(2))+' \u00b7 stand <b>'+Math.round(m.stand_h_m)+'\u202fm</b>';
+ return'<div class="rw"><span class="lb">mosaic</span><span class="vl">'+v+'</span></div><div class="dt"><div class="sh"><span>height mosaic <i>do tall and short trees stand side by side? \u00b7 {OBS_NAME}</i></span></div><div class="nt">'+v+'</div><div class="nt mut">ratio '+m.mosaic.toFixed(2)+(kn?' \u00b7 usual here '+m.usual.toFixed(2)+' ('+m.pct_of_usual+'\u202f%) \u00b7 usual stand height '+Math.round(m.usual_stand_h_m)+'\u202fm':' \u00b7 no usual value here')+' \u00b7 '+hmYear(m.year)+(m.res===10?' \u00b7 mean of ~1.5\u202fha':'')+'</div></div>'}
+/* a res-7 hexagon, far out */
+function hmDotLine(i){var d=hm.d;if(!hmOn()||!hi.tree||!d||!d.w[i])return'';var c=hmCls(d.mix[i]);return'<div class="rw"><span class="lb">mosaic</span><span class="vl">'+hmHex(d.h[i],d.st[i])+(c===2?'neighbours as usual':'neighbours <b>'+HM_L[c]+'</b>')+' \u00b7 stands <b>'+Math.round(d.st[i])+'\u202fm</b></span></div>'}
+/* a selection: its forest by class */
+function hmUnitRow(s){if(!hmOn()||!hi.tree)return'';var tok=selTok(s),d=hm.u[tok];if(d===undefined){if(++hm.un>60){hm.u={};hm.un=1}hm.u[tok]=0;fetch('/api/v1/ne/glyph/trees?mosaic=1&u='+encodeURIComponent(tok),{credentials:'omit'}).then(function(r){return r.ok?r.json():null}).then(function(j){hm.u[tok]=j&&j.hexes>0?j:null;if(hm.u[tok]&&picked&&pk&&(sel||asel)&&selTok(sel||asel)===tok)recard()}).catch(function(){hm.u[tok]=null;setTimeout(function(){if(hm.u[tok]===null)delete hm.u[tok]},30000)});return''}
+ if(!d)return'';var n=0,i,p=d.pct_of_usual_median,c=hmCls(p);for(i=0;i<5;i++)n+=d.class_share[i];if(!n)return'';var v=(c===2?'neighbours as usual':'neighbours <b>'+HM_L[c]+'</b>')+' \u00b7 stands <b>'+Math.round(d.stand_h_m)+'\u202fm</b>';return'<div class="rw"><span class="lb">mosaic</span><span class="vl">'+v+'</span></div><div class="dt"><div class="sh"><span>height mosaic <i>half the forest reads above '+p+'\u202f% of the usual \u00b7 {OBS_NAME}</i></span></div><div class="dx">'+hmBar(d.class_share,n)+hmLeg(d.class_share,n,false)+'</div></div>'}
+/* the scale (glyph-ts) in the mosaic's units: −8…8 quarter octaves = a quarter … four times the usual */
+function hmStep(p){var b=0,i;for(i=1;i<HM_P.length;i++)if(Math.abs(Math.log(p/HM_P[i]))<Math.abs(Math.log(p/HM_P[b])))b=i;return b-8}
+function hmPct(s){return HM_P[Math.max(0,Math.min(16,s+8))]}
+function hmRange(){var t=hmTerm(),m;if(!t)return[-8,8];if(m=/^mix>=([\d.]+)$/.exec(t))return[hmStep(+m[1]),8];if(m=/^mix<=([\d.]+)$/.exec(t))return[-8,hmStep(+m[1])];if(m=/^mix=([\d.]+)\.\.([\d.]+)$/.exec(t)){var a=hmStep(+m[1]),b=hmStep(+m[2]);return[Math.min(a,7),Math.max(b,Math.min(a,7)+1)]}return[-8,8]}
+/* a chip about the mosaic wears its stretch of the scale */
+function hmChip(c){var m=/^mix(>=|<=|=)([\d.]+)(?:\.\.([\d.]+))?$/.exec(c);if(!m)return'';var a=m[1]==='<='?25:+m[2],b=m[1]==='>='?400:m[1]==='<='?+m[2]:+(m[3]||m[2]),L=hmLut(),ix=function(p){return Math.max(0,Math.min(10,Math.round((Math.log(Math.max(p,1)/100)/Math.LN2+1.5)/3*10)))},i0=ix(a),i1=ix(b),s=L.slice(i0,i1+1);if(s.length<2)s=[s[0],s[0]];return'<i class="hmsw" style="background:linear-gradient(90deg,'+s.join(',')+')"></i>'}
+`
+
+func init() {
+	if strings.ContainsAny(neHMWhat+neHMLow+neHMSurvey, "'\\") {
+		panic(fmt.Sprint("ne_glyph_hm: the info texts go into a quoted script string"))
+	}
+}

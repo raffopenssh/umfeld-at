@@ -581,6 +581,15 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           is wide enough its core shows the lower storey (a quarter of the tops stand below) — one
                           colour = even-aged, a darker/lighter core = layered. On the page: hold the trees icon
                           (or shift-click, right-click, key h). A .qgs opened from such a link carries the ramp.
+      ;trees=m            the HEIGHT MOSAIC: whether tall and short trees stand side by side (blue-green) or
+                          neighbours are equally tall (orange), against what is usual for a stand of that height at
+                          that altitude; stronger colour = taller stand than usual there. It describes the structure
+                          of a forest, not its age. Low does not mean uniform: separate blocks of different height
+                          read low too. A sharp straight edge is probably the border of two survey flights. On the
+                          page: keep holding the trees icon (or alt-click, key m). Filter fields: mix (% of usual:
+                          mix<=70 neighbours alike, mix>=140 mixed), mos (the measured ratio), sth (stand height, m).
+                          The cell card answers it as "mosaic"; the cell tiles carry mix, mos, sth, mos_year with
+                          ?hm=1; pictures: /api/v1/ne/mvt/pic/mosaic/{z}/{x}/{y}.png (z 12-16).
       ;tree=lon,lat       one tree, picked: its crown ring is highlighted and its card opens (the apex within
                           3 m; implies ;trees;full; without ;at=/;z= the view goes to it). Written when a tree is tapped.
       ;relief             hillshade from the 25 m terrain model blended over full res (any profile; full weight

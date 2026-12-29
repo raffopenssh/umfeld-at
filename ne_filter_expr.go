@@ -132,11 +132,11 @@ var neFiltFields = []neFiltField{
 // (docs/ne-filter.md §9a). Not in neFiltFields: they own no column, so no
 // blob / sample layout changes. Part of the catalogue (/filter/fields, the
 // reference, the Worker) and of neFiltByID.
-var neFiltVirtual = []neFiltField{
+var neFiltVirtual = append([]neFiltField{
 	{ID: "htmax", Label: "tallest tree", Kind: nfNum, Unit: "m", Plane: "core", Dtype: "u8", Scale: 0.5, Nodata: 255, Min: 0, Max: 60, Source: "srtm tree_h_max (the ht rule before 2026-11-04: the cell's tallest apex in the range)", Group: "trees", Col: "ht"},
 	{ID: "hrel", Label: "height for the site", Kind: nfNum, Unit: "%", Plane: "core", Dtype: "u8", Scale: 1, Nodata: 255, Min: 15, Max: 140, Source: "derived: tallest tree, slope-corrected, in % of the 95th percentile at its altitude (docs/ne-tree-site.md)", Group: "trees", Col: "ht", Fn: "hrel"},
 	{ID: "grow", Label: "typical growing time", Kind: nfNum, Unit: "year", Plane: "core", Dtype: "u8", Scale: 1, Nodata: 255, Min: 10, Max: 250, Source: "derived: years an ordinary stand needs to reach this height at this altitude and slope; not an age, old natural forest is often twice as old or more (docs/ne-tree-site.md)", Group: "trees", Col: "ht", Fn: "grow"},
-}
+}, neHMFields...)
 
 // neFiltCatalogue — every field a reader may name: the columns + the virtual ones.
 func neFiltCatalogue() []neFiltField {
@@ -182,7 +182,7 @@ var neFiltByID = func() map[string]*neFiltField {
 var neFiltAlias = map[string]string{
 	"tree": "ht", "trees": "ht", "treeheight": "ht", "height": "h", "slope": "sl", "elevation": "el",
 	"building": "hb", "buildings": "hb", "structure": "hb", "structures": "hb", "canopycover": "canopy", "crown": "canopy",
-	"use": "d", "declared": "d", "observed": "o", "subsidy": "sub", "claim": "sub", "natura": "n2k", "road": "rd", "water": "wat", "remoteness": "rem", "giant": "ht", "tallesttree": "htmax", "treemax": "htmax", "maxtree": "htmax",
+	"use": "d", "declared": "d", "observed": "o", "subsidy": "sub", "claim": "sub", "natura": "n2k", "road": "rd", "water": "wat", "remoteness": "rem", "giant": "ht", "tallesttree": "htmax", "mosaic": "mix", "heightmosaic": "mix", "hoehenmosaik": "mix", "standheight": "sth", "treemax": "htmax", "maxtree": "htmax",
 	"aspect": "as", "orientation": "as", "facing": "as", "exposure": "as", "exposition": "as",
 }
 
@@ -307,6 +307,7 @@ func neFiltNorm(t string) string {
 
 var neFiltWords = map[string]string{
 	"uncertain-heights": "hr=all", "tall-trees": "ht>=20", "giants": "ht>=45", "treeless": "ht=unk", "remote": "rem>=60", "central": "rem<=20", "sparse": "canopy<=25", "dense": "canopy>=75",
+	"neighbours-alike": "mix<=70", "neighbours-mixed": "mix>=140",
 	"steep": "sl>=20", "flat": "sl<=3", "high": "el>=1500", "low": "el<=400",
 	"south-facing": "as=s+sw+se", "north-facing": "as=n+nw+ne",
 	"tall": "hb>=12", "built": "bn>=1", "unbuilt": "bn=0", "wooded": "canopy>=50", "open": "canopy<=10",
@@ -321,6 +322,7 @@ var neFiltPresets = [][2]string{
 	{"tall structures outside settlements", "hb>=12,d=acker+gruen+wald+sonst"},
 	{"Natura 2000 land under subsidy claim", "n2k,scov>=50"},
 	{"tree giants (45 m and more)", "ht>=45"},
+	{"tall stands, tall and short side by side", "sth>=30,mix>=140"},
 	{"remote forest, no road within 500 m", "d=wald,remote,rd>=500"},
 }
 
@@ -342,6 +344,7 @@ type neFiltExpr struct {
 	HR         bool           // hr=all: include uncertain tree heights (steep terrain, ne_tree_risk.go)
 	Ignored    []string
 	Incomplete []neFiltIncomplete // the subset of Ignored that names a real field without a usable value
+	HM         bool               `json:"-"` // cell tiles only (mvt …?hm=1): the features carry the height mosaic (neHMAttrs)
 	Veil       bool               `json:"-"` // cell tiles only (mvt …?f=&veil=1): the complement — the cells the filter leaves out
 }
 
@@ -924,6 +927,10 @@ func (t neFiltTerm) Words() string {
 		u = " " + u
 	}
 	switch {
+	case fd.ID == "mix" && !t.Unk && math.IsNaN(t.Lo) && t.Hi < 100:
+		return "neighbours alike (≤ " + neFiltNum(t.Hi) + " %)"
+	case fd.ID == "mix" && !t.Unk && math.IsNaN(t.Hi) && t.Lo > 100:
+		return "neighbours mixed (≥ " + neFiltNum(t.Lo) + " %)"
 	case t.Unk:
 		return fd.Label + " unknown"
 	case t.Flag:

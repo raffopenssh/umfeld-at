@@ -99,6 +99,15 @@ func newNEFiltTestBin(seed int64) *neFidxBin {
 	}
 	th.Off[b.N] = uint32(len(th.H))
 	b.TH = th
+	b.hm = neHMColsNew(b.N)
+	for k := 0; k < b.N; k++ {
+		r := neHMRow{ok: k%5 != 0, mos: float64(rng.Intn(120)) / 100, stand: float64(rng.Intn(180)) / 4, elev: 900}
+		if k%7 == 0 {
+			r.elev = math.NaN()
+		}
+		r.lg = math.Log2(math.Max(r.mos, neHMFloor))
+		b.hm.set(k, r)
+	}
 	return b
 }
 
@@ -301,7 +310,7 @@ func neFiltRefEval(b *neFidxBin, e *neFiltExpr) []uint8 {
 			any := false
 			for _, t := range g {
 				fd := neFiltByID[t.F]
-				c := b.Cols[fd.colID()]
+				c := b.col(fd.colID())
 				v := neFiltRaw(fd, c, k)
 				if fd.Fn != "" {
 					v = neTreeSiteFn(b, fd.Fn, t.Raw)(k)
@@ -381,6 +390,8 @@ var neFiltTestExprs = []string{
 	// tree height over the apex lists (§9a) vs the tallest-tree rule
 	"hrel>=80", "hrel=60..90", "hrel=unk", "grow>=120", "grow=40..80", "grow<=60", "hrel>=80|grow>=100", "hrel>=80,tn<=3,hr=all",
 	"ht=35..45", "ht<=10", "ht=20", "ht=3..4", "ht=0..2", "ht=unk", "htmax=35..45", "htmax<=10", "htmax>=20", "tallesttree>=30", "treemax=10..20", "ht=35..45|htmax>=50", "ht=10..20,d=wald", "ht<=10,k>=2", "htmax",
+	// height mosaic (plane hm, ne_tree_mosaic_filt.go)
+	"mix>=140", "mix<=70", "mix=50..200", "mix=unk", "neighbours-alike", "neighbours-mixed", "mos<=0", "mos=0..0.1", "mos>=0.5", "sth>=30,mix>=140", "sth<=20|mix<=50", "mosaic>=132", "mix", "mix>=200,d=wald", "sth=unk", "mix>=140,k>=2",
 	// human phrasing (neFiltNorm / norm): between, units, slope in percent, compass words and arcs
 	"ht between 10 and 20", "trees 10 to 20 m", "ht 10-20", "ht \u2265 20 m", "slope at least 15 %", "slope under 5\u00b0", "sl=5..15%", "sl between 10% and 20%", "slope 10 to 12 %", "ht 10 m to 20", "as=e+s+w", "sl>15", "el over 1500",
 	"as northwest to northeast", "as=nw..ne", "as=ne..nw", "aspect north east", "as north and south", "as=300..60", "facing s\u00fcd", "orientation=ost", "as=flat+n", "as=n+ne+e+se+s+sw+w+nw",
@@ -571,7 +582,7 @@ func TestNEFilterJSParity(t *testing.T) {
 	}
 	fields := map[string]interface{}{"fields": neFiltCatalogue(), "words": neFiltWords, "site": neTreeSite}
 	b := newNEFiltTestBin(11)
-	job := map[string]interface{}{"fields": fields, "exprs": neFiltTestExprs, "bin": base64.StdEncoding.EncodeToString(b.encode("all")), "th": base64.StdEncoding.EncodeToString(b.encode("th"))}
+	job := map[string]interface{}{"fields": fields, "exprs": neFiltTestExprs, "bin": base64.StdEncoding.EncodeToString(b.encode("all")), "th": base64.StdEncoding.EncodeToString(b.encode("th")), "hm": base64.StdEncoding.EncodeToString(b.hmPlane(b.hm))}
 	jb, _ := json.Marshal(job)
 	cmd := exec.Command(node, "testdata/ne_filter_harness.js", "ne_glyph_filter.js")
 	cmd.Stdin = bytes.NewReader(jb)

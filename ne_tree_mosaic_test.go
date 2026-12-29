@@ -1,0 +1,240 @@
+package main
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"math"
+	"path/filepath"
+	"sort"
+	"testing"
+
+	"github.com/uber/h3-go/v4"
+)
+
+// hmTestBody — a NEX1 body as the peer writes it (ids delta-coded).
+func hmTestBody(res int, ids []uint64, cols map[string][]byte, types map[string]string, scale map[string]float64) []byte {
+	type col struct {
+		Name  string  `json:"name"`
+		Dtype string  `json:"dtype"`
+		Bytes int     `json:"bytes"`
+		Scale float64 `json:"scale,omitempty"`
+	}
+	cs := []col{{"id", "u64", 8 * len(ids), 0}}
+	var names []string
+	for n := range cols {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		cs = append(cs, col{n, types[n], len(cols[n]), scale[n]})
+	}
+	hj, _ := json.Marshal(map[string]interface{}{"kind": "mosaic", "n": len(ids), "res": res, "gen": "t1", "ids": "delta_u64", "columns": cs})
+	b := binary.LittleEndian.AppendUint32([]byte("NEX1"), uint32(len(hj)))
+	b = append(b, hj...)
+	last := uint64(0)
+	for _, id := range ids {
+		b = binary.LittleEndian.AppendUint64(b, id-last)
+		last = id
+	}
+	for _, n := range names {
+		b = append(b, cols[n]...)
+	}
+	return b
+}
+
+func hmTestIDs(lon, lat float64, res, k int) []uint64 {
+	c, _ := h3.LatLngToCell(h3.NewLatLng(lat, lon), res)
+	d, _ := c.GridDisk(k)
+	var o []uint64
+	for _, x := range d {
+		o = append(o, uint64(x))
+	}
+	sort.Slice(o, func(i, j int) bool { return o[i] < o[j] })
+	return o
+}
+
+// hmTestNat — res-10, 9 and 8 tables around a point; every hexagon has log2 = lg, 30 m stands, 900 m altitude.
+func hmTestNat(t *testing.T, lon, lat, lg float64) *neHMNat {
+	t.Helper()
+	var tabs [3]*neHMTable
+	for i, k := range []int{40, 15, 6} {
+		ids := hmTestIDs(lon, lat, 10-i, k)
+		n := len(ids)
+		c := map[string][]byte{"mosaic_log2": make([]byte, n), "stand_h": make([]byte, n), "share": make([]byte, n), "als_year": make([]byte, n)}
+		for q := 0; q < n; q++ {
+			c["mosaic_log2"][q], c["stand_h"][q], c["share"][q] = byte(int8(math.Round(lg/0.05))), 120, 254
+			c["als_year"][q] = byte(q % 2 * 21) // every other one: flight year unknown
+		}
+		tab, err := neHMParse(hmTestBody(10-i, ids, c, map[string]string{"mosaic_log2": "i8", "stand_h": "u8", "share": "u8", "als_year": "u8"},
+			map[string]float64{"mosaic_log2": 0.05, "stand_h": 0.25, "share": 1. / 254}), neHMNatCols)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tabs[i] = tab
+	}
+	el := make([]uint16, tabs[0].N)
+	for q := range el {
+		el[q] = 900
+	}
+	p := filepath.Join(t.TempDir(), "nat_mosaic.bin")
+	if err := neHMNatWrite(p, &neHMNatHdr{Gen: "t1"}, tabs, el); err != nil {
+		t.Fatal(err)
+	}
+	nat, err := neHMNatOpen(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nat
+}
+
+func hmTestUse(t *testing.T, nat *neHMNat) {
+	old := neHMState.cur.Swap(nat)
+	t.Cleanup(func() { neHMState.cur.Store(old) })
+}
+
+// The usual value: the peer's control medians at the usual stand height, and no step between altitudes.
+func TestHMUsual(t *testing.T) {
+	for _, c := range []struct{ el, want float64 }{{500, .098}, {1100, .113}, {1500, .159}, {1900, .259}} {
+		if got := math.Exp2(neHMUsual(c.el, neHMUsualH(c.el))); math.Abs(math.Log2(got/c.want)) > 0.35 {
+			t.Errorf("usual at %g m = %.3f, control median %.3f", c.el, got, c.want)
+		}
+	}
+	for st := 5.0; st <= 50; st += 2.5 {
+		for el := 0.0; el < 3000; el += 10 {
+			if d := math.Abs(neHMUsual(el+10, st) - neHMUsual(el, st)); d > 0.12 {
+				t.Fatalf("step of %.2f between %g and %g m at stand %g m", d, el, el+10, st)
+			}
+		}
+	}
+}
+
+func TestHMClass(t *testing.T) {
+	for dev, want := range map[float64]int{-1.5: 0, -1: 0, -0.5: 1, 0: 2, 0.39: 2, 0.6: 3, 1: 4} {
+		if got := neHMClass(dev); got != want {
+			t.Errorf("class(%g) = %d, want %d", dev, got, want)
+		}
+	}
+}
+
+// 0.00 is a measured value and is drawn; a hexagon without a row draws nothing; an unknown year stays unknown.
+func TestHMZeroNullYear(t *testing.T) {
+	const lon, lat = 14.6512, 47.5512
+	nat := hmTestNat(t, lon, lat, -4)
+	hmTestUse(t, nat)
+	ids := hmTestIDs(lon, lat, 11, 12)
+	gap := ids[len(ids)/2]
+	var keep []uint64
+	var mos, st, yr []byte
+	for k, id := range ids {
+		if id == gap {
+			continue
+		}
+		keep, mos, st = append(keep, id), append(mos, 0), append(st, 120)
+		yr = append(yr, []byte{255, 21}[k%2])
+	}
+	b, err := neHMBuild(hmTestBody(11, keep, map[string][]byte{"mosaic": mos, "stand_h": st, "als_year": yr},
+		map[string]string{"mosaic": "u8", "stand_h": "u8", "als_year": "u8"}, map[string]float64{"mosaic": 0.01, "stand_h": 0.25}), nat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := neHMBlockOf(neCellCentre(gap))
+	neHMMu.Lock()
+	neHMPutLocked(k, b)
+	neHMMu.Unlock()
+	defer func() { neHMMu.Lock(); delete(neHMLRU, k); neHMMu.Unlock() }()
+
+	r := b.row(0)
+	if !r.ok || r.mos != 0 || math.IsInf(r.lg, 0) || r.lg != math.Log2(neHMFloor) {
+		t.Fatalf("0.00 read as %+v", r)
+	}
+	if neHMInk(&r) == 0 {
+		t.Fatal("0.00 draws nothing")
+	}
+	for q := range b.ids {
+		if y := b.row(q).year; y != 0 && y != 2021 {
+			t.Fatalf("year %d", y)
+		}
+	}
+	if r, coarse := neHMCell(gap, 0); r.ok || coarse {
+		t.Fatalf("a hexagon without a row has a value: %+v (coarse %v)", r, coarse)
+	}
+	// the picture: transparent in the gap, ink around it
+	L := neGlyphLODs[0]
+	gx, gy := neGlyphProj(neCellCentre(gap))
+	g := &neGlyphTileGeom{lod: L, x0: gx - 2, y0: gy - 2, pw: int(4 * L.px), ph: int(4 * L.px)}
+	var m neHMMeta
+	glon, glat := neCellCentre(gap)
+	img := neHMRender(nat, g, glon-0.002, glat-0.0015, glon+0.002, glat+0.0015, 0, 11, true, &m)
+	mid := int(2 * L.px)
+	if img.ColorIndexAt(mid, mid) != 0 {
+		t.Error("no value, but ink")
+	}
+	var nb uint64
+	for _, id := range keep {
+		if d, err := h3.GridDistance(h3.Cell(id), h3.Cell(gap)); err == nil && d == 1 {
+			nb = id
+		}
+	}
+	nx, ny := neGlyphProj(neCellCentre(nb))
+	if img.ColorIndexAt(int((nx-g.x0)*L.px), int((ny-g.y0)*L.px)) == 0 {
+		t.Error("0.00 left no ink")
+	}
+}
+
+// One colour logic at every zoom: the same measurement is the same ink from the res-8 table to the res-11 cell.
+func TestHMSameInkEveryZoom(t *testing.T) {
+	const lon, lat = 14.6512, 47.5512
+	nat := hmTestNat(t, lon, lat, -2)
+	hmTestUse(t, nat)
+	var ink []uint8
+	var mix []int
+	for i, res := range []int{10, 9, 8} {
+		id := hmTestIDs(lon, lat, res, 0)[0]
+		r := nat.at(id)
+		if !r.known() || r.elev != 900 {
+			t.Fatalf("res %d: %+v", res, r)
+		}
+		ink, mix = append(ink, neHMInk(&r)), append(mix, r.mix())
+		if ink[i] != ink[0] || mix[i] != mix[0] {
+			t.Errorf("res %d: ink %d mix %d, res 10: %d %d", res, ink[i], mix[i], ink[0], mix[0])
+		}
+	}
+	b := &neHMBlock{mos: []byte{25}, st: []byte{120}, yr: []byte{255}, el: []uint16{900}}
+	r := b.row(0)
+	if neHMInk(&r) != ink[0] || r.mix() != mix[0] {
+		t.Errorf("res 11: ink %d mix %d, res 10: %d %d", neHMInk(&r), r.mix(), ink[0], mix[0])
+	}
+	for _, res := range []int{7, 6} { // folded
+		f := nat.fold(hmTestIDs(lon, lat, res, 0)[0])
+		if !f.ok || f.mix() != mix[0] {
+			t.Errorf("res %d folds to %+v mix %d, want %d", res, f, f.mix(), mix[0])
+		}
+	}
+	if f := nat.fold(hmTestIDs(10, 47, 7, 0)[0]); f.ok {
+		t.Error("a fold without rows has a value")
+	}
+}
+
+// A column that is not what it should be is refused, never read as something else.
+func TestHMParseRefuses(t *testing.T) {
+	ids := hmTestIDs(14.6, 47.5, 11, 1)
+	c := map[string][]byte{"mosaic": make([]byte, len(ids)), "stand_h": make([]byte, len(ids)), "als_year": make([]byte, len(ids))}
+	ty := map[string]string{"mosaic": "u8", "stand_h": "u8", "als_year": "u8"}
+	if _, err := neHMParse(hmTestBody(11, ids, c, ty, map[string]float64{"mosaic": 0.02, "stand_h": 0.25}), neHMCellCols); err == nil {
+		t.Error("another scale was accepted")
+	}
+	delete(c, "als_year")
+	if _, err := neHMParse(hmTestBody(11, ids, c, ty, map[string]float64{"mosaic": 0.01, "stand_h": 0.25}), neHMCellCols); err == nil {
+		t.Error("a missing column was accepted")
+	}
+}
+
+func TestQGSMosaic(t *testing.T) {
+	v := neQGSViewOf("#at=1,2;full;trees=m;z=12")
+	if !v.trees || !v.treesM || v.hmQ() != "hm=1" {
+		t.Fatalf("trees=m: %+v", v)
+	}
+	if h := neQGSViewOf("#kg=1;trees=h"); h.treesM || h.hmQ() != "" {
+		t.Fatal("heights read as mosaic")
+	}
+}

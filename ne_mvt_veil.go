@@ -85,7 +85,7 @@ func neLayerPicFlt(z, x, y int, expr *neFiltExpr) (body []byte, keep bool, err e
 		}
 		time.Sleep(400 * time.Millisecond)
 	}
-	key := fmt.Sprintf("pic/flt/%d/%d/%d/%s/%s", z, x, y, expr.Canonical(), neFidxBoxState(w, s, e, n))
+	key := fmt.Sprintf("pic/flt/%d/%d/%d/%s/%s", z, x, y, expr.Canonical()+expr.hmKey(), neFidxBoxState(w, s, e, n))
 	if b, ok := neLayerLRU.get(key); ok {
 		return b, true, nil
 	}
@@ -105,6 +105,9 @@ func neLayerPicFlt(z, x, y int, expr *neFiltExpr) (body []byte, keep bool, err e
 	}
 	mg := 12 * k // a rim so holes and feather of the neighbour tile's cells reach in: no seam
 	g := neGlyphTileGeom{lod: neGlyphLOD{deg: 0.1, px: px}, x0: x0 - float64(mg)/px, y0: y0 - float64(mg)/px, pw: pw + 2*mg, ph: ph + 2*mg}
+	if neFiltNeedsHM(expr) {
+		neHMWarm(w, s, e, n, 8*time.Second)
+	}
 	select {
 	case neLayerSem <- struct{}{}:
 		defer func() { <-neLayerSem }()
@@ -805,7 +808,7 @@ func handleNELayerVeilGeoJSON(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		canon := expr.Canonical()
-		key := "veilj/" + neMVTTileKey(12, 0, 0, append(append([]string{}, states...), fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]), "f="+canon+"~r"+neRiskHash(), fmt.Sprint(inverse)))
+		key := "veilj/" + neMVTTileKey(12, 0, 0, append(append([]string{}, states...), fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", box[0], box[1], box[2], box[3]), "f="+canon+"~r"+neRiskHash()+expr.hmKey(), fmt.Sprint(inverse)))
 		if um != nil {
 			key += "/u=" + um.key
 		}

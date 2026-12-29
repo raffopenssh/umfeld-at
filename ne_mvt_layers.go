@@ -4,7 +4,7 @@
 //
 //	GET /api/v1/ne/mvt/relief/{z}/{x}/{y}.png        the observed-layer peer's hillshade, relayed (z 10–17)
 //	GET /api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf         tree apices as points, layer "trees" (z 14 only; ht=lo..hi, f=<cell filter>)
-//	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|flt}/{z}/{x}/{y}.png
+//	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png
 //	                                                  the landing page's own overlay pictures as XYZ tiles (z 12–16, 512 px)
 //
 // relief — the peer's tile, with the page's tone curve baked in (flat ground,
@@ -116,8 +116,8 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		p = p[1:]
 	case kind == "pic" && len(p) == 5:
 		view, p = p[1], p[2:]
-		if view != "sub" && view != "subc" && view != "roads" && view != "declared" && view != "observed" && view != "trees" && view != "treesh" && view != "flt" {
-			apiError(w, "mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|flt}/{z}/{x}/{y}.png", 404)
+		if view != "sub" && view != "subc" && view != "roads" && view != "declared" && view != "observed" && view != "trees" && view != "treesh" && view != "mosaic" && view != "flt" {
+			apiError(w, "mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png", 404)
 			return true
 		}
 	default:
@@ -963,7 +963,11 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 	if err := neGlyphLoadFrame(); err != nil {
 		return nil, err
 	}
-	key := fmt.Sprintf("pic/%s/%s/%d/%d/%d", view, time.Now().UTC().Format("20060102"), z, x, y)
+	kv := view
+	if view == "mosaic" {
+		kv += neHMKey()
+	}
+	key := fmt.Sprintf("pic/%s/%s/%d/%d/%d", kv, time.Now().UTC().Format("20060102"), z, x, y)
 	if b, ok := neLayerLRU.get(key); ok {
 		return b, nil
 	}
@@ -995,7 +999,17 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 		return b, err
 	}
 	trees := view == "trees" || view == "treesh"
-	if trees { // the peer's tree blocks, before the gate
+	var hm *neHMNat
+	if view == "mosaic" {
+		if hm = neHMGet(); hm == nil {
+			neHMPoke()
+			return nil, errBusy
+		}
+		g.lod = neGlyphLOD{deg: 0.1, px: px}
+		if neHMLevelAt(px) == 11 {
+			neHMFetchFor(g.lod, w, s, e, n, 8*time.Second)
+		}
+	} else if trees { // the peer's tree blocks, before the gate
 		g.lod = neGlyphLOD{deg: 0.1, px: px}
 		neTrsWarm(&g, w, s, e, n, 8*time.Second)
 	} else if view != "roads" { // the wire before the render gate, like handleNEGlyphTile
@@ -1008,7 +1022,13 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 		return nil, errBusy
 	}
 	var img image.Image
-	if trees { // the page's tree sheet: every cell that holds a tree top (ne_glyph_trs.go)
+	if hm != nil { // the height mosaic (ne_tree_mosaic_tile.go)
+		pimg, pend := neHMPic(hm, &g, w, s, e, n)
+		if pend {
+			return nil, errBusy
+		}
+		img = pimg
+	} else if trees { // the page's tree sheet: every cell that holds a tree top (ne_glyph_trs.go)
 		pimg, pend := neTrsPic(&g, w, s, e, n, view == "treesh")
 		if pend {
 			return nil, errBusy // a peer block is on its way: 503 + Retry-After, nothing kept

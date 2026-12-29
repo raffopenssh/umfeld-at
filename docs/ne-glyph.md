@@ -1450,6 +1450,8 @@ token `;trees=h` (`;trees` unchanged); `neGlyph.trees(on, heights)`, `neGlyph.tr
 - **Exports**: `.qgs` from a `;trees=h` link → `neQGSTreeClasses(true)` for rings / tree points, far hexagons by
   `ht_p90`, a dim-ground rule; MVT attributes `ht_p90`, `ht_p25` (`ne_tree_bands.go`).
 
+A longer hold (1.25 s) goes on to the height mosaic: [ne-height-mosaic.md](ne-height-mosaic.md).
+
 ### Crowded crowns and the slow-phone walk
 
 `apDraw` over closed forest at LOD 0 (z 110–300) has 50–70 k rings in a phone's view. Stroking them froze a
