@@ -38,7 +38,11 @@ func TestFreeKey(t *testing.T) {
 	if n2, _ := freeKeyCheck(k2, now); n2 == n || k2 == key {
 		t.Fatal("two keys share a nonce")
 	}
-	for _, bad := range []string{key[:len(key)-1] + "x", strings.Replace(key, n, strings.Repeat("a", 16), 1), "free-", "free-a-b-c", key + "-x"} {
+	last := "x"
+	if strings.HasSuffix(key, last) { // one key in 32 ends in it already
+		last = "y"
+	}
+	for _, bad := range []string{key[:len(key)-1] + last, strings.Replace(key, n, strings.Repeat("a", 16), 1), "free-", "free-a-b-c", key + "-x"} {
 		if _, tt := freeKeyCheck(bad, now); tt != nil {
 			t.Errorf("accepted %q", bad)
 		}
