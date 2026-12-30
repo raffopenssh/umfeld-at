@@ -711,6 +711,15 @@ status still "loading…". Three things made the paint heavy and unbounded; each
   `hi.left`). Every insert re-rasters the blended stack, and on a phone that raster is slower than a frame.
   `hiCommit` must sit at **script scope** (it was once declared inside `hiTile` — tiles saw it, `relFetch` got
   `ReferenceError`, the hillshade never appeared; `?trace` column `rel` shows it).
+- **Relief close in from the 1 m terrain model** (2026-12-30, `ne_glyph_relm.go`): 512 px AVIF from
+  `<peer>/tiles/hillshade-1m/{z}/{x}/{y}.avif`, z 12–16, light from four sides, flat ground 180. Live only while
+  `<peer>/tiles/hillshade-1m.json` says `status.ready` and `status.complete`; `rmProbe` asks while the relief is on and
+  the view is deep enough, at most hourly (404 = not there, telemetry class `probe`), and both directions switch without a reload.
+  Its own group `.ov-rm` in `rl.o`: **multiplied**, tone 0..180 → 0..255 so flat ground changes nothing (over a veil in the
+  dark theme inverted + screen). One sheet at a time (`rmSettle`): the old one stays until the new one is complete, 4 s at most.
+  The 25 m sheet stays below z 12, without AVIF (`rmAv`, or two pictures that fail to decode), with the pack and no signal, and
+  for a screen that needs more than 28 squares. Browser → peer only, no `?v=`: no relay (QGIS stays on 25 m), not in the
+  offline pack, no look-ahead — the peer's traffic is metered. Its `attribution` stands in the legend line.
 - **Relief tone curve, not a key** (2026-11-21): flat ground (tone 180) is re-centred on the overlay blend's neutral 128
   (0..180 → 0..128, 180..255 → 128..255; `relBake`, fallback filter `#relf`, relay `neLayerReliefBake`). The former alpha key
   punched a hole wherever a slope's shade passed through 180 — contour slivers, **triangles** at z ≥ 16 where a 25 m cell

@@ -38,6 +38,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -334,11 +335,21 @@ func (b *neTrsBlock) risk(bi, bj int) *neRisk {
 		return r
 	}
 	r = neRiskOver(ru, b.sl, b.ht, nil)
+	byX := []int32(nil) // the block's cells by x, sorted once if the document names a cell here
 	for i := bi*4 - 1; i <= bi*4+4; i++ {
 		for j := bj*4 - 1; j <= bj*4+4; j++ {
 			for _, id := range ru.byBin[[2]int{i, j}] {
+				if byX == nil {
+					byX = make([]int32, len(b.x))
+					for k := range byX {
+						byX[k] = int32(k)
+					}
+					sort.Slice(byX, func(p, q int) bool { return b.x[byX[p]] < b.x[byX[q]] })
+				}
 				x, y := neGlyphProj(neCellCentre(id))
-				for k := range b.x {
+				lo := (x - b.ox) * neTrsQ
+				for q := sort.Search(len(byX), func(q int) bool { return float64(b.x[byX[q]]) > lo-1.5 }); q < len(byX) && float64(b.x[byX[q]]) < lo+1.5; q++ {
+					k := int(byX[q])
 					if math.Abs(b.ox+float64(b.x[k])/neTrsQ-x) < 1.5/neTrsQ && math.Abs(b.oy+float64(b.y[k])/neTrsQ-y) < 1.5/neTrsQ {
 						r.name(ru, id, k)
 						break

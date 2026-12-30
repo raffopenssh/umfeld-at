@@ -694,7 +694,7 @@ func neStandsUnit(w http.ResponseWriter, r *http.Request, sn *neStandsSnap, u st
 		apiError(w, "u= too long", 400)
 		return
 	}
-	key := "tru/" + sn.Gen + "/" + u
+	key := "tru/" + sn.Gen + "/" + neRiskHash() + "/" + u // the bands are the peer's, counted under its rule of the hour
 	out, hit := neGlyphTileLRU.get(key)
 	if !hit {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)

@@ -595,7 +595,7 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 	}
 	hlo, hhi, hasHt := neLayerHtRange(neTreeHtOf(ht, filt))
 	treeFrameCheck(false)
-	key := fmt.Sprintf("tree2/%s/g%d/%d/%d/%d", time.Now().UTC().Format("20060102"), treeFrameGen.Load(), z, x, y)
+	key := fmt.Sprintf("tree2/%s/r%s/g%d/%d/%d/%d", time.Now().UTC().Format("20060102"), neRiskHash(), treeFrameGen.Load(), z, x, y)
 	if hasHt {
 		key += fmt.Sprintf("/%g..%g/hr%v", hlo, hhi, hr)
 	}

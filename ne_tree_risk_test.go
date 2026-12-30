@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/uber/h3-go/v4"
 )
@@ -136,6 +137,9 @@ func TestNERiskJSParity(t *testing.T) {
 		exc = append(exc, fmt.Sprintf(`[%q,%d,%q]`, neCellHex(id), h, cls))
 		cells = append(cells, []interface{}{x, y, 0, [][2]int{{int(h), neRiskBit(cls == "high")}}})
 	}
+	for q := 0; q < 4000; q++ { // as many again elsewhere: the Worker looks only at those near the bin
+		cells = append([][]interface{}{{float64(q%1000) + .5, float64(q%613) + .25, 0, [][2]int{{100, 1}}}}, cells...)
+	}
 	riskRule(t, fmt.Sprintf(riskDoc, strings.Join(exc, ","), strings.Join(rel, ",")))
 	rk := b.risk()
 	if len(rk.exc) != len(exc) || len(rk.rel) != len(rel) || len(exc) < 3 || len(rel) < 3 {
@@ -186,4 +190,120 @@ func numOf(v interface{}) (f float64) {
 	b, _ := json.Marshal(v)
 	json.Unmarshal(b, &f)
 	return
+}
+
+// riskMany — a document as the peer sends it once it rates steep trees one by one: min_height_m and n
+// rows spread over the country (the tallest first in one cell, two trees of the same height, both classes).
+func riskMany(n int, extra string) string {
+	rows := make([]string, 0, n)
+	for q := 0; len(rows) < n; q++ {
+		c, err := h3.LatLngToCell(h3.NewLatLng(46.6+0.00183*float64(q%1000), 10.2+0.0067*float64(q%997)), neCellRes)
+		if err != nil {
+			continue
+		}
+		rows = append(rows, fmt.Sprintf(`["%s",%d,%q]`, neCellHex(uint64(c)), 90+q%40, []string{"high", "low", "medium"}[q%3]))
+	}
+	if extra != "" {
+		rows = append(rows, extra)
+	}
+	return strings.Replace(fmt.Sprintf(riskDoc, strings.Join(rows, ","), ""), `"exceptions":{`, `"exceptions":{"min_height_m":45,`, 1)
+}
+
+func TestNERiskMinHeight(t *testing.T) {
+	plain := riskRule(t, fmt.Sprintf(riskDoc, `["8c1e15b728009ff",100,"high"]`, ""))
+	if plain.MinH != 0 || plain.hash != "12a40879" {
+		t.Errorf("without min_height_m nothing may change: hash %s, min %g", plain.hash, plain.MinH)
+	}
+	c := neRiskCatalogue()
+	if _, ok := c["min_height_m"]; ok || c["estimate"] != nil || NERiskStats()["measured_from_m"] != 0.0 {
+		t.Error("the catalogue speaks of measured trees before there are any")
+	}
+	if neRiskFigAttr() != "" {
+		t.Error("the page asks for every tree before the peer rates them")
+	}
+	ru := riskRule(t, riskMany(5000, ""))
+	if ru.MinH != 45 || len(ru.exc) < 4000 || ru.hash == plain.hash {
+		t.Fatalf("min %g, %d cells", ru.MinH, len(ru.exc))
+	}
+	a, _ := json.Marshal(neRiskCatalogue())
+	b, _ := json.Marshal(neRiskCatalogue())
+	if !bytes.Equal(a, b) || !bytes.Contains(a, []byte(`"min_height_m":45`)) || !bytes.Contains(a, []byte("estimate for the cell")) {
+		t.Errorf("one document, one answer that names the estimate: %.200s", a)
+	}
+	if len(a) > 60*5000 {
+		t.Errorf("%d bytes for 5000 rows", len(a))
+	}
+	if neRiskFigAttr() != ` data-rk="45"` {
+		t.Error("the page does not learn that single trees are rated")
+	}
+	if _, err := neRiskParse([]byte(strings.Replace(riskMany(3, ""), "45", "-1", 1))); err == nil {
+		t.Error("a height below zero")
+	}
+}
+
+// The cell card: an exception decides by tree, the slope alone is an estimate.
+func TestNERiskCard(t *testing.T) {
+	th := neTreeHFromCounts([]byte{2, 0, 2, 0, 2, 0, 1, 0}, []byte{40, 100, 40, 100, 40, 100, 60})
+	r := &neRisk{ru: &neRiskRules{MinH: 45}, from: 60, unk: 255, sl: []byte{10, 70, 70, 20}, ht: []byte{100, 100, 100, 60}, th: th,
+		exc: map[int][]neRiskExc{0: {{h: 100, high: true}}, 1: {{h: 100}}}}
+	for k, want := range []struct {
+		raw     byte
+		est, ok bool
+	}{{40, false, true}, {100, false, true}, {255, true, true}, {60, false, false}} {
+		if c, ok := r.card(k); c.raw != want.raw || c.est != want.est || ok != want.ok {
+			t.Errorf("cell %d: %+v %v, want %+v", k, c, ok, want)
+		}
+	}
+	r.ru = &neRiskRules{}
+	if c, _ := r.card(2); c.est {
+		t.Error("an estimate only once the peer rates single trees")
+	}
+}
+
+// Some thousand named cells over one tree block: the indexed search finds what looking at every cell finds.
+func TestNERiskBlock(t *testing.T) {
+	const w, s = 14.7, 47.5
+	b := &neTrsBlock{gen: "t"}
+	b.ox, b.oy = neGlyphProj(w, s+0.1)
+	b.ox, b.oy = b.ox-1, b.oy-1
+	ids, seen := []uint64{}, map[uint64]bool{}
+	for i := 0; i < 160; i++ {
+		for j := 0; j < 160; j++ {
+			c, err := h3.LatLngToCell(h3.NewLatLng(s+0.1*(float64(j)+.5)/160, w+0.1*(float64(i)+.5)/160), neCellRes)
+			if err != nil || seen[uint64(c)] {
+				continue
+			}
+			seen[uint64(c)] = true
+			x, y := neGlyphProj(neCellCentre(uint64(c)))
+			ids = append(ids, uint64(c))
+			b.x, b.y = append(b.x, uint16(math.Round((x-b.ox)*neTrsQ))), append(b.y, uint16(math.Round((y-b.oy)*neTrsQ)))
+			b.ht, b.tn, b.sl = append(b.ht, 100), append(b.tn, 1), append(b.sl, 10)
+		}
+	}
+	rows, want := []string{}, map[int]bool{}
+	for k := 0; k < len(ids); k += 5 {
+		rows, want[k] = append(rows, fmt.Sprintf(`["%s",100,"high"]`, neCellHex(ids[k]))), true
+	}
+	riskRule(t, riskMany(3000, strings.Join(rows, ",")))
+	t0 := time.Now()
+	r := b.risk(int(math.Round(w/0.1)), int(math.Round(s/0.1)))
+	d := time.Since(t0)
+	bad := 0
+	for k := range ids {
+		if (r.top(k) == 255) != want[k] && len(r.exc[k]) != 0 == !want[k] && r.exc[k][0].h == 100 {
+			bad++
+		}
+	}
+	for k := range want {
+		if r.top(k) != 255 {
+			bad++
+		}
+	}
+	if bad > 0 || len(rows) < 2000 {
+		t.Errorf("%d of %d cells wrong, %d named", bad, len(ids), len(rows))
+	}
+	if d > 3*time.Second {
+		t.Errorf("laid over the block in %v", d)
+	}
+	t.Logf("%d named cells over %d: %v", len(rows), len(ids), d)
 }

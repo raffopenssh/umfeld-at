@@ -427,7 +427,8 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     Relief (view-bar icon, ;relief in the link, key r): {OBS_NAME}'s hillshade XYZ tiles
     (GET {OBS_WEB}/tiles/hillshade/{z}/{x}/{y}.png, 25 m DTM; alpha = inside Austria and terrain available; attribution = its TileJSON "attribution": BEV ALS DTM CC BY 4.0, border © OpenStreetMap contributors ODbL) blended faintly over the
     cells under full res, full weight at the coarse tiles and fading out by 300× where the 25 m cells would only show
-    their seams; legend adds the source line. Any view, no data of ours.
+    their seams; legend adds the source line. Any view, no data of ours. Close in, once {OBS_NAME} offers it, the browser takes the
+    hillshade of the 1 m terrain model instead ({OBS_WEB}/tiles/hillshade-1m.json); browsers without AVIF keep the 25 m one.
     Photo (view-bar earth icon, ;ortho[=op] in the link, key o): basemap.at's orthophoto WMTS
     (GET https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg, CC BY 4.0 'basemap.at',
     fetched by the browser) laid UNDER the base at the near tiles (≥110×, LOD 0/1); the layer's weight is the reader's

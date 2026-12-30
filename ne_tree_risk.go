@@ -9,6 +9,12 @@
 //	then exceptions.rows [cell, tree_h, h_risk] — one entry of the cell's list,
 //	then cells_released — high becomes low
 //
+// exceptions.min_height_m (0 = not sent) says the peer reads its steep trees
+// on the 1 m terrain model, one by one: from that height on every tree that
+// differs from its cell is an exception row, below it the cell's class is an
+// ESTIMATE for the cell and is labelled so. What a single tree's class is
+// (card, map, export) comes from its own h_risk at /trees/bbox, never from here.
+//
 // A `high` tree is a tree: it stays in every count, density, species figure
 // and in the mean, and it stays on the map. Its HEIGHT is not used: not for
 // the tallest, not in a height band, not for a height condition (ht, htmax,
@@ -44,7 +50,10 @@ import (
 	"github.com/uber/h3-go/v4"
 )
 
-const neRiskEvery = 6 * time.Hour // conditional GET; the peer asks for "daily"
+const (
+	neRiskEvery = 6 * time.Hour // conditional GET; the peer asks for "daily"
+	neRiskMax   = 64 << 20      // a longer document is refused, never read in part
+)
 
 // neRiskExc — one entry of a cell's height list whose class differs from its cell's.
 type neRiskExc struct {
@@ -56,6 +65,7 @@ type neRiskExc struct {
 type neRiskRules struct {
 	Rule                      string
 	Unknown, Medium, HighFrom int
+	MinH                      float64 // exceptions.min_height_m: the trees read one by one start here; 0 = none are
 	exc                       map[uint64][]neRiskExc
 	rel                       map[uint64]bool
 	byBin                     map[[2]int][]uint64 // 0.025° box of the centre → cells named in exc or rel
@@ -115,6 +125,7 @@ func neRiskParse(b []byte) (*neRiskRules, error) {
 		Exc     struct {
 			Fields []string        `json:"fields"`
 			Rows   [][]interface{} `json:"rows"`
+			MinH   *float64        `json:"min_height_m"`
 		} `json:"exceptions"`
 		Rel []interface{} `json:"cells_released"`
 	}
@@ -127,6 +138,12 @@ func neRiskParse(b []byte) (*neRiskRules, error) {
 	ru := &neRiskRules{Rule: d.Rule, Unknown: 255, Medium: d.Medium, HighFrom: d.High, exc: map[uint64][]neRiskExc{}, rel: map[uint64]bool{}, byBin: map[[2]int][]uint64{}}
 	if d.Unknown != nil {
 		ru.Unknown = *d.Unknown
+	}
+	if h := d.Exc.MinH; h != nil {
+		if *h < 0 || *h > 127 {
+			return nil, fmt.Errorf("exceptions.min_height_m %v", *h)
+		}
+		ru.MinH = *h
 	}
 	ic, ih, ir := 0, 1, 2
 	for i, f := range d.Exc.Fields {
@@ -168,6 +185,9 @@ func neRiskParse(b []byte) (*neRiskRules, error) {
 	sortU64(ids)
 	hs := sha256.New()
 	fmt.Fprintln(hs, ru.Rule, ru.Unknown, ru.Medium, ru.HighFrom)
+	if ru.MinH > 0 {
+		fmt.Fprintln(hs, "min", ru.MinH)
+	}
 	for _, id := range ids {
 		lon, lat := neCellCentre(id)
 		k := [2]int{int(math.Floor(lon / neFidxBinDeg)), int(math.Floor(lat / neFidxBinDeg))}
@@ -432,8 +452,15 @@ func neRiskCatalogue() map[string]interface{} {
 		return nil
 	}
 	rows := [][]interface{}{} // [x, y (frame units), released, [[tree_h, high], …]]
-	for _, ids := range ru.byBin {
-		for _, id := range ids {
+	bins := make([][2]int, 0, len(ru.byBin))
+	for k := range ru.byBin {
+		bins = append(bins, k)
+	}
+	sort.Slice(bins, func(a, b int) bool { // one document, one answer
+		return bins[a][0] < bins[b][0] || bins[a][0] == bins[b][0] && bins[a][1] < bins[b][1]
+	})
+	for _, k := range bins {
+		for _, id := range ru.byBin[k] {
 			x, y := neGlyphProj(neCellCentre(id))
 			ex := [][2]int{}
 			for _, e := range ru.exc[id] {
@@ -442,8 +469,29 @@ func neRiskCatalogue() map[string]interface{} {
 			rows = append(rows, []interface{}{neRound(x, 3), neRound(y, 3), neRiskBit(ru.rel[id]), ex})
 		}
 	}
-	return map[string]interface{}{"rule": ru.Rule, "field": "sl90", "unknown": ru.Unknown, "medium_from": ru.Medium, "high_from": ru.HighFrom, "cells": rows, "hash": ru.hash,
+	out := map[string]interface{}{"rule": ru.Rule, "field": "sl90", "unknown": ru.Unknown, "medium_from": ru.Medium, "high_from": ru.HighFrom, "cells": rows, "hash": ru.hash,
 		"note": "a tree in a cell with sl90 ≥ high_from keeps its place in every count; its height is uncertain (steep terrain) and is left out of ht, htmax, hc, bands and tallest unless the expression carries hr=all"}
+	if ru.MinH > 0 {
+		out["min_height_m"] = ru.MinH
+		out["estimate"] = fmt.Sprintf("trees from %g m up are rated one by one on the 1 m terrain model where the ground is steep (cells names them); below that the class is that of the cell's slope — an estimate for the cell, not a statement about one tree", ru.MinH)
+	}
+	return out
+}
+
+// estimate — the words that go with a cell's class once single trees are rated ("" before).
+func (ru *neRiskRules) estimate() string {
+	if ru.MinH <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (an estimate for the cell; trees from %g m up are rated one by one)", ru.MinH)
+}
+
+// neRiskFigAttr — tells the page that the peer rates steep trees one by one: the tree card then asks for each (trRk).
+func neRiskFigAttr() string {
+	if ru := neRiskCur.Load(); ru != nil && ru.MinH > 0 {
+		return ` data-rk="` + strconv.FormatFloat(ru.MinH, 'g', -1, 64) + `"`
+	}
+	return ""
 }
 
 func neRiskNote(s string) {
@@ -492,9 +540,13 @@ func neRiskFetch() {
 		neRiskNote(strconv.Itoa(resp.StatusCode))
 		return
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, neRiskMax+1))
+	if err == nil && len(b) > neRiskMax {
+		err = fmt.Errorf("document over %d MB", neRiskMax>>20)
+	}
 	if err != nil {
-		neRiskNote(err.Error())
+		neRiskNote("kept the rule at hand: " + err.Error())
+		log.Printf("tree height risk: kept the rule at hand: %v", err)
 		return
 	}
 	ru, err := neRiskParse(b)
@@ -530,9 +582,10 @@ func neRiskLoop() {
 
 // NERiskStats — size line for /api/v1/debug/inflight (invariant 10).
 func NERiskStats() map[string]interface{} {
-	m := map[string]interface{}{"bound": "one snapshot of a peer document ≤ 8 MB"}
+	m := map[string]interface{}{"bound": "one snapshot of a peer document ≤ 64 MB"}
 	if ru := neRiskCur.Load(); ru != nil {
 		m["rule"], m["high_from"], m["medium_from"], m["exception_cells"], m["released_cells"], m["hash"] = ru.Rule, ru.HighFrom, ru.Medium, len(ru.exc), len(ru.rel), ru.hash
+		m["measured_from_m"] = ru.MinH // 0 = the peer rates by the cell's slope alone
 	}
 	neRiskMu.Lock()
 	m["last"] = neRiskLast
@@ -580,18 +633,36 @@ func neTreeHeightAttr(f *mvtFeature, h float64, risky bool) {
 	f.num("h", h)
 }
 
-// neRiskAtCell — are this cell's heights uncertain? Read from the cell's filter bin when it is at hand;
-// a bin that is not built yet is queued and the answer is the plain one meanwhile (known = false).
-func neRiskAtCell(id uint64) (high, known bool) {
+// neRiskCellCard — what a cell's card says of its tallest tree. raw: the height that counts (0.5 m), 255 = none does.
+// est: no tree here was rated by itself, the class is the cell's slope alone (only once the peer rates single trees at all).
+type neRiskCellCard struct {
+	raw byte
+	est bool
+}
+
+// neRiskAtCell — read from the cell's filter bin when it is at hand; a bin that is not built yet is
+// queued and the heights stand as they are meanwhile (ok = false).
+func neRiskAtCell(id uint64) (c neRiskCellCard, ok bool) {
 	lon, lat := neCellCentre(id)
 	i, j := neWhereTileKey(0, lon, lat)
 	if _, _, ok := neFidxReady(i, j); !ok {
 		neFidxEnqueue(i, j)
-		return false, false
+		return c, false
 	}
 	b, k, _, why := neWhereBinRow(id)
 	if b == nil || k < 0 || why != "" {
-		return false, false
+		return c, false
 	}
-	return b.risk().high(k), true
+	return b.risk().card(k)
+}
+
+func (r *neRisk) card(k int) (c neRiskCellCard, ok bool) {
+	if r == nil || k >= len(r.ht) {
+		return c, false
+	}
+	named := len(r.exc[k]) > 0
+	c.raw = r.top(k)
+	c.est = r.ru.MinH > 0 && !named && r.high(k)
+	// nothing left out: the card's own reading of the row stands
+	return c, named || r.high(k)
 }

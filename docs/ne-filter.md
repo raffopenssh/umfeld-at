@@ -945,6 +945,16 @@ the sample stay as they are, a new rule needs no rebuild and no download.
 - Keys: `expr.riskKey()` instead of `Canonical()` in every cache key; rendered tiles carry the rule hash through
   `neFidxBoxState`. NEVER put it in `neFidxState` (that would rebuild every bin).
 - Worker: `RISK` from `/ne/filter/fields` → `height_risk`; parity in `TestNERisk*`.
+- **Measured trees** (2026-12-30; live when the document has `exceptions.min_height_m`, `neRiskRules.MinH`; without it
+  nothing differs, not even the rule hash). The peer reads steep trees one by one on the 1 m terrain model and names those that
+  differ from their cell, from that height up: thousands of rows, so every store finds them by index (`byBin`; `riskNear` in
+  the Worker; the sorted x in `neTrsBlock.risk`). Below that height the cell's class is an **estimate for the cell**, and is
+  called so (`height_risk.estimate`, the cell card, `?dbg`). One tree's class is its own `h_risk` from `/trees/bbox`, never
+  computed from `sl90`: with `data-rk` on the figure the tree card asks for it with a revalidation (`trHiGet`, `trRkSet`:
+  the browser's tile may be a day old) and says measured or estimated (`h_risk_source`).
+- **Border trees**: once the peer's `/trees/stats` says `border_trees: true` its national sums (hexagons, stands, mosaic) hold
+  some 0.06 % trees that no cell and no unit figure has. Take each figure as given: a national sum above the sum of its cells
+  is right. Never test the two for equality, never scale one to the other.
 - Page: one grey (`AP_UNC`, `neTrsUncertain`), thin and faint: rings are hairlines, cells 40 % ink. Switch on = height
   colours (sheet tiles `x=pu|lu|du`, `neTrsMode`); the card says *height uncertain (steep
   terrain)*, shows the LiDAR figure as a measurement, and *height is right* reports to the peer (`trHiOk`).

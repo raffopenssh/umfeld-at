@@ -1610,8 +1610,16 @@ func neGlyphPicObs(id uint64) map[string]interface{} {
 	}
 	// the v=tree pixel: the band of the tallest tree (QA as the tile) + its height and the apex count
 	if h, n, ok := neObsTrees(row, lay); ok {
-		if high, _ := neRiskAtCell(id); high { // the trees stand, the height is the rock's (ne_tree_risk.go)
-			o["tree"] = map[string]interface{}{"n": n, "uncertain": true}
+		rk, risky := neRiskAtCell(id) // ne_tree_risk.go
+		if risky && rk.raw != 255 {
+			h = int(rk.raw) // the tallest whose height counts
+		}
+		if risky && rk.raw == 255 { // the trees stand, the height is the rock's
+			t := map[string]interface{}{"n": n, "uncertain": true}
+			if rk.est {
+				t["estimate"] = true
+			}
+			o["tree"] = t
 		} else {
 			o["tree"] = map[string]interface{}{"band": neGlyphTreeBand(h), "h_m": float64(h) / 2, "n": n}
 		}
