@@ -886,6 +886,12 @@ func neSubInner(poly [][2]float64, np int, cx, cy, f float64, out *[8][2]float64
 // 16 bins of the 0.1° box + seams, 2026-10-30; the res-7 wash it used to paint
 // below ×40 flashed under the bins and is gone). lod is kept for the callers'
 // symmetry with the other views.
+// neSubBinIn — bin (i, j) shares area with the box itself, not only an edge.
+func neSubBinIn(i, j int, w, s, e, n float64) bool {
+	const eps = 1e-7
+	return float64(i+1)*neSubBinDeg > w+eps && float64(i)*neSubBinDeg < e-eps && float64(j+1)*neSubBinDeg > s+eps && float64(j)*neSubBinDeg < n-eps
+}
+
 // neSubBoxRes — one bin of a tile's padded box, as fetched.
 type neSubBoxRes struct {
 	i, j   int
@@ -897,8 +903,8 @@ type neSubBoxRes struct {
 }
 
 // neSubFetchBox — the bins a tile painted over [w,e]×[s,n] reads, in two
-// steps: the tile's own 0.1° block first (two ?block=1 bodies, H3 + IVP1,
-// side by side); the seam bins of the neighbouring blocks (20 single
+// steps: the 0.1° block(s) the tile lies in first (two ?block=1 bodies each, H3 +
+// IVP1, side by side); the seam bins of the neighbouring blocks (20 single
 // requests × 2 for a LOD-2 tile) only when an outline bin of the block is
 // missing — an outline that touches the tile is in one of the tile's own bins
 // (a Schlag touching two bins is in both), and the sums count centres in the
@@ -913,7 +919,9 @@ func neSubFetchBox(w, s, e, n float64) []*neSubBoxRes {
 	var own, seam []*neSubBoxRes
 	for i := i0; i <= i1; i++ {
 		for j := j0; j <= j1; j++ {
-			r := &neSubBoxRes{i: i, j: j, single: floorDiv4(i) != cI || floorDiv4(j) != cJ}
+			// a seam bin only touches the padding. A page tile lies in one block; an XYZ tile of the QGIS pictures lies
+			// across up to four, and until 2026-12-30 lost every Schlag beyond its middle block
+			r := &neSubBoxRes{i: i, j: j, single: (floorDiv4(i) != cI || floorDiv4(j) != cJ) && !neSubBinIn(i, j, w, s, e, n)}
 			if r.single {
 				seam = append(seam, r)
 			} else {
