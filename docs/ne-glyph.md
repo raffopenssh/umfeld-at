@@ -404,6 +404,9 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
 - **Hook** `window.neGlyph`: `state() card() legend() peek() hover(lon,lat) pin(lon,lat) view(v)
   trees(b) relief(b) ortho(b[,op]) roads(b[,op]) subsidy(b) go(hash) settled(ms) lonlat xy client log() logReset()` — scripted
   browser checks (`log()` = JS errors + fetch counts + dbg trace, §soak).
+- **Several things selected** (point · KG · cell · tree) read as one short line (`tagTrim`): the last is the focus and is
+  never cut, the rest is quieter context; nothing is said twice (`46.3 m` beside the tree sign, no KG name or code again), a
+  tag with nothing to add folds to its sign, on a phone all context does. The full words stay in the title.
 
 ## Conventions
 
