@@ -226,8 +226,10 @@ func neDemBlock(x, y int) (*neDemGrid, error) {
 		neLayerLRU.put(key, b)
 	}
 	g.nx, g.ny = int(binary.LittleEndian.Uint16(b)), int(binary.LittleEndian.Uint16(b[2:]))
-	// the peer's first and last values stand on the edges of the box (measured against the 1 m model), a cell centre each here
-	g.dx, g.dy = (e-w)/float64(g.nx-1), (n-s)/float64(g.ny-1)
+	// the first value stands ON the north-west corner, the next ones 25 m on, metres turned into degrees at the middle
+	// of the box (the peer's own rule, 2026-12-30); a cell centre each here
+	const cell = 25.0
+	g.dx, g.dy = cell/(111320*math.Cos((s+n)/2*math.Pi/180)), cell/110540
 	g.w, g.n = w-g.dx/2, n+g.dy/2
 	g.h = make([]uint16, g.nx*g.ny)
 	for i := range g.h {
