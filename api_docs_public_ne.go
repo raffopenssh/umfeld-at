@@ -599,6 +599,8 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           3 m; implies ;trees;full; without ;at=/;z= the view goes to it). Written when a tree is tapped.
       ;relief             hillshade from the 25 m terrain model blended over full res (any profile; full weight
                           at the coarse tiles, gone by 300×)
+      ;relief=bare|traces|slope|height[:0.1–1]   the ground alone, small forms (tracks, banks, ditches: signs, not
+                          findings), slope classes, or height in colours stretched to the view; the number is the strength
       ;subsidy            INVEKOS subsidy claims (any zoom, any profile; the vs-previous-year variant with ;change)
       ;ortho[=0.1–1]      basemap.at orthophoto under the near tiles (≥110×, any profile), weight .5 unless given
       ;roads[=0.1–1]      OSM roads + rail over the near tiles (≥110×, any profile, any overlay), weight .7 unless given
@@ -628,7 +630,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     LODs hidden below a complete LOD, decQ/decN = off-thread decode queue}};
     settled(ms) → promise once nothing loads; go('#kg=…;full;trees') → sets the hash and resolves with settled();
     card() / legend() / peek() = the card's, the in-view legend's and the hover peek's text; hover(lon,lat),
-    pin(lon,lat), profile('declared'|'observed'), view('obs'|''), change(bool), diff(bool[,{raw}]), trees(bool[, heights]), treeHeights(bool), relief(bool), ortho(bool[, op]), roads(bool[, op]), subsidy(bool),
+    pin(lon,lat), profile('declared'|'observed'), view('obs'|''), change(bool), diff(bool[,{raw}]), trees(bool[, heights]), treeHeights(bool), relief(bool[, 'shade'|'bare'|'traces'|'slope'|'height'[, op]]), ortho(bool[, op]), roads(bool[, op]), subsidy(bool),
     set({profile, change, diff, diffRaw, subsidy, trees, relief, ortho, orthoOp, roads, roadsOp}) → settled(), lonlat(x,y), xy(lon,lat), client(lon,lat).
     Soak: import('/api/v1/ne/glyph/soak.js').then(m=>m.run({spots:2})) on the landing page walks every profile × overlay by share
     link and returns one string (PASS|FAIL + one line per failure) — layers complete, overlays shown iff on, JSON ↔ dots ↔

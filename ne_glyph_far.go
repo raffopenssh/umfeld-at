@@ -421,7 +421,8 @@ function gfHost(){if(!gf.p){gf.p=gfEl('fgd fgp');gf.r=gfEl('fgd fgr')}if(gf.p.ne
 /* one pass of the far view: debounced like the tiles' own (hiView) */
 function gfSync(now){clearTimeout(gf.t);if(!proj)return;gf.t=setTimeout(function(){if(!hi.on){gfHost();if(rl.on)relView();if(ot.on)otView()}gfLines()},now?0:110)}
 /* how far the dots, the faces and the trees' sheet step back over the photo: the reader's opacity, as --otv does close in */
-function gfFade(){return typeof ot==='object'&&ot&&ot.on&&!hi.on?Math.max(.08,1-ot.op*(typeof flt==='object'&&flt&&flt.f?1.1/* a filter's answer stays readable */:1.65)):1}
+function gfFade(){return hi.on?1:gfFade0()*(typeof rx==='object'&&rx?rxFade():1)}
+function gfFade0(){return typeof ot==='object'&&ot&&ot.on&&!hi.on?Math.max(.08,1-ot.op*(typeof flt==='object'&&flt&&flt.f?1.1/* a filter's answer stays readable */:1.65)):1}
 /* the photo itself: with nothing but a pale page under it half a photo is a washed one, so the same slider runs fuller here */
 function gfPhOp(){return hi.on?ot.op:1-Math.pow(1-ot.op,1.5)}/* the first blend and setVB run while the page's script is still being read */
 function gfOn(){return typeof gf==='object'&&gf&&(rl.on||ot.on||rd.on)}

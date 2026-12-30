@@ -2,6 +2,7 @@
 // (ne_mvt_qgs.go), all served by THIS service so that one key counts every
 // layer of the map and an anonymous reader still talks to one host:
 //
+//	GET /api/v1/ne/mvt/{height|slope|traces}/{z}/{x}/{y}.png   the ground as numbers and classes (ne_mvt_dem.go)
 //	GET /api/v1/ne/mvt/relief/{z}/{x}/{y}.png        the observed-layer peer's hillshade, relayed (z 10–17)
 //	GET /api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf         tree apices as points, layer "trees" (z 14 only; ht=lo..hi, f=<cell filter>)
 //	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|dif|difraw|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png
@@ -70,7 +71,7 @@ var (
 	neLayerPeerSem   = make(chan struct{}, 8) // relays in flight
 	neLayerTreeSem   = make(chan struct{}, 6) // of them /trees/bbox (the peer's limit for one client)
 	neLayerPeerWaits atomic.Int64             // 429 / 503 + Retry-After sat out
-	neLayerServed    [8]atomic.Int64          // relief, trees, pic, cells.geojson · places.geojson, spots.geojson, spots tiles, places tiles (ne_mvt_marks.go)
+	neLayerServed    [9]atomic.Int64          // relief, trees, pic, cells.geojson · places.geojson, spots.geojson, spots tiles, places tiles (ne_mvt_marks.go) · height, slope, traces (ne_mvt_dem.go)
 	neLayerPeerErr   atomic.Int64
 )
 
@@ -78,6 +79,7 @@ var (
 func NELayerStats() map[string]interface{} {
 	m := neLayerLRU.stats()
 	m["relief"], m["trees"], m["pic"], m["cells_geojson"] = neLayerServed[0].Load(), neLayerServed[1].Load(), neLayerServed[2].Load(), neLayerServed[3].Load()
+	m["terrain"] = neLayerServed[8].Load()
 	m["peer_errors"] = neLayerPeerErr.Load()
 	m["peer_waits"] = neLayerPeerWaits.Load()
 	m["tree_etags"] = neTreeTagN()
@@ -117,7 +119,7 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 	p := strings.Split(strings.TrimPrefix(rest, "mvt/"), "/")
 	kind, view := p[0], ""
 	switch {
-	case (kind == "relief" || kind == "trees" || kind == "spots" || kind == "places") && len(p) == 4:
+	case (kind == "relief" || kind == "height" || kind == "slope" || kind == "traces" || kind == "trees" || kind == "spots" || kind == "places") && len(p) == 4:
 		p = p[1:]
 	case kind == "pic" && len(p) == 5:
 		view, p = p[1], p[2:]
@@ -142,6 +144,10 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 	bw, bs, be, bn := mvtTileBox(z, x, y)
 	lo, hi := neLayerReliefMinZ, neLayerReliefMaxZ
 	switch kind {
+	case "height", "slope":
+		lo, hi = neDemMinZ, neDemMaxZ
+	case "traces":
+		lo, hi = neDemMinZ, neTracesMaxZ
 	case "trees":
 		lo, hi = neLayerTreesMinZ(r.URL.Query().Get("ht"), r.URL.Query().Get("f")), neLayerTreesZ
 	case "spots":
@@ -184,6 +190,27 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		}
 		body, err = neLayerRelief(z, x, y, r.URL.Query().Get("raw") == "1")
 		neLayerServed[0].Add(1)
+	case "height", "slope", "traces": // ne_mvt_dem.go
+		ctype, cache = "image/png", "public, max-age=604800"
+		et := `"` + neDemETag + `"`
+		if kind == "traces" {
+			cache = "public, max-age=86400"
+			body, err = neLayerTraces(z, x, y)
+		} else if strings.Contains(r.Header.Get("If-None-Match"), et) {
+			w.Header().Set("ETag", et)
+			w.Header().Set("Cache-Control", cache)
+			w.WriteHeader(http.StatusNotModified)
+			exportAccountFor(r, 0)
+			return true
+		} else {
+			var whole bool
+			if body, whole, err = neLayerDem(kind, z, x, y); whole {
+				w.Header().Set("ETag", et)
+			} else {
+				cache = "no-store" // the far grid stood in for a peer that did not answer
+			}
+		}
+		neLayerServed[8].Add(1)
 	case "trees":
 		var whole bool
 		um, ok := neMVTMaskQ(w, r)

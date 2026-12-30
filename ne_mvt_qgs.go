@@ -66,8 +66,10 @@ type neQGSView struct {
 	treesM                                              bool // ;trees=m: the height mosaic (ne_glyph_hm.go); treesH is set with it: ground veil and veil weights are the same
 	treePic                                             bool // the project carries the tree sheet as a picture from z 12 (live projects)
 	orthoOp, roadsOp                                    float64
-	difRaw                                              bool // ;diff=raw
-	spots, names                                        bool // ;spots / ;names: the spike map of the result and the place names start ticked (ne_mvt_marks.go)
+	relM                                                string  // ;relief=<mode> (neReliefModes); "" = the shade
+	relOp                                               float64 // ;relief=…:<strength>
+	difRaw                                              bool    // ;diff=raw
+	spots, names                                        bool    // ;spots / ;names: the spike map of the result and the place names start ticked (ne_mvt_marks.go)
 }
 
 // hmQ — the query that puts the height mosaic on the cell tiles as attributes ("" outside that view: nobody else pays).
@@ -124,7 +126,7 @@ func (v neQGSView) crownTiles(style string) string {
 }
 
 func neQGSViewOf(share string) neQGSView {
-	v := neQGSView{change: true, diff: true, orthoOp: 0.5, roadsOp: 0.7}
+	v := neQGSView{change: true, diff: true, orthoOp: 0.5, roadsOp: 0.7, relOp: 0.5}
 	if share == "" {
 		return v
 	}
@@ -136,6 +138,9 @@ func neQGSViewOf(share string) neQGSView {
 	v.difRaw = strings.Contains(";"+strings.Join(sv.Flags, ";")+";", ";diff=raw;")
 	v.spots, v.names = sv.has("spots"), sv.has("names")
 	for _, f := range sv.Flags {
+		if strings.HasPrefix(f, "relief") {
+			v.relM, v.relOp = neReliefParse(f)
+		}
 		if len(f) > 6 && strings.EqualFold(f[:7], "trees=h") {
 			v.treesH = true
 		}
@@ -1041,11 +1046,12 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: map[bool]float64{true: neVeilSubUp, false: 1}[subUp], checked: view.sub, hidpi: true, minScale: picFar})
 		over = append(over, bm{tree: t, layer: l, id: "subsidy"})
 	}
+	var cov []bm // the relief's covering modes and their shade: over the land use, under every mark and veil
 	if pr.ObsWeb != "" {
 		// close in the 1 m sheet (ne_mvt_relm.go), farther out the 25 m one; without the former the latter at every scale
 		rn, rs := "Terrain relief", 0
 		rbl := 8 // overlay; over a veil hard light, the page's .rel-up: overlay does nothing to white, far out every high mountain went blank
-		if sp.canon != "" || (view.trees && view.treesH) {
+		if view.relM == "" && (sp.canon != "" || (view.trees && view.treesH)) {
 			rbl = 10
 		}
 		mop, rop := 0.45, 0.45 // the page's weights (rmW, relW): lighter over the mosaic, where colour strength is a figure, and over the photo, which has its own shade
@@ -1054,15 +1060,66 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		} else if view.ortho {
 			mop = 0.32
 		}
-		if m, live := neReliefMNow(); live {
+		mbl, mbr, mco, raw, shade := 6, neReliefMBright, neReliefMContrast, "", view.relief
+		switch view.relM {
+		case "":
+			mop, rop = neReliefWeight(mop, view.relOp), neReliefWeight(rop, view.relOp)
+		case "bare": // the picture as it is: grey ground, light and shadow
+			mbl, mbr, mco, rbl, raw, mop, rop = 0, 0, 0, 0, "raw=1", view.relOp, view.relOp
+		case "slope", "height": // shade over a flat colour may weigh more than over a map (rxShade)
+			mop, rop = neReliefColM, neReliefCol25
+		case "traces":
+			shade = false
+		}
+		put := func(t, l, id string) {
+			if view.relM == "" && strings.HasPrefix(id, "relief") {
+				over = append(over, bm{tree: t, layer: l, id: id})
+			} else {
+				cov = append(cov, bm{tree: t, layer: l, id: id})
+			}
+		}
+		m, live := neReliefMNow()
+		ts := neTerrainNow()
+		if live {
 			rn, rs = "Terrain relief · 25 m, far out", neReliefMScale
 			t, l := neQGSRaster(neQGSRasterOpt{id: "relief1m", name: "Terrain relief · 1 m, close in", src: m.uri, rights: m.attr,
-				opacity: mop, checked: view.relief, blend: 6, bright: neReliefMBright, contrast: neReliefMContrast, minScale: neReliefMScale})
-			over = append(over, bm{tree: t, layer: l, id: "relief1m"})
+				opacity: mop, checked: shade, blend: mbl, bright: mbr, contrast: mco, minScale: neReliefMScale})
+			put(t, l, "relief1m")
 		}
-		t, l := neQGSRaster(neQGSRasterOpt{id: "relief", name: rn, maxScale: rs, url: q(base + "/api/v1/ne/mvt/relief/{z}/{x}/{y}.png"), rights: neReliefAttribution(),
-			zmin: neLayerReliefMinZ, zmax: neLayerReliefMaxZ, opacity: rop, checked: view.relief, blend: rbl})
-		over = append(over, bm{tree: t, layer: l, id: "relief"})
+		t, l := neQGSRaster(neQGSRasterOpt{id: "relief", name: rn, maxScale: rs, url: q(base+"/api/v1/ne/mvt/relief/{z}/{x}/{y}.png", raw), rights: neReliefAttribution(),
+			zmin: neLayerReliefMinZ, zmax: neLayerReliefMaxZ, opacity: rop, checked: shade, blend: rbl})
+		put(t, l, "relief")
+		if sp.archive == "" {
+			mode := func(k string) (float64, bool) {
+				if view.relM == k {
+					return view.relOp, view.relief
+				}
+				return neReliefModes[k], false
+			}
+			// the peer's own finer sheets, each from the day its JSON says both words (neTerrainNow); ours farther out, and until then
+			fine := func(k, name string, op float64, on bool) int {
+				in, ok := ts[k]
+				if !ok {
+					return 0
+				}
+				t, l := neQGSRaster(neQGSRasterOpt{id: k + "1m", name: name + " · 1 m, close in", src: in.uri, rights: in.attr, opacity: op, checked: on, minScale: neReliefMScale})
+				put(t, l, k+"1m")
+				return neReliefMScale
+			}
+			op, on := mode("traces")
+			far := fine("traces", "Terrain traces", op, on)
+			t, l = neQGSRaster(neQGSRasterOpt{id: "traces", name: "Terrain traces · roads, banks, old field edges", url: q(base + "/api/v1/ne/mvt/traces/{z}/{x}/{y}.png"), rights: neReliefAttribution(),
+				zmin: neDemMinZ, zmax: map[bool]int{true: neTracesMaxZ, false: neDemMaxZ}[live], opacity: op, checked: on, hidpi: live, maxScale: far})
+			put(t, l, "traces")
+			op, on = mode("slope")
+			far = fine("slope", "Slope", op, on)
+			t, l = neQGSRaster(neQGSRasterOpt{id: "slope", name: "Slope · " + neSlopeWords(), url: q(base + "/api/v1/ne/mvt/slope/{z}/{x}/{y}.png"), rights: neReliefAttribution(),
+				zmin: neDemMinZ, zmax: neDemMaxZ, opacity: op, checked: on, maxScale: far})
+			put(t, l, "slope")
+			op, on = mode("height")
+			t, l = neQGSHeight(q(base+"/api/v1/ne/mvt/height/{z}/{x}/{y}.png"), ts["height"], box, op, on)
+			put(t, l, "height")
+		}
 	}
 	// the tree sheet (below) is a picture from z 12 on live projects: the hexagon rules stop there
 	view.treePic = pr.ObsAPI != "" && sp.archive == ""
@@ -1076,6 +1133,9 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		if sp.canon != "" {
 			otf *= neVeilPhotoOtf
 		}
+	}
+	if view.relief && view.relM == "" {
+		otf *= neReliefFill(view.relOp)
 	}
 	dop, oop := 1.0, 1.0
 	switch {
@@ -1097,6 +1157,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: 1, checked: view.diff, hidpi: true, minScale: picFar})
 		pics = append(pics, bm{tree: t, layer: l, id: "picdif"})
 	}
+	pics = append(pics, cov...)
 	if pr.ObsAPI != "" {
 		t, l := neQGSRaster(neQGSRasterOpt{id: "picobs", name: "Land use · observed (LiDAR)", url: q(base + "/api/v1/ne/mvt/pic/observed/{z}/{x}/{y}.png"), rights: pr.ObsName + " (CC BY 4.0), BEV",
 			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: oop * otf, checked: view.obs && sp.archive == "", hidpi: true, minScale: picFar})
@@ -1246,7 +1307,8 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			if view.treesH {
 				t, l := neQGSTileLayer(neQGSTileOpt{id: "treeground", name: map[bool]string{false: "Tree heights · ground veil", true: "Height mosaic · ground veil"}[view.treesM], url: q(base + "/api/v1/ne/mvt/{z}/{x}/{y}.pbf"), zmin: map[bool]int{true: neMVTMinZ, false: neLayerPicMinZ}[view.filt], zmax: neMVTMaxZ,
 					rights: rights, renderer: neQGSGroundStyle(view.filt), opacity: map[bool]string{true: "0.55", false: "0.8"}[view.ortho], // the page's .thg, thinner over the photo
-					minScale: map[bool]int{true: 0, false: picFar}[view.filt], checked: true,
+					minScale: map[bool]int{true: 0, false: picFar}[view.filt], checked: !(view.relief && view.relM != ""), // a covering relief mode is the ground already
+
 					abstract: "The paper colour over the land use, so the height colours read. Untick to see the land use between the trees."})
 				l = strings.Replace(l, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1) // the cell layer answers a click
 				put(bm{tree: t, layer: l, id: "treeground"})
@@ -1344,6 +1406,9 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		cop *= oop
 	} else {
 		cop *= dop
+	}
+	if view.relief && view.relM != "" { // the hexagons far out step back as far as the ground covers them
+		cop *= 1 - 0.85*view.relOp
 	}
 	abstract := "H3 cells of the declared/observed land-use product with change, subsidy and LiDAR statistics. res 7 at z 9 … res 12 (the cell itself, every attribute) at z 14+; aggregates below. Legend entries are the landing page's toggles (declared / observed profile, change, mismatch, trees) — tick them on and off. Field meanings: " + base + "/api/v1/docs/qgis-layer.md"
 	meta := fmt.Sprintf(`<resourceMetadata><title>%s</title><abstract>%s&#10;&#10;%s</abstract><rights>%s</rights><links><link name="docs" type="information" url="%s/api/v1/docs/qgis-layer.md"/></links></resourceMetadata>`,

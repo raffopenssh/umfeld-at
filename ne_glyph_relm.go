@@ -47,7 +47,8 @@ function rmZ(){if(!hi.on||!rm.live||!rmU()||rmDown())return 0;var z=relZ()-1;if(
 function rmWant(z){return mtWant(z,RM_N).map(function(t){t.m=1;t.k='m'+t.k;return t})}
 function rmG(){if(!rm.g){rm.g=gfEl('ov ov-rel ov-rm');rm.g.style.opacity=rmW().toFixed(2);rl.g.after(rm.g)}return rm.g}
 /* multiply darkens and never lightens, so it may weigh more than the overlay sheet: full near, two thirds at the deepest zoom */
-function rmW(){var w=typeof hmOn==='function'&&hmOn()&&hi.tree?.28:.48/* at .62 a steep north slope lost its class colours */;if(svg.classList.contains('rel-up')&&thDk())w=.27;else if(ot.on)w*=.7;var zz=W/vb.w;return zz<HI_LOD1?w:w*(1-.34*Math.min(1,(zz-HI_LOD1)/(900-HI_LOD1)))}
+function rmW(){return typeof rx==='object'&&rx?rxW(rmW0(),1):rmW0()}
+function rmW0(){var w=typeof hmOn==='function'&&hmOn()&&hi.tree?.28:.48/* at .62 a steep north slope lost its class colours */;if(svg.classList.contains('rel-up')&&thDk())w=.27;else if(ot.on)w*=.7;var zz=W/vb.w;return zz<HI_LOD1?w:w*(1-.34*Math.min(1,(zz-HI_LOD1)/(900-HI_LOD1)))}
 /* a square that is gone (404) means the layer may be: ask again, at most once a minute */
 function rmGone(){if(Date.now()-rm.vt>60000)rm.vt=0;rmProbe()}
 /* two pictures that do not decode: this browser reads AVIF badly — WebP then, and the 25 m sheet if that fails too */
@@ -60,5 +61,5 @@ function rmSettle(all){var c=String(rl.cur),want=c.charAt(0)==='m'?'m':'',z,has=
   if(all||!has||rm.sT&&Date.now()-rm.sT>=RM_SWAP){rm.src=want;rm.sT=0;hiLegend()}else if(!rm.sT){rm.sT=Date.now();setTimeout(function(){if(rl.on)relSettle()},RM_SWAP+20)}}else rm.sT=0;
  for(z in rl.z){var mine=(z.charAt(0)==='m'?'m':'')===rm.src,st=rl.z[z].style;st.visibility=mine?'':'hidden';st.display=z===c||(!all&&mine)?'':'none'}}
 function relName(m){return m?'1\u202fm terrain model':'25\u202fm terrain model'}
-function relLgd(){var m=rm.src==='m'&&hi.on;return'<div class="nt mut rl" title="'+esc('{OBS_NAME} \u00b7 '+(m?rm.attr:rl.attr))+'">relief <i>hillshade, '+relName(m)+(m&&rm.attr?' \u00b7 <span class="at">'+esc(rm.attr)+'</span>':'')+'</i></div>'}
+function relLgd(){var m=rm.src==='m'&&hi.on,ts=rx.src==='p'&&RX_TS[rx.m];if(ts&&ts.at)return'<div class="nt mut rl" title="'+esc('{OBS_NAME} \u00b7 '+ts.at)+'">'+rxLgd(relName(1))+' \u00b7 <span class="at">'+esc(ts.at)+'</span></i></div>';return'<div class="nt mut rl" title="'+esc('{OBS_NAME} \u00b7 '+(m?rm.attr:rl.attr))+'">'+rxLgd(relName(m))+(m&&rm.attr?' \u00b7 <span class="at">'+esc(rm.attr)+'</span>':'')+'</i></div>'}
 `

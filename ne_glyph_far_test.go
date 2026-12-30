@@ -64,7 +64,7 @@ func TestGlyphFarPage(t *testing.T) {
 		}
 		return strings.SplitN(neGlyphFarJS[i:], "\n", 2)[0] + "\n"
 	}
-	js := "const assert=require('assert');var ot={on:true,op:.5},hi={on:false},flt={f:''};" + fn("gfFade") + fn("gfPhOp") + `
+	js := "const assert=require('assert');var ot={on:true,op:.5},hi={on:false},flt={f:''};" + fn("gfFade0") + fn("gfFade") + fn("gfPhOp") + `
 var a=gfFade();assert(a<.3,'over the photo the declared sheet is a tint');flt.f='x';assert(gfFade()>a,'a filter keeps more');
 ot.op=1;assert(gfFade()>=.08&&gfPhOp()===1);ot.op=.5;assert(gfPhOp()>.5);hi.on=true;assert(gfFade()===1&&gfPhOp()===.5,'close in: the reader number as is');
 hi.on=false;ot.on=false;assert(gfFade()===1);`

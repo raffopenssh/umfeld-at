@@ -38,7 +38,7 @@ const (
 	neReliefMBright   = 54
 )
 
-type neReliefMInfo struct{ uri, attr string }
+type neReliefMInfo struct{ uri, attr, webp string } // webp: the squares' own address, for the traces (ne_mvt_dem.go)
 
 var neReliefM struct {
 	sync.Mutex
@@ -77,8 +77,9 @@ func neReliefMSrc(s string) string {
 // neReliefMParse — live = both words true and a source that is one.
 func neReliefMParse(b []byte) (in neReliefMInfo, live bool) {
 	var j struct {
-		Attribution string `json:"attribution"`
-		QGIS        string `json:"qgis_uri"`
+		Attribution string   `json:"attribution"`
+		QGIS        string   `json:"qgis_uri"`
+		WebP        []string `json:"tiles_webp"`
 		Status      struct {
 			Ready    interface{} `json:"ready"`
 			Complete interface{} `json:"complete"`
@@ -94,6 +95,9 @@ func neReliefMParse(b []byte) (in neReliefMInfo, live bool) {
 	in = neReliefMInfo{uri: u, attr: j.Attribution}
 	if in.attr == "" || len(in.attr) > 300 {
 		in.attr = neReliefAttrFloor
+	}
+	if len(j.WebP) > 0 && len(j.WebP[0]) < 500 && (strings.HasPrefix(j.WebP[0], "https://") || strings.HasPrefix(j.WebP[0], "http://")) {
+		in.webp = j.WebP[0]
 	}
 	return in, true
 }

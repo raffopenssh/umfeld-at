@@ -254,6 +254,10 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
 - **Terrain relief** — the hillshade of {OBS_NAME}, relayed
   (`mvt/relief/{z}/{x}/{y}.png`, zoom 10–17, native detail to 13; headers `X-Tileset-Version` and `ETag` — revalidate with `If-None-Match`; outside Austria and no data transparent; attribution: BEV ALS DTM (CC BY 4.0), border © OpenStreetMap contributors (ODbL)), flat ground re-centred on neutral grey (128) and
   blended *overlay* like the page (`?raw=1` = the tile untouched). On with `;relief`.
+  The page's other relief modes are layers too, ticked by `;relief=bare`, `=traces`, `=slope` or `=height` (`:0.7` = strength):
+  *Bare ground*, *Terrain traces* (`mvt/traces`, z 7–16), *Slope* (`mvt/slope`, z 7–13, six classes) and *Height*
+  (`mvt/height`, z 7–13, terrain-RGB: metres = −10000 + value × 0.1; the colours span the ground of the saved view: *Properties › Symbology* to change). They lie under the veils and
+  marks. Bare ground has fixed contrast here, the page sets it by the view.
   Once {OBS_NAME} offers its hillshade of the **1 m terrain model** the project holds two layers that hand over at
   1:100,000: *Terrain relief · 1 m, close in* and *Terrain relief · 25 m, far out*. The 1 m tiles (WebP, 512 px,
   zoom 12–16, light from four sides) come from {OBS_NAME} directly, with the source string and the attribution it

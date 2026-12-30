@@ -346,6 +346,9 @@ func TestNEMVTLayerRoutes(t *testing.T) {
 		"/api/v1/ne/mvt/trees/13/4452/2826.pbf":                            204,
 		"/api/v1/ne/mvt/relief/5/17/11.png":                                204,
 		"/api/v1/ne/mvt/relief/12/0/0.png":                                 204, // outside Austria
+		"/api/v1/ne/mvt/slope/12/0/0.png":                                  204,
+		"/api/v1/ne/mvt/height/12/0/0.png":                                 204,
+		"/api/v1/ne/mvt/traces/12/0/0.png":                                 204,
 		"/api/v1/ne/mvt/trees.geojson?bbox=9,46,17,49":                     413,
 		"/api/v1/ne/mvt/trees.geojson":                                     400,
 		"/api/v1/ne/mvt/trees.geojson?adm=u_aaaaaaaaaaaaaaaa":              404,

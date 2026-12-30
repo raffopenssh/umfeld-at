@@ -114,7 +114,17 @@ func neExportState(share string) string {
 	}
 	for _, f := range [][2]string{{"change", "change"}, {"diff", "diff"}, {"trees", "trees"}, {"relief", "relief"}, {"ortho", "photo"}, {"roads", "roads"}, {"subsidy", "subsidy"}} {
 		if sv.has(f[0]) {
-			st = append(st, f[1])
+			w := f[1]
+			if f[0] == "relief" {
+				for _, x := range sv.Flags {
+					if v, ok := strings.CutPrefix(x, "relief"); ok {
+						if m, _ := neReliefParse(strings.TrimPrefix(v, "=")); m != "" {
+							w += "-" + m
+						}
+					}
+				}
+			}
+			st = append(st, w)
 		}
 	}
 	return strings.Join(st, "-")

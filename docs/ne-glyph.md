@@ -403,7 +403,7 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   rule as `hiAuto` crossing 24×), `;full` always. There is no opt-out (the full-res button is gone, a kept overview was a dead end):
   `auto.opt` stays false, `;nofull` in old links is parsed and ignored, the old `neg-nofull` localStorage
   key is removed on load. `mem.coarse` / `DEVMEM` size the tile budget (`HI_KEEP`), they never gate the switch.
-- **Keys** (`main` keydown): arrows pan/step, `v` cycles views, `c` change, `d` diff, `s` subsidy, `t` trees, `r` relief, `o` photo, `w` roads, `+ - 0`, `Esc`
+- **Keys** (`main` keydown): arrows pan/step, `v` cycles views, `c` change, `d` diff, `s` subsidy, `t` trees, `r` relief (`Shift+R` its next mode), `o` photo, `w` roads, `+ - 0`, `Esc`
   unwinds (pin → full → selection → zoom → full screen).
 - **Hook** `window.neGlyph`: `state() card() legend() peek() hover(lon,lat) pin(lon,lat) view(v)
   trees(b) relief(b) ortho(b[,op]) roads(b[,op]) subsidy(b) go(hash) settled(ms) lonlat xy client log() logReset()` — scripted
@@ -727,6 +727,20 @@ status still "loading…". Three things made the paint heavy and unbounded; each
   Without AVIF (`rmAv`, or two pictures that fail to decode) the WebP squares of `tiles_webp`. The 25 m sheet stays below z 12, with the pack and no signal, and
   for a screen that needs more than 28 squares. Browser → peer only: no relay (a QGIS project has the peer's own source, `ne_mvt_relm.go`), not in the
   offline pack, no look-ahead — the peer's traffic is metered. Its `attribution` stands in the legend line.
+- **Relief modes** (2026-12-30, `ne_glyph_relx.go`, server side `ne_mvt_dem.go`): the relief button shows a popover like the
+  photo's (hold / right click / wheel keep it open; Shift+R = next mode). `;relief[=mode][:strength]`, e.g. `;relief=slope:0.7`;
+  no word = shade, no number = the mode's own strength (`neReliefModes`, one table for page, link and QGIS). Above one half the
+  land use steps back (`neReliefFill`, page `rxFade`); veils, marks, roads and trees stay above every mode.
+  - *shade*: as before. *ground*: the bare model in grey, contrast set by the view (`rxGain`), so flat land shows its forms.
+  - *traces*: small forms (tracks, banks, ditches, old field edges) = shade minus its mean over 9 m, divided by the spread over
+    36 m (50 / 200 m on the 25 m model, whose tiles stop at z 13 here: smaller ones show their edges). `rxTraces` on the page and `neTraces` on the server are one sum (`TestTracesPage`).
+    A sign, not a finding: it stays grey and names nothing — a colour for "man-made" also lit up ledges in rock.
+  - *slope*: six fixed classes (`neSlopeClasses`), *height*: colours stretched to the view, metres in the legend. Both from the
+    peer's 25 m heights (`/api/v1/heightfield`; its first and last values stand **on** the box's edges), up to z 10 and when the
+    peer is silent from the national grid `data/ground_at.bin.gz` (BEV ALS DTM, CC BY 4.0).
+  - **The peer's finer sheets** `slope-1m`, `traces-1m` (z 12–16), `height` (z 7–13) take over by themselves once their TileJSON says
+    `ready` and `complete` (`RX_TS` / `rxProbe`, server `neTerrainNow`); same contract as the 1 m hillshade.
+  - Offline packs hold the 25 m hillshade only: slope and height need a signal.
 - **Relief tone curve, not a key** (2026-11-21): flat ground (tone 180) is re-centred on the overlay blend's neutral 128
   (0..180 → 0..128, 180..255 → 128..255; `relBake`, fallback filter `#relf`, relay `neLayerReliefBake`). The former alpha key
   punched a hole wherever a slope's shade passed through 180 — contour slivers, **triangles** at z ≥ 16 where a 25 m cell

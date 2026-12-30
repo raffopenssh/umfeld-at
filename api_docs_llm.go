@@ -170,7 +170,7 @@ Worked example — "trees of 40 m and more in the Bewahrungszone of Nationalpark
 ## 5 The map is a URL — {BASE}/#<area>;<token>;…   (set location.hash; no clicks needed)
 
   area    kg= · adm= · sel= · h3= · pt=lon,lat · q=<name> (first hit)                 unions also as kg=a,b;adm=c
-  layers  v=obs (observed instead of declared) · change · diff (register vs LiDAR) · subsidy · trees | trees=h (height colours) | trees=m (height mosaic: neighbouring trees alike or mixed; filter mix, % of usual) · relief · ortho · roads
+  layers  v=obs (observed instead of declared) · change · diff (register vs LiDAR) · subsidy · trees | trees=h (height colours) | trees=m (height mosaic: neighbouring trees alike or mixed; filter mix, % of usual) · relief[=bare|traces|slope|height][:0.1-1 strength] · ortho · roads
   filter  f=<expr> (§3) — cells that fail are veiled, the card counts the rest
   view    full (res-12 tiles) · screen · z=<zoom> · at=x,y,zoom · open (card expanded)
   {BASE}/#sel=PG555597879B.61253;full;trees=h;f=ht>=40 · /#kg=63349;change;open · /#adm=AT1103112;subsidy;f=n2k,scov>=50 · /#pt=15.0857,47.0665;full;diff;roads

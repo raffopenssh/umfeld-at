@@ -9,6 +9,8 @@ require (
 	github.com/paulmach/orb v0.12.0
 )
 
+require golang.org/x/image v0.49.0 // indirect
+
 require (
 	github.com/ctessum/polyclip-go v1.1.0
 	github.com/gogo/protobuf v1.3.2 // indirect
@@ -18,5 +20,5 @@ require (
 	github.com/paulmach/protoscan v0.2.1 // indirect
 	github.com/uber/h3-go/v4 v4.5.0
 	go.mongodb.org/mongo-driver v1.11.4 // indirect
-	golang.org/x/text v0.43.0
+	golang.org/x/text v0.45.0
 )
