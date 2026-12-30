@@ -58,6 +58,25 @@ func TestGlyphFineMosaicScale(t *testing.T) {
 	}
 }
 
+// TestGlyphVeilHeld — a changed filter keeps the last veil on the map until its own answer is in, and the faces' colour
+// is cut away only once the pictures are visible, not after a fixed time.
+func TestGlyphVeilHeld(t *testing.T) {
+	for js, want := range map[string][]string{
+		neGlyphFiltJS: {"function fvHeld()", "on&&fvHeld()&&!!fv.d.share", "if(f!==fv.lf)return;"},
+		neGlyphTroJS:  {"!hi.on&&fvHeld()&&fv.d.share", "(troVl()?'f'+fv.f:'')"},
+		neGlyphFineJS: {"if(!fvHeld())return null;if(fv.d.share)f=fv.f", "getComputedStyle(e.bx).opacity>.98", "fine?r="},
+	} {
+		for _, s := range want {
+			if !strings.Contains(js, s) {
+				t.Errorf("page lost %q", s)
+			}
+		}
+	}
+	if strings.Contains(neGlyphTroJS, "'f'+flt.f") {
+		t.Error("the sheet is keyed by the filter asked for, not by the one whose veil it shows")
+	}
+}
+
 func TestGlyphFineRoute(t *testing.T) {
 	for q, want := range map[string]int{
 		"":                                400,

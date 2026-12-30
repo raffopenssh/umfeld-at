@@ -1679,7 +1679,13 @@ mosaic's tables and the sample's fold of the filter. 35–130 ms a tile, kept in
 
 - One answer, two scales: the veil weighs as `TRO_V` / `FV_A` do on the faces, in the same eight steps.
   The mosaic's opacity is the faces' too, .2 + .8 × weight (`TestGlyphFineMosaicScale`): until 2026-12-30 the picture
-  lacked the .2, and under a filter the map lost half its colour a second after it came to rest.
+  lacked the .2, and under a filter the map lost half its colour a second after it came to rest. Heights and trees weigh
+  by √share, which comes closest to the faces' density steps.
+- **A changed filter keeps the last veil** (`fvHeld`) on faces and pictures until its own answer is in; figures wait for
+  their own filter. Before, the unfiltered sheet flashed up and the veil fell on it a second later.
+- The faces' colour is cut away only when the pictures' computed opacity is there, never on a clock: on a busy page
+  the clock was first and the map stood blank.
+- The page's address carries `r=`: raise it with the key (`fineN/`) when the inks change, browsers keep a picture for an hour.
 - The view is swapped **as a whole**, never tile by tile; the faces' colour is cut away (`clipPath` `fn-ct`, `fn-cv`)
   only where a fine tile stands, so a pan shows the coarse sheet at the new edge until its tiles are in.
 - The faces stay underneath: they are what is hovered, tapped and counted. Their white gaps step back.

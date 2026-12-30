@@ -131,7 +131,9 @@ func neFineInk(sheet int, r *neHMRow, veil int) uint8 {
 	if !r.ok {
 		return 0
 	}
-	k := int(math.Round(math.Max(1, math.Round(r.share*8)) * keep))
+	// the faces weigh by the density of tree tops, which saturates (troBucket); the root of the share comes closest to it:
+	// mean opacity of the heights over Austria .79, faces .79 (share itself: .71, and .35 for .49 under a filter)
+	k := int(math.Round(math.Max(1, math.Round(math.Sqrt(r.share)*8)) * keep))
 	if k < 1 {
 		return 0
 	}
@@ -255,7 +257,7 @@ func handleNEGlyphFine(w http.ResponseWriter, r *http.Request) {
 	}
 	var e *neFiltExpr
 	var sp *neSamp
-	key := "fine3/" + q.Get("s")
+	key := "fine4/" + q.Get("s")
 	if f != "" {
 		if sp = neSampGet(); sp == nil {
 			wait("national sample not built yet", "120")
@@ -350,7 +352,7 @@ var FN_LOD=[[1,1],[.5,2]]/* neFineLOD: box in degrees, tile px a frame unit */,F
 function fnLevel(s){return s<.12?-1/* the faces themselves are under 3 px: a phone's Austria */:s<.8?0:1}
 function fnSheet(){return hmOn()?'mosaic':thOn()?'heights':'trees'}
 /* what the slot should show; null = nothing (or the coarse sheet itself is still waiting for its answer) */
-function fnWant(k){if(hi.on||!proj||!cells.length)return null;var fa=fltActive(),f='';if(fa){if(!fv.d||fv.f!==flt.f)return null;if(fv.d.share)f=flt.f}
+function fnWant(k){if(hi.on||!proj||!cells.length)return null;var fa=fltActive(),f='';if(fa){if(!fvHeld())return null;if(fv.d.share)f=fv.f}
  if(k==='t'){if(!troVis()||!tro.pk)return null;return{s:fnSheet(),f:f}}
  return f&&fvOn()&&!subVis()&&!troVis()/* the trees' sheet carries the veil in its own ink */?{s:'veil',f:f}:null}
 function fnBase(w){return w.s+'|'+w.f+'|'+(thDk()?1:0)}
@@ -363,11 +365,12 @@ function fnView(l){var L=FN_LOD[l][0],a=lonlat(vb.x,vb.y+vb.h),b=lonlat(vb.x+vb.
 function fineSync(){if(typeof fine!=='object'||!fine||!proj)return;var any=false;['t','v'].forEach(function(k){var sl=fine[k],w=fnWant(k),b=w?fnBase(w):'';if(sl.X&&sl.X.b!==b){fnDrop(sl.X);sl.X=null}if(sl.S&&sl.S.b!==b){if(hi.on&&fine.hold)return;fnDrop(sl.S);sl.S=null;fnClip(k)}if(w)any=true});clearTimeout(fine.T);if(!any&&!fine.t.S&&!fine.v.S&&(hi.on||W/vb.w<HI_MIN))return;fine.T=setTimeout(fineGo,fine.t.S||fine.v.S?300:FN_REST)}
 function fineGo(){if(hi.on)return;if(document.hidden||gst()||applying||hi.fly){fine.T=setTimeout(fineGo,400);return}if(navigator.connection&&navigator.connection.saveData)return;var l=fnLevel(svgRect().width/vb.w);
  ['t','v'].forEach(function(k){var sl=fine[k],w=fnWant(k);if(!w||l<0){if(sl.X)fnDrop(sl.X);if(sl.S)fnDrop(sl.S);sl.X=sl.S=null;fnClip(k);return}var b=fnBase(w),S=sl.S&&sl.S.l===l?sl.S:sl.X&&sl.X.l===l?sl.X:null;if(!S||S===sl.S){if(sl.X){fnDrop(sl.X);sl.X=null}}if(!S){S={b:b,l:l,k:k,s:w.s,f:w.f,d:thDk()?1:0,m:{},g:document.createElementNS('http://www.w3.org/2000/svg','g'),x:false};if(sl.S)sl.X=S;else sl.S=S}fnHost(k).appendChild(S.g);fnView(l).forEach(function(t){fnLoad(S,t)});fnDone(S)});fnWarm()}
-function fnLoad(S,t){var e=S.m[t.k];if(e&&(e.st!==3||e.n>3||Date.now()<e.at))return;e=S.m[t.k]={st:0,t:t,n:e?e.n:0};hiGo(function(){return S.x?Promise.reject(new Error('gone')):fetch('/api/v1/ne/glyph/fine?s='+S.s+'&l='+S.l+'&i='+t.i+'&j='+t.j+(S.f?'&f='+encodeURIComponent(S.f):'')+(S.d?'&th=d':''),{credentials:'omit',headers:HG_H})},{lo:1}).then(function(r){if(!r.ok)throw hiErr(r);return r.status===204?null:r.blob()}).then(function(b){if(S.x)return;if(!b){e.st=2;fnDone(S);return}var u=URL.createObjectURL(b);hiDecode(u,function(){if(S.x){URL.revokeObjectURL(u);return}e.url=u;e.st=1;fnDone(S)})}).catch(function(x){if(S.x)return;e.st=3;e.n++;e.at=Date.now()+Math.max(3,Math.min(120,x&&x.ra||0))*1000;if(e.n===1)dbgLog('fine sheet: '+(x&&x.message||x));fnDone(S);if(e.n<=3)setTimeout(function(){if(!S.x)fineSync()},e.at-Date.now()+50)})}
+function fnLoad(S,t){var e=S.m[t.k];if(e&&(e.st!==3||e.n>3||Date.now()<e.at))return;e=S.m[t.k]={st:0,t:t,n:e?e.n:0};hiGo(function(){return S.x?Promise.reject(new Error('gone')):fetch('/api/v1/ne/glyph/fine?r=4&s='+S.s+'&l='+S.l+'&i='+t.i+'&j='+t.j+(S.f?'&f='+encodeURIComponent(S.f):'')+(S.d?'&th=d':''),{credentials:'omit',headers:HG_H})},{lo:1}).then(function(r){if(!r.ok)throw hiErr(r);return r.status===204?null:r.blob()}).then(function(b){if(S.x)return;if(!b){e.st=2;fnDone(S);return}var u=URL.createObjectURL(b);hiDecode(u,function(){if(S.x){URL.revokeObjectURL(u);return}e.url=u;e.st=1;fnDone(S)})}).catch(function(x){if(S.x)return;e.st=3;e.n++;e.at=Date.now()+Math.max(3,Math.min(120,x&&x.ra||0))*1000;if(e.n===1)dbgLog('fine sheet: '+(x&&x.message||x));fnDone(S);if(e.n<=3)setTimeout(function(){if(!S.x)fineSync()},e.at-Date.now()+50)})}
 /* the picture of one box: placed on the server's whole-pixel grid, seen through a window of exactly the box */
 function fnPic(S,e){var t=e.t,P=FN_LOD[S.l][1],im=document.createElementNS('http://www.w3.org/2000/svg','image'),X0=Math.round(t.x*P-FN_B),Y0=Math.round(t.y*P-FN_B),X1=Math.round((t.x+t.w)*P+FN_B),Y1=Math.round((t.y+t.h)*P+FN_B);im.setAttribute('x',X0/P);im.setAttribute('y',Y0/P);im.setAttribute('width',(X1-X0)/P);im.setAttribute('height',(Y1-Y0)/P);im.setAttribute('preserveAspectRatio','none');im.setAttribute('href',e.url);im.setAttributeNS('http://www.w3.org/1999/xlink','href',e.url);e.bx=tileBox(t,im);e.bx.classList.add('n');S.g.appendChild(e.bx)}
-function fnDone(S){var sl=fine[S.k],v=fnView(S.l),nw=[],bad=0,i;if(S.x||(sl.S!==S&&sl.X!==S))return;for(i=0;i<v.length;i++){var e=S.m[v[i].k];if(!e||e.st===0)return;if(e.st===3)bad++;else if(!e.up)nw.push(e)}if(bad&&S===sl.X)return;/* the next level replaces only as a whole */nw.forEach(function(e){e.up=1;if(e.st===1)fnPic(S,e)});if(!nw.length&&S===sl.S)return;
- requestAnimationFrame(function(){requestAnimationFrame(function(){nw.forEach(function(e){if(e.bx)e.bx.classList.remove('n')})})});setTimeout(function(){if(S.x)return;if(sl.X===S){fnDrop(sl.S);sl.S=S;sl.X=null}nw.forEach(function(e){e.in=1});fnCull(S);fnClip(S.k)},rm?30:420)}
+function fnDone(S){var sl=fine[S.k],v=fnView(S.l),nw=[],bad=0,i;if(S.x||(sl.S!==S&&sl.X!==S))return;for(i=0;i<v.length;i++){var e=S.m[v[i].k];if(!e||e.st===0)return;if(e.st===3)bad++;else if(!e.up)nw.push(e)}if(bad&&S===sl.X)return;/* the next level replaces only as a whole */nw.forEach(function(e){e.up=1;if(e.st===1)fnPic(S,e)});if(!nw.length&&(S===sl.S||S.fade))return;S.fade=(S.fade||0)+1;
+ var pc=nw.filter(function(e){return e.bx}),n=0,go=function(){S.fade--;if(S.x)return;if(sl.X===S){fnDrop(sl.S);sl.S=S;sl.X=null}nw.forEach(function(e){e.in=1});fnCull(S);fnClip(S.k)},wt=function(){/* the faces' colour goes only when the pictures ARE there: a clock of 420 ms ran out before a busy page had drawn the first frame of the fade, and the map stood blank */if(S.x||n++>60||pc.every(function(e){return !e.bx.isConnected||+getComputedStyle(e.bx).opacity>.98}))go();else setTimeout(wt,50)};
+ requestAnimationFrame(function(){requestAnimationFrame(function(){pc.forEach(function(e){e.bx.classList.remove('n')});setTimeout(wt,rm?0:50)})})}
 /* far away boxes go when there are many: a level-1 picture is 4.5 MB decoded */
 function fnCull(S){var ks=Object.keys(S.m).filter(function(k){return S.m[k].bx}),cx=vb.x+vb.w/2,cy=vb.y+vb.h/2;if(ks.length<=FN_KEEP)return;var on={};fnView(S.l).forEach(function(t){on[t.k]=1});ks.filter(function(k){return !on[k]}).sort(function(a,b){var p=S.m[a].t,q=S.m[b].t;return Math.hypot(q.x-cx,q.y-cy)-Math.hypot(p.x-cx,p.y-cy)}).slice(0,ks.length-FN_KEEP).forEach(function(k){var e=S.m[k];URL.revokeObjectURL(e.url);S.g.removeChild(e.bx);delete S.m[k]})}
 /* the coarse colour stays only where no fine tile stands: one path of boxes */
