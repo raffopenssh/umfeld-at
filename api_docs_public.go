@@ -368,11 +368,22 @@ GET  /api/v1/notes?bbox=w,s,e,n | ?id={toponym id} | ?lon=&lat=[&radius=]  [&for
 GET  /api/v1/notes?n=12   one note + versions[] {rev, since, why, current}; a note keeps its number, rev counts its versions
 GET  /api/v1/notes/sources         the source list {key, short, cite, url?, doi?, type?, pdf?, rev, since, notes}
 GET  /api/v1/notes/sources?key=GW  one source + versions[] {rev, since, why, current, fields: what it changed}
-POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang":"de"}
+POST /api/v1/notes        {"id":"{toponym id}","text":"… 1619 [AZ 7].","lang":"de","sources":{"AZ":"Admont 1700. Urbar. Admont"}}
+                          {"id":"{toponym id}","text":"…","source":"…"}      one source for the whole note, no brackets
                           {"lon":14.6,"lat":47.6,"title":"old lime kiln","text":"…"}      any spot
                           {"notes":[…]} or a GeoJSON FeatureCollection (points, the same fields as properties): up to 500
                           {"replaces":12,"rev":1,"text":"…","source":"…","why":"what changed"}      a correction
     → 202 {notes:[{n, id, name, state, error?}], receipt}; state = waiting | published | known | refused.
+    Before you send (what reviewers had to repair most often):
+      1. Send it with "dry":true first; read error, hint, flags and unsourced[], repair, then send without it.
+      2. Name a source ONCE: in brackets, or in source — not both. With brackets leave source out, unless the whole
+         note rests on something no bracket names. What only repeats a bracket's source is dropped (hint says so).
+      3. A bracket stands at the END of its sentence, before the full stop: "um 600 n. Chr. besiedelt [AZ 7]." Do not
+         split text at every full stop: "n. Chr.", "St. Gallenkirch", "z. B." are no sentence ends.
+      4. No parcel numbers anywhere, evidence quotes included: refused. Quote other words of the same page.
+      5. One note per place. Say each thing once: two drafts on one subject are merged into one text, not strung together.
+      6. All languages of a note say the same, sentence for sentence, with the same brackets.
+      7. The key's citation is what readers see: author, year, title, place, and url. "Wikipedia, X" only if nothing better.
     text 8–1500 characters, plain; source ≤ 400; title ≤ 80 (bare spots). Prefer id over lon/lat when the
     place has a name: find it with /toponyms/near or /search and check gemeinde — same-named places are common.
     A correction becomes the next version once a person has read it; until then the note stays as it is. Send the
@@ -381,7 +392,7 @@ POST /api/v1/notes        {"id":"{toponym id}","text":"…","source":"…","lang
     Do not send a second note to correct a first one. Many at once: {"notes":[{"replaces":12,"rev":1,…},…],"why":"…"}.
     "dry":true beside the note(s) stores nothing and shows each note as it would be read: state, error, hint, sources[],
     parts[], chars (counted without brackets), flags (what the reviewer is told), unsourced[] = sentences without a [source].
-    Sources. source = what the WHOLE note rests on. What ONE sentence rests on stands in brackets behind it, in text:
+    Sources. source = what the WHOLE note rests on, when no bracket says it. What ONE sentence rests on stands in brackets behind it, in text:
       "Farmed since 1619 [AZ 7]. Bare by 1743 [GW 38, 79; Müller 1987, S. 12]." Prefer brackets; they do not count
       against the 1500 characters. Full words always work. A short name + page works when it is in /notes/sources; to
       add one, define it once beside the note(s): "sources":{"Mü87":"Müller 1987. Forstgeschichte. Graz"} or

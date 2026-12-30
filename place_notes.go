@@ -172,6 +172,11 @@ func placeNoteSplit(s string) (text, source string) {
 	return head, tail
 }
 
+// placeParcelRe — a parcel by its number. The word alone is fine: in Vorarlberg a Parzelle is a hamlet.
+var placeParcelRe = regexp.MustCompile(`(?i)\b(?:parzellen?|grundstücke?|gst|gp|parcels?)\.?[ -]*(?:nummer|number|nr|no)?\.?[ ]*\d+(?:/\d+)?\b`)
+
+var placeYearRe = regexp.MustCompile(`(?:^|\pL )(?:1[0-9]|20)\d\d$`)
+
 // placeNoteRefuse — why a text is not taken at all ("" = it is): the public must not read a person's contact here.
 func placeNoteRefuse(n *placeNote) string {
 	c := utf8.RuneCountInString
@@ -208,6 +213,12 @@ func placeNoteRefuse(n *placeNote) string {
 	if feedbackIDRe.MatchString(all) {
 		return "no <kg>-<number> identifiers — notes are public"
 	}
+	for _, m := range placeParcelRe.FindAllString(all, -1) {
+		if placeYearRe.MatchString(m) { // "Grundstücke 1938 enteignet"
+			continue
+		}
+		return "no parcel numbers (\"" + m + "\"), in a quote neither: take other words of the source — notes are public"
+	}
 	return ""
 }
 
@@ -228,6 +239,11 @@ func placeNoteFlags(n *placeNote) []string {
 	}
 	for _, w := range feedbackWordRe.FindAllString(all, 3) {
 		f = append(f, "register word: "+w)
+	}
+	for _, t := range n.allText() {
+		for _, m := range placeCutRe.FindAllString(t, 3) {
+			f = append(f, "bracket inside a sentence: "+strings.TrimSpace(m))
+		}
 	}
 	if placeNoteURLRe.MatchString(n.Source) {
 		f = append(f, "link in source")
@@ -1168,6 +1184,17 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 		}
 		if bad == "" {
 			bad = placeProve(&n, placeSrcAll(have), it.Evidence != nil)
+		}
+		if bad == "" {
+			if rep := placeSourceTidy(&n, placeSrcAll(have)); rep != nil {
+				hint = strings.TrimPrefix(hint+" · ", " · ") + "source repeated what the brackets name (" + strings.Join(rep, ", ") + "): left out"
+			}
+			for _, t := range n.allText() {
+				if m := placeCutRe.FindString(t); m != "" {
+					hint = strings.TrimPrefix(hint+" · ", " · ") + "a bracket stands inside a sentence, put it at its end: " + strings.TrimSpace(m)
+					break
+				}
+			}
 		}
 		n.Places = placeSpots(n.IDs, topos)
 		out[i] = placeOut{ID: n.TopoID, Name: placeFirst(n.Name, n.Title), State: "waiting", Replaces: n.Replaces, Hint: hint}

@@ -174,3 +174,45 @@ func TestPlaceMergeNotes(t *testing.T) {
 		t.Errorf("merge of one: %d", w.Code)
 	}
 }
+
+// What a delivery of 165 notes got wrong: sources named twice, brackets inside "n. Chr.", a parcel number in a quote.
+func TestPlaceSubmitterSlips(t *testing.T) {
+	mux := placeNotesFixture(t)
+	send := func(b string) map[string]interface{} {
+		t.Helper()
+		_, m := pnDo(mux, "POST", "/api/v1/notes", b)
+		l, _ := m["notes"].([]interface{})
+		if len(l) != 1 {
+			t.Fatalf("%s → %v", b, m)
+		}
+		return l[0].(map[string]interface{})
+	}
+	src := `"dry":true,"sources":{"AZ":"Admont 1700. Urbar; Teil 2, Admont","BI":"Land, Biotopinventar"}`
+	for line, want := range map[string]int{
+		"Admont 1700. Urbar; Teil 2, Admont":                       2, // said twice: gone
+		"Land, Biotopinventar; Admont 1700. Urbar; Teil 2, Admont": 2,
+		"Land, Biotopinventar; Hofchronik 1901":                    3, // the third is new
+		"Land, Biotopinventar Gemeinde Au":                         3, // another, longer citation
+	} {
+		x := send(`{"id":"` + pnA + `","text":"Farmed since 1619 [AZ 7]. Yews grow here [BI 3].","source":"` + line + `",` + src + `}`)
+		if n := len(x["sources"].([]interface{})); n != want || (want == 2) != strings.Contains(fmt.Sprint(x["hint"]), "left out") && !strings.Contains(line, "Hofchronik") {
+			t.Errorf("%s → %d sources, hint %v", line, n, x["hint"])
+		}
+	}
+	x := send(`{"id":"` + pnA + `","text":"Besiedelt um 600 n [AZ 7]. Chr. von Slawen [AZ 7].",` + src + `}`)
+	if !strings.Contains(fmt.Sprint(x["flags"]), "bracket inside") || !strings.Contains(fmt.Sprint(x["hint"]), "at its end") {
+		t.Errorf("%v", x)
+	}
+	x = send(`{"id":"` + pnA + `","text":"Besiedelt um 600 n. Chr. von Slawen [AZ 7].",` + src + `}`)
+	if strings.Contains(fmt.Sprint(x["flags"]), "bracket inside") {
+		t.Errorf("%v", x)
+	}
+	x = send(`{"id":"` + pnA + `","text":"An elm is protected [AZ 7].","evidence":[{"key":"AZ","at":"7","quote":"Ulme auf Parzelle 104"}],` + src + `}`)
+	if x["state"] != "refused" || !strings.Contains(fmt.Sprint(x["error"]), "Parzelle 104") {
+		t.Errorf("%v", x)
+	}
+	x = send(`{"id":"` + pnA + `","text":"A plague cemetery in the Parzelle Giggelstein since 1635 [AZ 7]. Die Grundstücke 1938 enteignet [AZ 7].",` + src + `}`)
+	if x["state"] == "refused" {
+		t.Errorf("%v", x)
+	}
+}

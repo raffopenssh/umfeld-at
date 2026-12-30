@@ -65,6 +65,10 @@ Three things, each optional, none in the way of the next:
   "Müller 1987. …"}` beside the note(s)): it waits, is published and is deleted together with that note. A short name
   stands for one source for good; another citation under it → 400 (the same work cited better = a correction, below). The operator writes the list directly.
 - `pdf` = page numbers count the PDF file; the card says so.
+- **Once, not twice:** a source line that only writes out what the brackets name is left out on arrival
+  (`placeSourceTidy`; `hint` tells the sender), else a card lists the source twice. What no bracket names stays.
+- **A bracket at an abbreviation** (`600 n [AZ 7]. Chr.`, a text cut at every full stop): `hint` + review flag *bracket
+  inside a sentence*. **A parcel by number**, in a quote too, is refused (`placeParcelRe`); the word Parzelle alone is not.
 - Review flags: *new source …*, *source not in the list: …* (looks like a short name with a page, nobody can read it).
 - A year is not a page: `Hess 1884` are an author's words even where `Hess` is a short name.
 - **No sentence gets a source by guessing.** The first delivery cites per note, at its end; those stay whole-note sources

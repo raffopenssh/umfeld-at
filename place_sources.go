@@ -218,6 +218,45 @@ func placeCiteLine(n *placeNote, get func(string) *placeSource) string {
 	return strings.Join(out, "; ")
 }
 
+// placeSourceTidy — a source line that only repeats, written out, what the brackets name by its short name would show the
+// same source twice. Those pieces leave the line; what nothing else names stays. Returns the short names it repeated.
+func placeSourceTidy(n *placeNote, get func(string) *placeSource) (rep []string) {
+	if n.Source == "" {
+		return nil
+	}
+	c := placeNote{Text: n.Text, Lang: n.Lang}
+	c.Texts = n.Texts
+	line := n.Source
+	for _, s := range placeCites(placeCiteLine(&c, get), get) {
+		if s.Key == "" || s.Cite == "" {
+			continue
+		}
+		for from := 0; ; {
+			i := strings.Index(line[from:], s.Cite)
+			if i < 0 {
+				break
+			}
+			i += from
+			j := i + len(s.Cite)
+			before, after := strings.TrimRight(line[:i], " "), strings.TrimLeft(line[j:], " .")
+			if before != "" && !strings.HasSuffix(before, ";") || after != "" && after[0] != ';' { // part of a longer citation
+				from = j
+				continue
+			}
+			line = strings.Trim(strings.TrimSuffix(before, ";")+"; "+strings.TrimPrefix(after, ";"), "; ")
+			rep, from = append(rep, s.Key), 0
+		}
+	}
+	if rep != nil {
+		n.Source = line
+	}
+	return rep
+}
+
+// placeCutRe — a bracket set at the full stop of an abbreviation: "um 600 n [AZ 7]. Chr." The number would stand in the
+// middle of the sentence.
+var placeCutRe = regexp.MustCompile(`(?:^|\s)\pL \[[^\[\]]{2,400}\]\. ?\pL+`)
+
 // placeResolve — fills sources[] (numbered in reading order) and, where the text has brackets, parts[].
 func placeResolve(n *placeNote, get func(string) *placeSource) {
 	n.Sources, n.Parts, n.PartsL = nil, nil, nil
