@@ -147,6 +147,7 @@ Your own polygon (no key, no account)
             GET /api/v1/ne/mvt/veil.geojson?bbox=&f=[&u=<area>]      area × filter as ONE polygon (a mask; ≤ 700 km²; &inverse=1 = the rest; u= alone = the area's outline)
             GET /api/v1/ne/cell/{h3} · /api/v1/ne/cells?bbox=|ids=|lon=&lat=    the stored declared / observed rows
   spots     GET /api/v1/ne/mvt/spots.geojson?u=<area>&f=            where the matches are: a point per place {cells, area_ha, h_max, name, rank} (a finished count; else pending)
+  Austria   GET /api/v1/ne/glyph/area?u=at&f=                      the figures of the whole country inside a filter, at once (1-in-49 sample, approx)
   names     GET /api/v1/ne/mvt/places.geojson?bbox=                 the place names a map of the view prints {name, kind, class, rank, elev}
   trees     GET /api/v1/ne/mvt/trees.geojson?bbox=|adm=[&ht=lo..hi][&f=][&u=<area>]   points {h, crown_d, crown_m2, species, vitality, frame}
             box ≤ 40 km² (413 above): cut unit.bbox into boxes and pass u=<area> with each, or page

@@ -1713,8 +1713,18 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   place is a run of touching sampled res-9 hexagons with a match; the levels group places, a mark stands on the largest
   one. Counts are sample × 49 and say ≈. No frame, no whitening, no polling. A bare `;spots` at such a view means the same;
   on a deep link it waits for the view and takes the frame. Close in, ↻ counts what is on screen exactly. Names: published
-  notes first, then the nearest settlement, then the Gemeinde. The switch is in the in-view card, or in the filter's
-  readout line where there is no card. Own cache (12 MB), two computations at a time, else 503 + Retry-After.
+  notes first, then the nearest settlement, then the Gemeinde. The switch is in the in-view card while that is open, else
+  in the filter's readout line, whatever sheet is drawn (`hotInCard`). Own cache (12 MB), two computations at a time, else
+  503 + Retry-After.
+- **The country's result block** (2026-12-30, `ne_glyph_area_at.go`): `GET /api/v1/ne/glyph/area?u=at[&f=]` gives every
+  figure a frame gets (area, declared, observed, change, trees, subsidy), folded from the same sample: `{national:true,
+  approx:true, sample:49}`, no `clip=`. It counts the hexagons the overview draws, so its cell counts are the readout's.
+  On the page `hotUnit()` = `at` while the national spikes stand, and far out for any filter in a view too wide to count:
+  card (`ivRes`) titled *Austria*, opened by the corner's ⓘ *in view* also with no sheet on, `;info` in the link.
+- **The trees button and the spikes** (`treeTap`): spikes of a filter on trees (`hotTreeF`) belong to the button. It reads
+  pressed while the sheet or such spikes are on the map; a tap (or `t`) takes both off and keeps what stood (`hot.mem`:
+  unit, frame name, labels, place in the walk), the next tap brings it back. The × in the spikes' line takes the spikes
+  alone and nothing is kept. Without the sheet a spike wears the accent, never the sheet's height colours.
 - **Spike size** (`hotFine`): slim and airy over a country, growing to the usual size by 48×; `hotThin` keeps air between feet.
 - **Without a selection** (2026-12-08): a filter alone has the switch too — a line under the in-view legend's filter
   line (`hotVRow`, same controls: strip, walk *largest › / tallest ›*, labels, ×). The unit is the view as it stood when

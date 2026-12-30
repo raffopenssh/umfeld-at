@@ -371,6 +371,8 @@ GET /api/v1/ne/mvt/spots.geojson?u=<selection>&f=<filter> | ?share=<hash>
                                             count, never starts one ("pending": true until the map has counted the selection × filter).
 GET /api/v1/ne/glyph/spots?u=at&f=<filter>  the same over ALL OF AUSTRIA as JSON, at once, from the national 1-in-49 sample
                                             ("national": true, "exact": false: counts are sample x 49, small places are missed).
+GET /api/v1/ne/glyph/area?u=at[&f=<filter>]  the FIGURES of all of Austria inside a filter (area, declared, observed, change, trees,
+                                            subsidy), at once, from the same sample ("national": true, "approx": true, counts x 49).
 GET /api/v1/ne/mvt/spots/{z}/{x}/{y}.pbf?u=&f=   the same as vector tiles, the level of the zoom (layer "spots", z 5–14)
 GET /api/v1/ne/mvt/places.geojson?bbox=w,s,e,n[&r=0..8]  ·  /ne/mvt/places/{z}/{x}/{y}.pbf (layer "places", z 6–14)
                                             the PLACE NAMES a map prints: name, kind (toponym · gemeinde · kg), class (settlement · summit ·

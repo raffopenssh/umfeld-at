@@ -58,6 +58,7 @@ const (
 	neLayerTreesZ     = 14
 	neLayerPicMinZ    = 11 // painted from neLayerPicOwnZ on; the zoom below is folded from it (neLayerPicFold)
 	neLayerPicOwnZ    = 12
+	neLayerPicRingZ   = 16 // declared ≠ observed: the close-up marks (rings, hatch) from here on, solid marks below, as on the page
 	neLayerPicMaxZ    = 16
 	neLayerPicPx      = 512
 )
@@ -1092,7 +1093,9 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 		img = pimg
 	} else if view == "dif" || view == "difraw" { // declared ≠ observed: the page's marks (ne_glyph_dif.go), its rule and its noise filters
 		var m neGlyphTileMeta
-		if z < 15 { // a cell is a few pixels: solid marks, grown (hl: this picture is shown at half size)
+		// solid marks as long as the page draws them solid (fltHL: coarser than ~2.5 m of ground per screen pixel). The
+		// pictures are 512 px for a 256 px tile: z 15 is on screen at 2.3 to 4.5 m/px, z 16 at 1.1 to 2.3 — rings start there
+		if z < neLayerPicRingZ {
 			m.hl = 2
 		}
 		img = neGlyphDifRender(&g, neBBoxCells(w-neGlyphGeomPad, s-neGlyphGeomPad, e+neGlyphGeomPad, n+neGlyphGeomPad), nil, view == "difraw", &m)

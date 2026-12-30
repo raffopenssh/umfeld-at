@@ -1089,6 +1089,7 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 	if filt {
 		mask = sp.eval(expr)
 	}
+	national := u.kind == "country"
 	u.ready()
 	if w := u.win; w != nil {
 		// a giant unit reads its views as the rows ask for them: the stage is the reading
@@ -1105,26 +1106,18 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 	tc := neNewTreeCounter(sp.th, sp.col("tn"), neRiskOf(sp, expr), expr)
 	htc := sp.col("ht")
 	acc.treesRng = tc.rng
-	for _, k := range sp.rowsNear(bb[0], bb[1], bb[2], bb[3]) {
-		id := sp.id(k)
-		lon, lat := neCellCentre(id)
-		w := u.member(id, lon, lat)
-		if w <= 0 {
-			continue
-		}
-		area, _ := h3.CellAreaM2(h3.Cell(id))
-		wa := w * area * neSampK / 1e4
+	row := func(k int, id uint64, wa float64) {
 		acc.cells += neSampK
 		acc.unitArea += wa
 		if filt {
 			acc.unitTrees += tc.all(int(k)) * neSampK
 		}
 		if mask != nil && mask[k] == 0 {
-			continue
+			return
 		}
 		acc.match += neSampK
 		acc.area += wa
-		if filt {
+		if filt && !national {
 			acc.ids = append(acc.ids, id)
 			acc.scale = neSampK
 			if tc.rng {
@@ -1162,6 +1155,25 @@ func neStatsSample(sp *neSamp, u *neStatsUnit, expr *neFiltExpr) (*neStatsAcc, i
 			acc.obs[9] += wa * (1 - sh)
 		}
 	}
+	if national {
+		sp.each7(func(k int, ha float64) { row(k, 0, ha*neSampK) })
+	} else {
+		for _, k := range sp.rowsNear(bb[0], bb[1], bb[2], bb[3]) {
+			id := sp.id(k)
+			lon, lat := neCellCentre(id)
+			w := u.member(id, lon, lat)
+			if w <= 0 {
+				continue
+			}
+			area, _ := h3.CellAreaM2(h3.Cell(id))
+			row(k, id, w*area*neSampK/1e4)
+		}
+	}
+	// counts taken per sampled cell stand for neSampK cells, like the areas beside them
+	for i := range acc.chgN {
+		acc.chgN[i] *= neSampK
+	}
+	acc.bn *= neSampK
 	return acc, 0 // (kgHa stays empty: the sample carries no KG shares; the unit's own list stands)
 }
 
@@ -2738,6 +2750,9 @@ func neGlyphAreaAnswer(q url.Values, prog *neProg, admit func(string) string, ke
 			cc = "public, max-age=600"
 		}
 		return &neAreaAnswer{code: 200, out: out, hdr: map[string]string{"Cache-Control": cc}}
+	}
+	if q.Get("u") == "at" { // all of Austria: the national sample, at once (ne_glyph_area_at.go)
+		return neGlyphAreaAt(q)
 	}
 	units, msg, code := neStatsUnitsG(url.Values{"share": {q.Get("u")}}, true)
 	if msg != "" {

@@ -247,7 +247,8 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   (`mvt/pic/sub/…`; under `;change` their lineage, `mvt/pic/subc/…`). Pictures
   only: the outlines themselves are not handed out. On with `;subsidy`.
 - **Declared ≠ observed · marks as on the map** — the page's three corroborated kinds of difference, by its own rule
-  (`mvt/pic/dif/{z}/{x}/{y}.png`, zoom 11–16; `mvt/pic/difraw/…` for `;diff=raw`). On with `;diff`. The outlines
+  (`mvt/pic/dif/{z}/{x}/{y}.png`, zoom 11–16; `mvt/pic/difraw/…` for `;diff=raw`). Solid marks up to zoom 15 (to about 1:13,000 on a 96 dpi canvas),
+  rings and hatch from zoom 16, where the page changes too (about 2.5 m of ground per screen pixel). On with `;diff`. The outlines
   *declared ≠ observed (this cell, main use)* of the cell layer mark every cell whose main use differs, many more:
   they are off here, tick them to look at those (the offline archive, which has no pictures, uses them).
 - **Terrain relief** — the hillshade of {OBS_NAME}, relayed
