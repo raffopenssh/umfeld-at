@@ -141,8 +141,8 @@ func TestQGSVeilLayers(t *testing.T) {
 		`type="invertedPolygonRenderer"`,                          // … drawn as its outside
 		`Selection × filter · outline (mask) · this view`,         // the combined mask
 		`<layername>Veiled cells · click for details</layername>`, // identify under the veil
-		`<layerOpacity>0.62</layerOpacity>`,                       // the page's weights: filter veil over tree heights,
-		`<layerOpacity>0.34</layerOpacity>`,                       // selection veil over both,
+		`<layerOpacity>0.50</layerOpacity>`,                       // the page's weights: filter veil over heights and photo,
+		`<layerOpacity>0.30</layerOpacity>`,                       // selection veil over both,
 		`<layerOpacity>0.55</layerOpacity>`,                       // ground veil over the photo,
 		`opacity="0.86"`,                                          // tree sheet over the photo
 	} {

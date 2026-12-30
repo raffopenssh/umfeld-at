@@ -4,7 +4,7 @@
 //
 //	GET /api/v1/ne/mvt/relief/{z}/{x}/{y}.png        the observed-layer peer's hillshade, relayed (z 10–17)
 //	GET /api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf         tree apices as points, layer "trees" (z 14 only; ht=lo..hi, f=<cell filter>)
-//	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png
+//	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|dif|difraw|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png
 //	                                                  the landing page's own overlay pictures as XYZ tiles (z 12–16, 512 px)
 //
 // relief — the peer's tile, with the page's tone curve baked in (flat ground,
@@ -48,13 +48,16 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	h3 "github.com/uber/h3-go/v4"
 )
 
 const (
 	neLayerReliefMinZ = 10 // the tileset's minzoom (TileJSON)
 	neLayerReliefMaxZ = 17
 	neLayerTreesZ     = 14
-	neLayerPicMinZ    = 12
+	neLayerPicMinZ    = 11 // painted from neLayerPicOwnZ on; the zoom below is folded from it (neLayerPicFold)
+	neLayerPicOwnZ    = 12
 	neLayerPicMaxZ    = 16
 	neLayerPicPx      = 512
 )
@@ -84,6 +87,7 @@ func NELayerStats() map[string]interface{} {
 	m["relief_version"] = neReliefVer.v
 	m["relief_alpha_binary"] = strings.HasPrefix(neReliefVer.alpha, "binary")
 	neReliefVer.Unlock()
+	m["relief_1m"] = NEReliefMStats()
 	return m
 }
 
@@ -116,8 +120,8 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		p = p[1:]
 	case kind == "pic" && len(p) == 5:
 		view, p = p[1], p[2:]
-		if view != "sub" && view != "subc" && view != "roads" && view != "declared" && view != "observed" && view != "trees" && view != "treesh" && view != "mosaic" && view != "flt" {
-			apiError(w, "mvt/pic/{declared|observed|sub|subc|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png", 404)
+		if view != "sub" && view != "subc" && view != "roads" && view != "declared" && view != "observed" && view != "trees" && view != "treesh" && view != "mosaic" && view != "flt" && view != "dif" && view != "difraw" {
+			apiError(w, "mvt/pic/{declared|observed|sub|subc|dif|difraw|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png", 404)
 			return true
 		}
 	default:
@@ -185,7 +189,7 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		if !ok {
 			return true
 		}
-		body, whole, err = neLayerTrees(z, x, y, r.URL.Query().Get("ht"), neTreeFiltHR(r.URL.Query()), um)
+		body, whole, err = neLayerTrees(z, x, y, r.URL.Query().Get("ht"), neTreeFiltHR(r.URL.Query()), um, r.URL.Query().Get("hm") == "1")
 		ctype, cache, gz = "application/vnd.mapbox-vector-tile", "public, max-age=3600", true
 		if !whole {
 			cache = "no-store"
@@ -587,7 +591,7 @@ const (
 	neLayerTreesFarHt = 40.0
 )
 
-func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, error) {
+func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask, mosaic bool) ([]byte, bool, error) {
 	hr := neTreeHR(url.Values{"f": {filt}})
 	pr := peers()
 	if pr.ObsAPI == "" {
@@ -614,7 +618,15 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 	if um != nil {
 		key += "/u=" + um.key
 	}
-	if b, ok := neLayerLRU.get(key); ok {
+	mosaic = mosaic && z >= neLayerTreesZ
+	hmAll := true
+	if mosaic {
+		hmAll = neHMGet() != nil && neHMWarm(w, s, e, n, 8*time.Second)
+		if mosaic = neHMGet() != nil; mosaic {
+			key += "/hm" + neHMKey()
+		}
+	}
+	if b, ok := neLayerLRU.get(key); ok && hmAll {
 		return b, true, nil
 	}
 	tm := um.trees()
@@ -623,7 +635,8 @@ func neLayerTrees(z, x, y int, ht, filt string, um *neMVTMask) ([]byte, bool, er
 	if z >= neLayerTreesZ {
 		// from the pieces (ne_mvt_ogc.go): the peer's own 0.025° tiles under the URL the page asks them
 		// with, so its cache answers, and four tiles here share one download
-		gz, whole, err := neLayerTreesPieces(z, x, y, w-mx, s-my, e+mx, n+my, hlo, hhi, hasHt, hr, pass, tm)
+		gz, whole, err := neLayerTreesPieces(z, x, y, w-mx, s-my, e+mx, n+my, hlo, hhi, hasHt, hr, pass, tm, mosaic)
+		whole = whole && hmAll // a mosaic block still on its way: served, not kept
 		if err != nil {
 			return nil, false, err
 		}
@@ -958,6 +971,44 @@ func handleNELayerTreesGeoJSON(w http.ResponseWriter, r *http.Request) {
 	exportAccountFor(r, len(body))
 }
 
+// neLayerPicFold — a picture tile from its four children, halved: what the browser does to the page's far
+// sheet when the view is twice as wide. One child missing = no tile (the caller answers 503, nothing kept);
+// a child without content is clear. No render slot is held here: each child takes its own.
+func neLayerPicFold(z, x, y int, get func(z, x, y int) ([]byte, error)) ([]byte, error) {
+	const h = neLayerPicPx / 2
+	dst := image.NewNRGBA(image.Rect(0, 0, neLayerPicPx, neLayerPicPx))
+	any := false
+	for i := 0; i < 4; i++ {
+		b, err := get(z+1, 2*x+i%2, 2*y+i/2)
+		if err != nil {
+			return nil, err
+		}
+		if len(b) == 0 {
+			continue
+		}
+		img, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			return nil, err
+		}
+		if img.Bounds().Dx() != neLayerPicPx || img.Bounds().Dy() != neLayerPicPx {
+			return nil, fmt.Errorf("picture tile of %v", img.Bounds())
+		}
+		src := image.NewNRGBA(image.Rect(0, 0, neLayerPicPx, neLayerPicPx))
+		draw.Draw(src, src.Rect, img, img.Bounds().Min, draw.Src)
+		draw.Draw(dst, image.Rect(i%2*h, i/2*h, i%2*h+h, i/2*h+h), neGlyphDownsampleNRGBA(src, 2), image.Point{}, draw.Src)
+		any = true
+	}
+	if !any {
+		return []byte{}, nil
+	}
+	var out bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.DefaultCompression}
+	if err := enc.Encode(&out, dst); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
 // neLayerPic — one of the page's overlay pictures on a Web-Mercator tile.
 func neLayerPic(view string, z, x, y int) ([]byte, error) {
 	if err := neGlyphLoadFrame(); err != nil {
@@ -970,6 +1021,13 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 	key := fmt.Sprintf("pic/%s/%s/%d/%d/%d", kv, time.Now().UTC().Format("20060102"), z, x, y)
 	if b, ok := neLayerLRU.get(key); ok {
 		return b, nil
+	}
+	if z < neLayerPicOwnZ {
+		b, err := neLayerPicFold(z, x, y, func(z, x, y int) ([]byte, error) { return neLayerPic(view, z, x, y) })
+		if err == nil {
+			neLayerLRU.put(key, b)
+		}
+		return b, err
 	}
 	w, s, e, n := mvtTileBox(z, x, y)
 	x0, y0 := neGlyphProj(w, n)
@@ -1010,7 +1068,7 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 	} else if trees { // the peer's tree blocks, before the gate
 		g.lod = neGlyphLOD{deg: 0.1, px: px}
 		neTrsWarm(&g, w, s, e, n, 8*time.Second)
-	} else if view != "roads" { // the wire before the render gate, like handleNEGlyphTile
+	} else if view == "sub" || view == "subc" { // the wire before the render gate, like handleNEGlyphTile
 		defer neSubPrefetch(w, s, e, n)()
 	}
 	select {
@@ -1032,6 +1090,12 @@ func neLayerPic(view string, z, x, y int) ([]byte, error) {
 			return nil, errBusy // a peer block is on its way: 503 + Retry-After, nothing kept
 		}
 		img = pimg
+	} else if view == "dif" || view == "difraw" { // declared ≠ observed: the page's marks (ne_glyph_dif.go), its rule and its noise filters
+		var m neGlyphTileMeta
+		if z < 15 { // a cell is a few pixels: solid marks, grown (hl: this picture is shown at half size)
+			m.hl = 2
+		}
+		img = neGlyphDifRender(&g, neBBoxCells(w-neGlyphGeomPad, s-neGlyphGeomPad, e+neGlyphGeomPad, n+neGlyphGeomPad), nil, view == "difraw", &m)
 	} else if view == "roads" {
 		var m neGlyphRoadsMeta
 		img = neGlyphRoadsRender(&g, w, s, e, n, &m)
@@ -1178,7 +1242,8 @@ func neGunzip(gz []byte) ([]byte, error) {
 }
 
 // neLayerTreesPieces — the tree tile (z ≥ 14) from the packed pieces of its box.
-func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt, hr bool, pass *neTreePass, tm *neMVTTreeMask) ([]byte, bool, error) {
+func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt, hr bool, pass *neTreePass, tm *neMVTTreeMask, mosaic bool) ([]byte, bool, error) {
+	mix := map[h3.Cell]int{} // res-11 cell → the mosaic there in % of the usual, -1 = no comparison
 	i0, i1 := int(math.Floor(w/neOGCPieceStep)), int(math.Floor(e/neOGCPieceStep))
 	j0, j1 := int(math.Floor(s/neOGCPieceStep)), int(math.Floor(n/neOGCPieceStep))
 	type res struct {
@@ -1252,6 +1317,21 @@ func neLayerTreesPieces(z, x, y int, w, s, e, n, hlo, hhi float64, hasHt, hr boo
 			if rec[12] > 0 {
 				// only in a KG whose positions were corrected: the frame of this copy
 				f.str("frame", neOGCFrames.word(rec[12]))
+			}
+			if mosaic { // the height mosaic of the hexagon the tree stands in: the page's colour of the crown close up
+				if c, err := h3.LatLngToCell(h3.LatLng{Lat: lat, Lng: lon}, 11); err == nil {
+					v, ok := mix[c]
+					if !ok {
+						v = -1
+						if r, _ := neHMCell(uint64(c), 0); r.ok && r.known() {
+							v = int(r.mix())
+						}
+						mix[c] = v
+					}
+					if v >= 0 {
+						f.i64("mix", int64(v))
+					}
+				}
 			}
 			f.donePoint()
 		}

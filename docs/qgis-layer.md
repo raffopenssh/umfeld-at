@@ -143,7 +143,10 @@ the selection*) and its analysis layers (*Cells of the selection*). Without a fi
 it gets a **Selection veil** over the pictures and the tree sheet, as the map veils
 what lies outside; with a filter the same layer lies over the *Filter veil* at a
 lighter weight, so what is outside the selection reads a step whiter than what merely
-fails the filter inside it. The selection veil is a **polygon layer**: the selection's
+fails the filter inside it, and with a thin line along its edge (also over the photo).
+The veils step back for the layers under them, by the page's own table: photo, tree
+heights and roads stay legible. The *INVEKOS* fields lie over the filter veil, a little
+fainter, unless the filter itself asks about subsidy data. The selection veil is a **polygon layer**: the selection's
 own outline (`mvt/veil.geojson?u=…`, one polygon per area, exact at every scale), drawn
 with QGIS's *inverted polygons* renderer — see [Veils as masks](#veils-as-masks). The project beside
 an archive (`&format=zip`) reads the cut cells from the file and asks the live tree
@@ -229,7 +232,7 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   From a link with a selection both hold only the trees of the selection's
   cells (`u=`, *… · in the selection*).
 - **Trees · every cell with a tree (as on the map)** — between the far
-  hexagons and the rings (zoom 12 up to 1:34 000): every cell that holds a
+  hexagons and the rings (zoom 11, 1:272 900, up to 1:34 000): every cell that holds a
   tree top, coloured by its tallest tree — the page's own sheet as a picture
   (`mvt/pic/trees/{z}/{x}/{y}.png`; from a `;trees=h` link
   `mvt/pic/treesh/…` in the height ramp, with the layer *Tree heights · ground
@@ -239,24 +242,34 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   (identify the cell layer). A `503` + `Retry-After` means the tile's data is
   still being fetched — QGIS asks again on the next pan.
 - **Roads and rail** — the page's road and rail ink as a picture
-  (`mvt/pic/roads/{z}/{x}/{y}.png`, zoom 12–16), opacity from `;roads=<0.1–1>`.
+  (`mvt/pic/roads/{z}/{x}/{y}.png`, zoom 11–16), opacity from `;roads=<0.1–1>`.
 - **Subsidy claims (INVEKOS)** — the claimed fields as the page draws them
   (`mvt/pic/sub/…`; under `;change` their lineage, `mvt/pic/subc/…`). Pictures
   only: the outlines themselves are not handed out. On with `;subsidy`.
+- **Declared ≠ observed · marks as on the map** — the page's three corroborated kinds of difference, by its own rule
+  (`mvt/pic/dif/{z}/{x}/{y}.png`, zoom 11–16; `mvt/pic/difraw/…` for `;diff=raw`). On with `;diff`. The outlines
+  *declared ≠ observed (this cell, main use)* of the cell layer mark every cell whose main use differs, many more:
+  they are off here, tick them to look at those (the offline archive, which has no pictures, uses them).
 - **Terrain relief** — the hillshade of {OBS_NAME}, relayed
   (`mvt/relief/{z}/{x}/{y}.png`, zoom 10–17, native detail to 13; headers `X-Tileset-Version` and `ETag` — revalidate with `If-None-Match`; outside Austria and no data transparent; attribution: BEV ALS DTM (CC BY 4.0), border © OpenStreetMap contributors (ODbL)), flat ground re-centred on neutral grey (128) and
   blended *overlay* like the page (`?raw=1` = the tile untouched). On with `;relief`.
+  Once {OBS_NAME} offers its hillshade of the **1 m terrain model** the project holds two layers that hand over at
+  1:100,000: *Terrain relief · 1 m, close in* and *Terrain relief · 25 m, far out*. The 1 m tiles (WebP, 512 px,
+  zoom 12–16, light from four sides) come from {OBS_NAME} directly, with the source string and the attribution it
+  publishes in `{OBS_WEB}/tiles/hillshade-1m.json` (`qgis_uri`, `attribution`). Flat ground is grey 180 there: the layer's
+  brightness (54) and contrast (19) lift it to white, then it is *multiplied*, the same shading as on the page. The
+  address holds the version of the tileset; after a rebuild export the project again.
 - **Cells · click for details** — the live vector-tile layer
   (`mvt/{z}/{x}/{y}.pbf`, zoom 9–15, the filter `?f=` in the URL). **The layer
   for the identify tool ⓘ**: click a hexagon, every attribute. It also draws
   the outlines — *change · confirmed / candidate* (z ≥ 13; *in the area* on
   aggregates below), *declared ≠ observed*, *subsidy cells · class* (off) — the
   *trees · mean height* tint of the stocked hexagons (≥ 20 tree tops per ha) at
-  zoom 9–11 (9–13 without the tree picture; the offline archive and the bare
+  zoom 9–10 (9–13 without the tree picture; the offline archive and the bare
   `.qml` colour each cell with `tn > 0` by its tallest tree `ht` instead), in the crowns' colours like the map's far-out sheet, and the group
   fills (*declared · group* by `d`, *observed · group* by `o`). While the
-  pictures below are in charge the fills cover the aggregates up to zoom 11
-  only; with a filter they paint the matching cells at every zoom. Styles run
+  pictures below are in charge the fills cover the aggregates up to zoom 10
+  only (QGIS draws zoom 11 from 1:272 900 in); with a filter they paint the matching cells at every zoom. Styles run
   to zoom 24.
 - **Filter veil** — only with a filter: the map's own veil as a picture
   (`mvt/pic/flt/{z}/{x}/{y}.png?f=…`, zoom 10–16): every cell that fails the
@@ -268,8 +281,8 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   With a filter that limits the trees, or a selection (any area, an upload
   included), the
   layer **Trees · crowns by height · all (under the veil)** keeps every crown
-  in sight below the veil, as the map does; the crowns that pass lie filled on
-  top, and no ring is drawn smaller than 1.3 mm. A height term from 40 m up
+  in sight below the veil, as the map does; the crowns that pass lie on
+  top in heavier rings, and no ring is drawn smaller than 1.3 mm. A height term from 40 m up
   (`ht>=43`) leaves few enough trees for the tree tiles to answer at zoom
   12–13 as well (`mvt/trees/12…14/…?ht=40..` and higher): the project then
   marks **every matching tree as a dot** out to 1:140 000.
@@ -278,7 +291,7 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   cells: everything is whitened, and each hexagon that holds matching cells is
   a **dot at its centre whose area is the share that passes** (`match_pct`;
   never smaller than 0.7 mm), in the colours of the legend. Identify a dot for
-  `n` of `n_all`. The cell layer itself starts at zoom 12 in a filtered project
+  `n` of `n_all`. The cell layer itself starts at zoom 11 in a filtered project
   (one identify answer per click: the dot layer far out, the cell layer close up).
 - **Vector data of this view (analysis)** — a collapsed group, all off at
   first. The view as **plain vector layers**, one fetch each (they do not grow
@@ -318,12 +331,13 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
     are left out (`413`) — use an archive.
 - **Land use · observed (LiDAR)** / **Land use · declared (register)** — the
   page's own cell picture (`mvt/pic/observed|declared/{z}/{x}/{y}.png`, zoom
-  12–16): dominant group, shade = its share, the second group as an inner
+  11–16; zoom 11 is zoom 12 halved): dominant group, shade = its share, the second group as an inner
   hexagon from 25 %. Opacities are the page's for the state of the link
   (profile, photo, subsidy).
 - **Aerial photo** — basemap.at's aerial image (CC BY 4.0; on with `;ortho`,
   opacity from `;ortho=<0.1–1>`).
-- **Base map (OpenStreetMap)** — desaturated, on unless the photo is.
+- **Base map (OpenStreetMap)** — desaturated, on where the sheets above it are opaque: off with the photo and under the
+  translucent sheets of `;change`, `;diff` and `;subsidy`, whose colours its streets and names would muddy.
 
     A tree on terrain too steep for a reliable height has `h` = null and says so in `h_note` (with the
     measured figure). It is drawn grey and no height window keeps it; `include_high_risk=1` or `hr=all` in

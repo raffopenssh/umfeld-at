@@ -169,18 +169,20 @@ Pressed = the **chip row** `.glyph-filt` slides in under the view bar (above the
 
 ### 1b. The veil
 
-Same white veil as a KG selection (`svg.glyph .veil`, .55), but per cell: a tile-sized bitmap where
+Same white veil as a KG selection (`svg.glyph .veil`), but per cell: a tile-sized bitmap where
 non-matching cells are white, matching cells transparent, hexagons drawn at their true size, edges
 aliased on purpose (the data is cells). Compositing order: **above every data overlay and the
 roads, below relief and trees** (relief shades the veil too, so the land stays legible; trees stay
 visible everywhere because they are not what is being filtered — unless a tree term is active, see
-§6). Under the photo (`;ortho`) the veil opacity rises to .7 so the match still reads.
+§6). Over the photo (`;ortho`) the veil steps back and the land-use fills thin out, so the photo stays legible.
 
 Fading: the `.ov-flt` group transitions opacity .25 s on toggle; a *re-evaluation* swaps bitmaps
 without transition (a thumb drag must feel instantaneous, no cross-fade smear).
 
-Weights (2026-12-03): `.ov-flt` .76 alone, .62 with tree heights in colour (their ground veil `.thg` is
-already under it); a selection's veil over a filter .4 (.34 with both) — docs/ne-glyph.md *Veils stack*.
+Weights (2026-12-30): one table for page and project, `neVeilWeight` in `ne_veil_weights.go`. The filter's
+veil is .72 alone, .55 over tree heights in colour, .50 over the photo; a selection's veil over it .36, .30 when
+heights, photo or subsidy are on too. The claimed fields lie **over** the filter's veil at .60 as long as the
+filter does not ask about the subsidy data itself — docs/ne-glyph.md *Veils stack*.
 
 ### 1c. Card and legend
 

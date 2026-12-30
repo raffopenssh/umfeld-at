@@ -585,10 +585,12 @@ func neHMCard(id uint64, wait time.Duration) (map[string]interface{}, bool) {
 	return o, coarse
 }
 
-// neHMPic — the sheet on any frame box (QGIS pictures mvt/pic/mosaic): the light page's inks.
+// neHMPic — the sheet on any frame box (QGIS pictures mvt/pic/mosaic): the light page's inks. QGIS shows the
+// 512-px picture at half size (tilePixelRatio 2), so the inner dots start one zoom later than px says: at the
+// page's threshold they arrived as 7-px specks over the whole mosaic at 1:45 000.
 func neHMPic(t *neHMNat, g *neGlyphTileGeom, w, s, e, n float64) (*image.Paletted, bool) {
 	var m neHMMeta
-	img := neHMRender(t, g, w, s, e, n, 0, 11, g.lod.px >= neHMDotPx, &m)
+	img := neHMRender(t, g, w, s, e, n, 0, 11, g.lod.px >= 2*neHMDotPx, &m)
 	return img, m.pend > 0
 }
 

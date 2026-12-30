@@ -428,7 +428,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     (GET {OBS_WEB}/tiles/hillshade/{z}/{x}/{y}.png, 25 m DTM; alpha = inside Austria and terrain available; attribution = its TileJSON "attribution": BEV ALS DTM CC BY 4.0, border © OpenStreetMap contributors ODbL) blended faintly over the
     cells under full res, full weight at the coarse tiles and fading out by 300× where the 25 m cells would only show
     their seams; legend adds the source line. Any view, no data of ours. Close in, once {OBS_NAME} offers it, the browser takes the
-    hillshade of the 1 m terrain model instead ({OBS_WEB}/tiles/hillshade-1m.json); browsers without AVIF keep the 25 m one.
+    hillshade of the 1 m terrain model instead ({OBS_WEB}/tiles/hillshade-1m.json), as AVIF or WebP; a QGIS project then has it from 1:100,000 in.
     Photo (view-bar earth icon, ;ortho[=op] in the link, key o): basemap.at's orthophoto WMTS
     (GET https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg, CC BY 4.0 'basemap.at',
     fetched by the browser) laid UNDER the base at the near tiles (≥110×, LOD 0/1); the layer's weight is the reader's
@@ -592,7 +592,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           page: keep holding the trees icon (or alt-click, key m). Filter fields: mix (% of usual:
                           mix<=70 neighbours alike, mix>=140 mixed), mos (the measured ratio), sth (stand height, m).
                           The cell card answers it as "mosaic"; the cell tiles carry mix, mos, sth, mos_year with
-                          ?hm=1; pictures: /api/v1/ne/mvt/pic/mosaic/{z}/{x}/{y}.png (z 12-16).
+                          ?hm=1; pictures: /api/v1/ne/mvt/pic/mosaic/{z}/{x}/{y}.png (z 11-16).
       ;tree=lon,lat       one tree, picked: its crown ring is highlighted and its card opens (the apex within
                           3 m; implies ;trees;full; without ;at=/;z= the view goes to it). Written when a tree is tapped.
       ;relief             hillshade from the 25 m terrain model blended over full res (any profile; full weight

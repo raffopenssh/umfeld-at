@@ -66,6 +66,7 @@ type neQGSView struct {
 	treesM                                              bool // ;trees=m: the height mosaic (ne_glyph_hm.go); treesH is set with it: ground veil and veil weights are the same
 	treePic                                             bool // the project carries the tree sheet as a picture from z 12 (live projects)
 	orthoOp, roadsOp                                    float64
+	difRaw                                              bool // ;diff=raw
 	spots, names                                        bool // ;spots / ;names: the spike map of the result and the place names start ticked (ne_mvt_marks.go)
 }
 
@@ -91,6 +92,37 @@ func (v neQGSView) crowns(style string) string {
 	return strings.NewReplacer(rp...).Replace(style)
 }
 
+// neQGSMosaicNear — closer in than this the crowns carry the mosaic's colours and its hexagons go, as on the page (hmNear).
+const neQGSMosaicNear = 16000
+
+// crownTiles — the crown tiles' style. Over the height mosaic: closer than neQGSMosaicNear each ring in the step of
+// the hexagon it stands in (attribute "mix", mvt/trees …?hm=1), five classes as in the legend; farther out the greys.
+func (v neQGSView) crownTiles(style string) string {
+	if !v.treesM {
+		return style
+	}
+	far := v.crowns(style)
+	near := fmt.Sprintf("@map_scale &lt; %d", neQGSMosaicNear)
+	far = strings.ReplaceAll(far, `expression="`, `expression="@map_scale &gt;= `+strconv.Itoa(neQGSMosaicNear)+` AND `)
+	w := "0.4"
+	if m := regexp.MustCompile(`name="outline_width" value="([0-9.]+)"`).FindStringSubmatch(style); m != nil {
+		if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+			w = fmt.Sprintf("%.2f", v*1.35) // the colour is the message here: as heavy as the page's rings
+		}
+	}
+	var b strings.Builder
+	add := func(name, expr string, c [3]uint8) {
+		fmt.Fprintf(&b, `<style enabled="1" name="%s" layer="trees" geometry="0" expression="%s AND %s" min-zoom="-1" max-zoom="-1"><symbols>%s</symbols></style>`,
+			html.EscapeString("crowns · "+name), near, html.EscapeString(expr), strings.ReplaceAll(neQGSTreeRing("0", c, "1.48"), `name="outline_width" value="0.4"`, `name="outline_width" value="`+w+`"`))
+	}
+	add("no comparison here", `"mix" IS NULL`, [3]uint8{0xc6, 0xc4, 0xbc})
+	for k, lbl := range neHMClassLabels {
+		lo, hi := [5]int{0, 51, 76, 133, 200}[k], [5]int{51, 76, 133, 200, 100000}[k]
+		add(lbl, fmt.Sprintf(`"mix" >= %d AND "mix" < %d`, lo, hi), neHMRingRGB([5]int{2, 5, 7, 9, 12}[k], 0))
+	}
+	return strings.Replace(far, `</styles></renderer>`, b.String()+`</styles></renderer>`, 1)
+}
+
 func neQGSViewOf(share string) neQGSView {
 	v := neQGSView{change: true, diff: true, orthoOp: 0.5, roadsOp: 0.7}
 	if share == "" {
@@ -101,6 +133,7 @@ func neQGSViewOf(share string) neQGSView {
 	v.change, v.diff = sv.has("change"), sv.has("diff")
 	v.trees, v.sub, v.roads, v.relief = sv.has("trees"), sv.has("subsidy"), sv.has("roads"), sv.has("relief")
 	v.ortho = sv.has("ortho")
+	v.difRaw = strings.Contains(";"+strings.Join(sv.Flags, ";")+";", ";diff=raw;")
 	v.spots, v.names = sv.has("spots"), sv.has("names")
 	for _, f := range sv.Flags {
 		if len(f) > 6 && strings.EqualFold(f[:7], "trees=h") {
@@ -246,7 +279,7 @@ func neQGSRules(v neQGSView, pic bool) []neQGSRule {
 	add(v.change, "change · candidate", `"chg"='cand'`, 13, neMVTMaxZ, neQGSFill("0", "0,0,0,0", "194,65,12,150", "0.3"))
 	add(v.change, "change · in the area (aggregate)", `"res" < 12 AND "chg_conf" > 0`, neMVTMinZ, 12, neQGSFill("0", "0,0,0,0", "194,65,12,200", "0.35"))
 	add(v.diff, "declared ≠ observed (≥ 25 % of the area)", `"res" < 12 AND "diff_pct" >= 25`, neMVTMinZ, 12, neQGSFill("0", "0,0,0,0", "168,44,143,200", "0.35"))
-	add(v.diff, "declared ≠ observed (this cell)", `"res" = 12 AND "d" IS NOT NULL AND "o" IS NOT NULL AND "d" <> "o"`, 13, neMVTMaxZ, neQGSFill("0", "0,0,0,0", "168,44,143,200", "0.35"))
+	add(v.diff && !pic, "declared ≠ observed (this cell, main use)", `"res" = 12 AND "d" IS NOT NULL AND "o" IS NOT NULL AND "d" <> "o"`, 13, neMVTMaxZ, neQGSFill("0", "0,0,0,0", "168,44,143,200", "0.35"))
 	subLabel := []string{"", "arable", "grassland", "alpine pasture", "vineyard", "permanent crops", "landscape elements", "other"}
 	for i, c := range neSubClass {
 		if i == 0 {
@@ -339,6 +372,12 @@ func neQGSTreeRing(name string, c [3]uint8, corr string) string {
 		name, c[0], c[1], c[2], c[0], c[1], c[2], size)
 }
 
+// neQGSTreeFaint — a tree without a usable height, as faint as the page draws it (neTrsUncertain's alpha):
+// the symbol's opacity, so it holds whatever colour the user gives it.
+func neQGSTreeFaint(sym string) string {
+	return strings.Replace(sym, ` alpha="1"`, fmt.Sprintf(` alpha="%.2f"`, float64(neTrsUncertain.A)/255), 1)
+}
+
 const neQGSTreeCorrLat = `1 / cos(radians($y))`
 
 func neQGSTreeLabel(i int) string {
@@ -387,7 +426,7 @@ func neQGSTreeGraduated(heights bool) string {
 	for i := 0; i < n; i++ {
 		b.WriteString(neQGSTreeRing(strconv.Itoa(i), col[i], neQGSTreeCorrLat))
 	}
-	b.WriteString(neQGSTreeRing(strconv.Itoa(n), [3]uint8{neTrsUncertain.R, neTrsUncertain.G, neTrsUncertain.B}, neQGSTreeCorrLat))
+	b.WriteString(neQGSTreeFaint(neQGSTreeRing(strconv.Itoa(n), [3]uint8{neTrsUncertain.R, neTrsUncertain.G, neTrsUncertain.B}, neQGSTreeCorrLat)))
 	b.WriteString(`</symbols><source-symbol>` + neQGSTreeRing("0", col[n/2], neQGSTreeCorrLat) + `</source-symbol>`)
 	// the page's ramp, so the ramp control shows what is drawn
 	stops := ""
@@ -413,11 +452,10 @@ func neQGSTreeStylesF(heights, match bool) string {
 	if !match {                   // 90 k rings in a 5 km view where the page thins them: finer, and the layer at half weight (rendered against the page)
 		return strings.ReplaceAll(s, `name="outline_width" value="0.4"`, `name="outline_width" value="0.3"`)
 	}
-	s = strings.ReplaceAll(s, `value="color_rgba(0,0,0,0)"`, `value="set_color_part(@symbol_color, &#39;alpha&#39;, 215)"`)
-	s = strings.ReplaceAll(s, `name="outline_width" value="0.4"`, `name="outline_width" value="0.6"`)
+	s = strings.ReplaceAll(s, `name="outline_width" value="0.4"`, `name="outline_width" value="0.5"`) // open rings as on the page: filled, a stand at 1:18 000 was one green blot
 	// zoom 12–13 (neLayerTreesMinZ: the tall trees of a height term, 1:34 000 – 1:140 000): a ring would be
 	// 2 mm of ink per tree — a dot of 0.8 mm in the class colour with a paper rim, one per tree, as the page marks them
-	// (QGIS's zoom 14 starts near 1:17 000 on a 96 dpi canvas: dots until there, the filled rings closer in)
+	// (QGIS's zoom 14 starts near 1:17 000 on a 96 dpi canvas: dots until there, the rings closer in)
 	s = strings.ReplaceAll(s, `min-zoom="-1" max-zoom="-1"`, fmt.Sprintf(`min-zoom="%d" max-zoom="-1"`, neLayerTreesZ))
 	lo, hi, label, col := neQGSTreeClasses(heights)
 	var b strings.Builder
@@ -446,7 +484,7 @@ func neQGSTreeStyles(heights bool) string {
 		}
 		fmt.Fprintf(&b, `<style enabled="1" name="%s" layer="trees" geometry="0" expression="%s" min-zoom="-1" max-zoom="-1"><symbols>%s</symbols></style>`, html.EscapeString("tree · "+label[i]), html.EscapeString(expr), neQGSTreeRing("0", col[i], "1.48"))
 	}
-	fmt.Fprintf(&b, `<style enabled="1" name="tree · %s" layer="trees" geometry="0" expression="&quot;h&quot; IS NULL" min-zoom="-1" max-zoom="-1"><symbols>%s</symbols></style>`, neQGSUncertain, neQGSTreeRing("0", [3]uint8{neTrsUncertain.R, neTrsUncertain.G, neTrsUncertain.B}, "1.48"))
+	fmt.Fprintf(&b, `<style enabled="1" name="tree · %s" layer="trees" geometry="0" expression="&quot;h&quot; IS NULL" min-zoom="-1" max-zoom="-1"><symbols>%s</symbols></style>`, neQGSUncertain, neQGSTreeFaint(neQGSTreeRing("0", [3]uint8{neTrsUncertain.R, neTrsUncertain.G, neTrsUncertain.B}, "1.48")))
 	b.WriteString(`</styles></renderer>`)
 	return b.String()
 }
@@ -486,11 +524,13 @@ type neQGSRasterOpt struct {
 	zmin, zmax            int
 	opacity               float64
 	checked               bool
-	grey                  bool // desaturate (OSM under coloured cells)
-	blend                 int  // QGIS blend mode: 0 normal, 8 overlay (the page's mix-blend for the relief)
-	hidpi                 bool // 512-px tiles
-	maxScale              int  // > 0: hidden closer in than 1:maxScale (another layer takes over there)
-	minScale              int  // > 0: hidden farther out than 1:minScale
+	grey                  bool   // desaturate (OSM under coloured cells)
+	blend                 int    // QGIS blend mode: 0 normal, 8 overlay (the page's mix-blend for the relief)
+	hidpi                 bool   // 512-px tiles
+	maxScale              int    // > 0: hidden closer in than 1:maxScale (another layer takes over there)
+	minScale              int    // > 0: hidden farther out than 1:minScale
+	src                   string // a whole source string of someone else's, taken as it stands (url, zmin, zmax, hidpi unused)
+	bright, contrast      int    // the layer's own brightness / contrast (0 = untouched)
 }
 
 // neQGSRaster — layer-tree entry + maplayer.
@@ -498,6 +538,9 @@ func neQGSRaster(o neQGSRasterOpt) (tree, layer string) {
 	raw := fmt.Sprintf("type=xyz&url=%s&zmax=%d&zmin=%d", neQGSEnc(o.url), o.zmax, o.zmin)
 	if o.hidpi {
 		raw += "&tilePixelRatio=2"
+	}
+	if o.src != "" {
+		raw = o.src
 	}
 	src := html.EscapeString(raw)
 	chk := "Qt::Unchecked"
@@ -514,10 +557,15 @@ func neQGSRaster(o neQGSRasterOpt) (tree, layer string) {
 	tree = fmt.Sprintf(`<layer-tree-layer id="%s" name="%s" source="%s" providerKey="wms" checked="%s" expanded="0" legend_exp="" patch_size="-1,-1"><customproperties><Option/></customproperties></layer-tree-layer>`, id, html.EscapeString(o.name), src, chk)
 	layer = fmt.Sprintf(`<maplayer type="raster" hasScaleBasedVisibilityFlag="0" autoRefreshMode="Disabled" styleCategories="AllStyleCategories"><id>%s</id><datasource>%s</datasource><layername>%s</layername><srs>%s</srs><resourceMetadata><rights>%s</rights></resourceMetadata><provider>wms</provider><flags><Identifiable>0</Identifiable><Removable>1</Removable><Searchable>0</Searchable><Private>0</Private></flags><customproperties><Option/></customproperties><pipe><provider><resampling enabled="false" maxOversampling="2" zoomedInResamplingMethod="nearestNeighbour" zoomedOutResamplingMethod="nearestNeighbour"/></provider><rasterrenderer type="singlebandcolordata" opacity="%.2f" alphaBand="-1" band="1" nodataColor=""><rasterTransparency/><minMaxOrigin><limits>None</limits><extent>WholeRaster</extent><statAccuracy>Estimated</statAccuracy><cumulativeCutLower>0.02</cumulativeCutLower><cumulativeCutUpper>0.98</cumulativeCutUpper><stdDevFactor>2</stdDevFactor></minMaxOrigin></rasterrenderer><brightnesscontrast brightness="0" contrast="0" gamma="1"/>%s<rasterresampler maxOversampling="2"/><resamplingStage>resamplingFilter</resamplingStage></pipe><blendMode>%d</blendMode></maplayer>`,
 		id, src, html.EscapeString(o.name), neQGSCRS3857, html.EscapeString(o.rights), o.opacity, hue, o.blend)
-	if o.maxScale > 0 {
-		layer = strings.Replace(layer, `hasScaleBasedVisibilityFlag="0"`, fmt.Sprintf(`hasScaleBasedVisibilityFlag="1" maxScale="%d" minScale="100000000"`, o.maxScale), 1)
-	} else if o.minScale > 0 {
-		layer = strings.Replace(layer, `hasScaleBasedVisibilityFlag="0"`, fmt.Sprintf(`hasScaleBasedVisibilityFlag="1" maxScale="1" minScale="%d"`, o.minScale), 1)
+	if o.bright != 0 || o.contrast != 0 {
+		layer = strings.Replace(layer, `<brightnesscontrast brightness="0" contrast="0"`, fmt.Sprintf(`<brightnesscontrast brightness="%d" contrast="%d"`, o.bright, o.contrast), 1)
+	}
+	if o.maxScale > 0 || o.minScale > 0 {
+		far := o.minScale
+		if far <= 0 {
+			far = 100000000
+		}
+		layer = strings.Replace(layer, `hasScaleBasedVisibilityFlag="0"`, fmt.Sprintf(`hasScaleBasedVisibilityFlag="1" maxScale="%d" minScale="%d"`, max(o.maxScale, 1), far), 1)
 	}
 	return
 }
@@ -526,21 +574,26 @@ func neQGSRaster(o neQGSRasterOpt) (tree, layer string) {
 // closer in the veil is the page's own picture (mvt/pic/flt), farther out the hexagon sheets.
 const neQGSVeilFar = 400000
 
+// neQGSPicFar — how far out the page's pictures are drawn: QGIS's vector tile zoom 11 ends here (559 082 264 / 2^11)
+// and the hexagon aggregates take over. Without a limit QGIS fetched their deepest-out tiles for the whole
+// canvas and hid them under the hexagons (23 s at 1:250 000).
+const neQGSPicFar = 272900
+
 // neQGSMaskStyle — a polygon layer drawn as its OUTSIDE: QGIS's inverted-polygon renderer (polygons merged
 // first, so neighbours leave no seam) in the page's veil white, opaque — the layer carries the weight.
-func neQGSMaskStyle() string {
+func neQGSMaskStyle(line string) string {
 	return `<renderer-v2 type="invertedPolygonRenderer" preprocessing="1" forceraster="0" enableorderby="0" referencescale="-1">` +
-		`<renderer-v2 type="singleSymbol" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><symbols>` + neQGSFill("0", "255,255,255,255", "", "0") + `</symbols></renderer-v2></renderer-v2>`
+		`<renderer-v2 type="singleSymbol" symbollevels="0" forceraster="0" enableorderby="0" referencescale="-1"><symbols>` + neQGSFill("0", "255,255,255,255", line, "0.35") + `</symbols></renderer-v2></renderer-v2>`
 }
 
 // neQGSSelVeil — the selection's veil as the page draws it: the selection's outline (mvt/veil.geojson?u=),
 // everything outside it whitened — exact at every scale, and the layer IS the selection: a mask for a clip,
 // an atlas, a print layout. ok=false: the outline of this set expression is not to be had (hexagon veils then).
-func neQGSSelVeil(base string, q func(string, ...string) string, unit, uq, rights, op string) (tree, layer string, ok bool) {
+func neQGSSelVeil(base string, q func(string, ...string) string, unit, uq, rights, op, line string) (tree, layer string, ok bool) {
 	if unit == "" || !neVeilSelOK(unit) {
 		return "", "", false
 	}
-	tree, layer = neQGSVector("veilsel", "Selection veil", q(base+"/api/v1/ne/mvt/veil.geojson", uq), "Polygon", rights, neQGSMaskStyle(), true, op, 0)
+	tree, layer = neQGSVector("veilsel", "Selection veil", q(base+"/api/v1/ne/mvt/veil.geojson", uq), "Polygon", rights, neQGSMaskStyle(line), true, op, 0)
 	layer = strings.Replace(layer, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 	layer = strings.Replace(layer, "</rights>", "</rights><abstract>"+html.EscapeString("Everything outside the selection, whitened as on the map. The layer holds the selection itself (one polygon per area) and is drawn inverted: Layer Properties ▸ Symbology ▸ Inverted polygons. As a mask: use it as the overlay of Processing ▸ Clip / Difference, or load "+base+"/api/v1/ne/mvt/veil.geojson?"+uq+"&inverse=1 for the outside as a polygon.")+"</abstract>", 1)
 	return tree, layer, true
@@ -628,26 +681,8 @@ func neQGSHexShaded(x neQGSRule, res int) string {
 	return x.sym
 }
 
-// neQGSVeilA — the filter veil's weight, the page's (ne_glyph_filt.go .ov-flt): 76 % alone, 62 % over the
-// tree heights' ground veil — two veils at full weight leave the map white.
-func neQGSVeilA(th bool) (alpha int, op string) {
-	if th {
-		return 158, "0.62"
-	}
-	return 194, "0.76"
-}
-
-// neQGSSelVeilOp — the selection veil's weight where a filter veil already lies under it (the page's
-// .veil.on over .ov-flt: .4, .34 with the tree heights' ground veil).
-func neQGSSelVeilOp(th bool) string {
-	if th {
-		return "0.34"
-	}
-	return "0.4"
-}
-
 // neQGSVeilTileStyle — the veil tiles: one entry, the page's paper, OPAQUE with an outline of the same
-// colour. The weight is the LAYER's opacity (neQGSVeilA): QGIS flattens the layer first, so touching
+// colour. The weight is the LAYER's opacity (neVeilWeight): QGIS flattens the layer first, so touching
 // hexagons leave neither a gap (hairline of the sheet below) nor a doubled edge. A translucent fill with
 // a translucent outline drew both — the honeycomb of 2026-12-03.
 func neQGSVeilTileStyle() string {
@@ -661,7 +696,7 @@ func neQGSVeilTileStyle() string {
 // what passes is drawn over it at its true share (neQGSFarStyles). The page does the same from its sample.
 func neQGSFarVeilStyle() string {
 	return fmt.Sprintf(`<renderer type="basic"><styles><style enabled="1" name="veiled by the filter (far zooms)" layer="%s" geometry="2" expression="" min-zoom="%d" max-zoom="%d"><symbols>%s</symbols></style></styles></renderer>`,
-		neMVTLayerName, neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", "250,250,247,255", "250,250,247,255", neQGSVeilSeam)) // opaque; the LAYER carries the weight (neQGSVeilA) — translucent fills with outlines draw a honeycomb where they overlap
+		neMVTLayerName, neMVTMinZ, neLayerPicMinZ-1, neQGSFill("0", "250,250,247,255", "250,250,247,255", neQGSVeilSeam)) // opaque; the LAYER carries the weight (neVeilWeight) — translucent fills with outlines draw a honeycomb where they overlap
 }
 
 // neQGSSelFarVeil — the selection's veil farther out than its veil tiles (zoom < 12): the hexagons that lie
@@ -701,7 +736,7 @@ func neQGSFarDot(sym string) string {
 		`<Option type="QString" name="type" value="collection"/></Option></data_defined_properties></layer></symbol></layer></symbol>`
 }
 
-// neQGSFarStyles — the cell legend for the far layer of a filtered project (z < 12): the same rules, each as a dot.
+// neQGSFarStyles — the cell legend for the far layer of a filtered project: the same rules, each as a dot.
 func neQGSFarStyles(v neQGSView) string {
 	var b strings.Builder
 	b.WriteString(`<renderer type="basic"><styles>`)
@@ -725,7 +760,7 @@ func neQGSFarStyles(v neQGSView) string {
 }
 
 // neQGSGroundStyle — the ground veil of the tree heights: every cell in the paper colour (the filter veil's).
-// far: from the first zoom (a filtered project, whose cell layer starts at z 12); else from z 12, the cell layer's
+// far: from the first zoom (a filtered project, whose cell layer starts where the pictures do); else where the pictures start, the cell layer's
 // own rule veils the aggregates.
 func neQGSGroundStyle(far bool) string {
 	minz := neLayerPicMinZ
@@ -939,6 +974,10 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 
 	// the page's stack, bottom → top: photo · cells · relief (overlay blend) ·
 	// subsidy · roads · trees
+	picFar := neQGSPicFar
+	if sp.canon != "" { // a filtered project has no hexagon fills: the pictures lie under the filter's veil as far as that goes
+		picFar = neQGSVeilFar
+	}
 	var bms, over, vec []bm // under the cells / over them, each top → bottom; vec = the vector group
 	treeLim := false        // the crown layer holds only the trees that pass a filter → every tree goes under the veil too
 	km2 := neQGSBoxKm2(box)
@@ -977,8 +1016,8 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			tminZ, tminScale = neLayerTreesFarZ, 140000
 		}
 		// on the map: the live tiles — the page's rings wherever the reader pans
-		t, l := neQGSTileLayer(neQGSTileOpt{id: "trees", name: tn, url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", ht, tfq, tuq), zmin: tminZ, zmax: neLayerTreesZ,
-			rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crowns(map[bool]string{false: neQGSTreeStyles(view.treesH), true: neQGSTreeStylesF(view.treesH, true)}[treeLim]), checked: view.trees, opacity: "0.9", minScale: tminScale,
+		t, l := neQGSTileLayer(neQGSTileOpt{id: "trees", name: tn, url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", ht, tfq, tuq, view.hmQ()), zmin: tminZ, zmax: neLayerTreesZ,
+			rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(map[bool]string{false: neQGSTreeStyles(view.treesH), true: neQGSTreeStylesF(view.treesH, true)}[treeLim]), checked: view.trees, opacity: "0.9", minScale: tminScale,
 			abstract: "Every tree found by LiDAR as a ring the size of its crown, coloured by height — as on the map. Live tiles: they load wherever the map goes. Visible below 1:" + map[bool]string{false: "34 000", true: "140 000 (the tall trees of the filter; farther out than 1:34 000 as dots)"}[tminZ < neLayerTreesZ] + ". Click a ring with the identify tool: h (m), crown_d (m), crown_m2, species, vitality."})
 		over = append(over, bm{tree: t, layer: l, id: "trees"})
 		// for analysis and export: the trees as real points that FOLLOW the map —
@@ -990,20 +1029,39 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		}
 	}
 	t, l := neQGSRaster(neQGSRasterOpt{id: "roadsink", name: "Roads and rail", url: q(base + "/api/v1/ne/mvt/pic/roads/{z}/{x}/{y}.png"), rights: "© OpenStreetMap contributors (ODbL)",
-		zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: view.roadsOp, checked: view.roads, hidpi: true})
+		zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: view.roadsOp, checked: view.roads, hidpi: true, minScale: picFar})
 	over = append(over, bm{tree: t, layer: l, id: "roadsink"})
+	subUp := sp.canon != "" && !neVeilSubAsked(neFiltParse(sp.canon)) // the fields over the filter's veil, fainter
 	if pr.SubName != "" {
 		pv, pn := "sub", "Subsidy claims (INVEKOS)"
 		if view.change {
 			pv, pn = "subc", "Subsidy claims · changes"
 		}
 		t, l := neQGSRaster(neQGSRasterOpt{id: "subsidy", name: pn, url: q(base + "/api/v1/ne/mvt/pic/" + pv + "/{z}/{x}/{y}.png"), rights: neSubAttribution,
-			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: 1, checked: view.sub, hidpi: true})
+			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: map[bool]float64{true: neVeilSubUp, false: 1}[subUp], checked: view.sub, hidpi: true, minScale: picFar})
 		over = append(over, bm{tree: t, layer: l, id: "subsidy"})
 	}
 	if pr.ObsWeb != "" {
-		t, l := neQGSRaster(neQGSRasterOpt{id: "relief", name: "Terrain relief", url: q(base + "/api/v1/ne/mvt/relief/{z}/{x}/{y}.png"), rights: neReliefAttribution(),
-			zmin: neLayerReliefMinZ, zmax: neLayerReliefMaxZ, opacity: 0.45, checked: view.relief, blend: 8})
+		// close in the 1 m sheet (ne_mvt_relm.go), farther out the 25 m one; without the former the latter at every scale
+		rn, rs := "Terrain relief", 0
+		rbl := 8 // overlay; over a veil hard light, the page's .rel-up: overlay does nothing to white, far out every high mountain went blank
+		if sp.canon != "" || (view.trees && view.treesH) {
+			rbl = 10
+		}
+		mop, rop := 0.45, 0.45 // the page's weights (rmW, relW): lighter over the mosaic, where colour strength is a figure, and over the photo, which has its own shade
+		if view.treesM {
+			mop, rop = 0.27, 0.32
+		} else if view.ortho {
+			mop = 0.32
+		}
+		if m, live := neReliefMNow(); live {
+			rn, rs = "Terrain relief · 25 m, far out", neReliefMScale
+			t, l := neQGSRaster(neQGSRasterOpt{id: "relief1m", name: "Terrain relief · 1 m, close in", src: m.uri, rights: m.attr,
+				opacity: mop, checked: view.relief, blend: 6, bright: neReliefMBright, contrast: neReliefMContrast, minScale: neReliefMScale})
+			over = append(over, bm{tree: t, layer: l, id: "relief1m"})
+		}
+		t, l := neQGSRaster(neQGSRasterOpt{id: "relief", name: rn, maxScale: rs, url: q(base + "/api/v1/ne/mvt/relief/{z}/{x}/{y}.png"), rights: neReliefAttribution(),
+			zmin: neLayerReliefMinZ, zmax: neLayerReliefMaxZ, opacity: rop, checked: view.relief, blend: rbl})
 		over = append(over, bm{tree: t, layer: l, id: "relief"})
 	}
 	// the tree sheet (below) is a picture from z 12 on live projects: the hexagon rules stop there
@@ -1015,6 +1073,9 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 	otf := 1.0
 	if view.ortho {
 		otf = 1 - 0.65*view.orthoOp
+		if sp.canon != "" {
+			otf *= neVeilPhotoOtf
+		}
 	}
 	dop, oop := 1.0, 1.0
 	switch {
@@ -1030,13 +1091,19 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		dop = 0.8
 	}
 	var pics []bm // above the vector cells' basemaps, below the cells
+	if pr.ObsAPI != "" && sp.archive == "" {
+		pv := map[bool]string{false: "dif", true: "difraw"}[view.difRaw]
+		t, l := neQGSRaster(neQGSRasterOpt{id: "picdif", name: "Declared ≠ observed · marks as on the map", url: q(base + "/api/v1/ne/mvt/pic/" + pv + "/{z}/{x}/{y}.png"), rights: pr.ObsName + " (CC BY 4.0), BEV",
+			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: 1, checked: view.diff, hidpi: true, minScale: picFar})
+		pics = append(pics, bm{tree: t, layer: l, id: "picdif"})
+	}
 	if pr.ObsAPI != "" {
 		t, l := neQGSRaster(neQGSRasterOpt{id: "picobs", name: "Land use · observed (LiDAR)", url: q(base + "/api/v1/ne/mvt/pic/observed/{z}/{x}/{y}.png"), rights: pr.ObsName + " (CC BY 4.0), BEV",
-			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: oop * otf, checked: view.obs && sp.archive == "", hidpi: true})
+			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: oop * otf, checked: view.obs && sp.archive == "", hidpi: true, minScale: picFar})
 		pics = append(pics, bm{tree: t, layer: l, id: "picobs"})
 	}
 	t, l = neQGSRaster(neQGSRasterOpt{id: "picdecl", name: "Land use · declared (register)", url: q(base + "/api/v1/ne/mvt/pic/declared/{z}/{x}/{y}.png"), rights: BEVNotice(),
-		zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: dop * otf, checked: sp.archive == "", hidpi: true})
+		zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: dop * otf, checked: sp.archive == "", hidpi: true, minScale: picFar})
 	pics = append(pics, bm{tree: t, layer: l, id: "picdecl"})
 	// with a filter: the page's veil — the complement of the filter as live
 	// tiles, the paper colour over every cell that does not pass, right under
@@ -1048,9 +1115,14 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		rights := BEVNotice() + " · " + pr.ObsName + " · " + pr.SubName
 		docs := " Field meanings: " + base + "/api/v1/docs/qgis-layer.md"
 		words := ""
-		_, veilOp := neQGSVeilA(view.treesH)
-		if !view.treesH && (view.ortho || view.roads) { // the page's .v-ortho/.v-rd .ov-flt
-			veilOp = "0.8"
+		vw, sw := neVeilWeight(view.trees && view.treesH, view.ortho, view.sub, sp.canon != "")
+		veilOp, selOp := neVeilOp(vw), neVeilOp(sw)
+		selLine := "" // the page's .veilln: the selection's edge where a second veil or the photo would blur it
+		switch {
+		case view.ortho:
+			selLine = "255,255,255,255"
+		case sp.canon != "":
+			selLine = "40,44,40,255"
 		}
 		if sp.canon != "" {
 			words = neFiltParse(sp.canon).Words()
@@ -1079,14 +1151,14 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				// selection × filter: the page lays the selection's veil over the filter's — what lies outside
 				// the selection reads a step whiter than what merely fails the filter inside it
 				sv := []bm{}
-				if st, sl, ok := neQGSSelVeil(base, q, sp.unit, uq, rights, neQGSSelVeilOp(view.treesH)); ok {
+				if st, sl, ok := neQGSSelVeil(base, q, sp.unit, uq, rights, selOp, selLine); ok {
 					sv = append(sv, bm{tree: st, layer: sl, id: "veilsel"})
 				} else {
 					ut, ul := neQGSTileLayer(neQGSTileOpt{id: "veilsel", name: "Selection veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
-						rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(), "veiled by the filter", "outside the selection", 1), opacity: neQGSSelVeilOp(view.treesH), minScale: 140000, checked: true,
+						rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(), "veiled by the filter", "outside the selection", 1), opacity: selOp, minScale: 140000, checked: true,
 						abstract: "The cells outside the selection, whitened a step further than the filter veil, as on the map. Untick to see the surroundings as the filter alone leaves them."})
 					ul = strings.Replace(ul, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
-					uft, ufl := neQGSSelFarVeil(base, q, uq, rights, neQGSSelVeilOp(view.treesH))
+					uft, ufl := neQGSSelFarVeil(base, q, uq, rights, selOp)
 					sv = append(sv, bm{tree: ut, layer: ul, id: "veilsel"}, bm{tree: uft, layer: ufl, id: "veilself"})
 				}
 				if veilOver {
@@ -1109,8 +1181,8 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			}
 			if treeLim && view.trees && pr.ObsAPI != "" {
 				// the page keeps every crown in sight, whitened by the veil: the same rings without the filter, UNDER the veils
-				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base + "/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf"), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
-					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crowns(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
+				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", view.hmQ()), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
+					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
 					abstract: "Every tree, also those the filter leaves out — under the veil, as on the map. Untick for the matching trees alone."})
 				al = strings.Replace(al, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 				if view.treePic {
@@ -1123,21 +1195,21 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		if sp.canon == "" && uq != "" {
 			// a selection without a filter: the page veils what lies outside — the complement tiles (u=…&veil=1)
 			// over the pictures and the tree sheet, so a cell outside the selection shows no tree either
-			if st, sl, ok := neQGSSelVeil(base, q, sp.unit, uq, rights, "0.55"); ok { // the page's .veil.on alone
+			if st, sl, ok := neQGSSelVeil(base, q, sp.unit, uq, rights, selOp, selLine); ok { // the page's .veil.on
 				bms = append(bms, bm{tree: st, layer: sl, id: "veilsel"})
 			} else {
 				t, l := neQGSTileLayer(neQGSTileOpt{id: "veilt", name: "Selection veil", url: q(base+"/api/v1/ne/mvt/{z}/{x}/{y}.pbf", uq, "veil=1"), zmin: 12, zmax: neMVTMaxZ,
-					rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(), "veiled by the filter", "outside the selection", 1), opacity: "0.55", minScale: 140000, checked: true,
+					rights: rights, renderer: strings.Replace(neQGSVeilTileStyle(), "veiled by the filter", "outside the selection", 1), opacity: selOp, minScale: 140000, checked: true,
 					abstract: "The cells outside the selection, whitened as on the map. Live tiles (zoom 12+), they follow the map. Untick to see the surroundings." + docs})
 				bms = append(bms, bm{tree: t, layer: l, id: "veilt"})
-				ft, fl := neQGSSelFarVeil(base, q, uq, rights, "0.55")
+				ft, fl := neQGSSelFarVeil(base, q, uq, rights, selOp)
 				bms = append(bms, bm{tree: ft, layer: fl, id: "veilself"})
 			}
 			if view.trees && pr.ObsAPI != "" && sp.archive == "" {
 				// the selection works on the trees like a filter: the crown layer holds the selection's trees
 				// (u=), every tree lies UNDER the veil — the page's faint rings outside the outline
-				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base + "/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf"), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
-					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crowns(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
+				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", view.hmQ()), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
+					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
 					abstract: "Every tree, also those outside the selection — under the veil, as on the map. Untick for the selection's trees alone."})
 				al = strings.Replace(al, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 				bms = append(bms, bm{tree: at, layer: al, id: "treesall"})
@@ -1158,11 +1230,11 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				}
 			}
 			maxScale := 34000
-			if view.treesM { // the page keeps the mosaic's tint under the crowns
-				pv, pn, maxScale = "mosaic", "Height mosaic · neighbours alike (orange) … mixed (blue-green)", 0
+			if view.treesM { // close up the crowns carry the mosaic's colours (hmNear on the page)
+				pv, pn, maxScale = "mosaic", "Height mosaic · neighbours alike (orange) … mixed (blue-green)", neQGSMosaicNear
 			}
 			t, l := neQGSRaster(neQGSRasterOpt{id: "treesheet", name: pn, url: q(base + "/api/v1/ne/mvt/pic/" + pv + "/{z}/{x}/{y}.png"), rights: pr.ObsName + " (CC BY 4.0), BEV",
-				zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: op, checked: view.trees, hidpi: true, maxScale: maxScale})
+				zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: op, checked: view.trees, hidpi: true, maxScale: maxScale, minScale: picFar})
 			put := func(m bm) {
 				if sp.canon != "" && view.trees {
 					over = append(over, m)
@@ -1174,7 +1246,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			if view.treesH {
 				t, l := neQGSTileLayer(neQGSTileOpt{id: "treeground", name: map[bool]string{false: "Tree heights · ground veil", true: "Height mosaic · ground veil"}[view.treesM], url: q(base + "/api/v1/ne/mvt/{z}/{x}/{y}.pbf"), zmin: map[bool]int{true: neMVTMinZ, false: neLayerPicMinZ}[view.filt], zmax: neMVTMaxZ,
 					rights: rights, renderer: neQGSGroundStyle(view.filt), opacity: map[bool]string{true: "0.55", false: "0.8"}[view.ortho], // the page's .thg, thinner over the photo
-					minScale: map[bool]int{true: 0, false: 140000}[view.filt], checked: true,
+					minScale: map[bool]int{true: 0, false: picFar}[view.filt], checked: true,
 					abstract: "The paper colour over the land use, so the height colours read. Untick to see the land use between the trees."})
 				l = strings.Replace(l, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1) // the cell layer answers a click
 				put(bm{tree: t, layer: l, id: "treeground"})
@@ -1202,16 +1274,66 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		// vector (print, clip, zonal statistics); the box is the view, like the other layers of the group
 		if sp.canon != "" && neMVTBoxKm2(sp.box[0], sp.box[1], sp.box[2], sp.box[3]) <= neCellsJSONKm2[2] {
 			bb := fmt.Sprintf("%.5f,%.5f,%.5f,%.5f", sp.box[0], sp.box[1], sp.box[2], sp.box[3])
-			t, l := neQGSVector("veilmask", map[bool]string{true: "Selection × filter · outline (mask) · this view", false: "Filter result · outline (mask) · this view"}[uq != ""], q(base+"/api/v1/ne/mvt/veil.geojson", "bbox="+bb, fq, uq), "Polygon", rights, neQGSMaskStyle(), false, veilOp, 0)
+			t, l := neQGSVector("veilmask", map[bool]string{true: "Selection × filter · outline (mask) · this view", false: "Filter result · outline (mask) · this view"}[uq != ""], q(base+"/api/v1/ne/mvt/veil.geojson", "bbox="+bb, fq, uq), "Polygon", rights, neQGSMaskStyle(""), false, veilOp, 0)
 			l = strings.Replace(l, "</rights>", "</rights><abstract>"+html.EscapeString(map[bool]string{true: "The cells of the selection that pass the filter (", false: "The cells of this view that pass the filter ("}[uq != ""]+words+"), dissolved into one outline and drawn inverted (everything else whitened): the veil as a vector. A mask for Clip / Difference / zonal statistics and for print layouts; add &inverse=1 to its URL for the veiled part as a polygon."+docs)+"</abstract>", 1)
 			vec = append(vec, bm{tree: t, layer: l, id: "veilmask", grp: true})
 		}
 		bms = append(bms, vec...)
 	}
+	// the page's order: the selection's veil over roads and relief (they show through it, fainter), the filter's veil
+	// under those two; the subsidy fields under the filter's veil and under the tree sheet, over the heights' ground
+	has := func(id string) bool {
+		for _, m := range append(append([]bm{}, over...), bms...) {
+			if m.id == id {
+				return true
+			}
+		}
+		return false
+	}
+	move := func(id, by string, after bool) { // id goes right before / after by, in whichever list by stands
+		if !has(id) || !has(by) {
+			return
+		}
+		var it bm
+		for _, l := range []*[]bm{&over, &bms} {
+			for k, m := range *l {
+				if m.id == id {
+					it = m
+					*l = append(append([]bm{}, (*l)[:k]...), (*l)[k+1:]...)
+					break
+				}
+			}
+		}
+		for _, l := range []*[]bm{&over, &bms} {
+			for k, m := range *l {
+				if m.id == by {
+					if after {
+						k++
+					}
+					*l = append(append(append([]bm{}, (*l)[:k]...), it), (*l)[k:]...)
+					return
+				}
+			}
+		}
+	}
+	if sp.archive == "" {
+		if sp.canon == "" {
+			move("veilt", "roadsink", false) // the hexagon stand-in of a selection's veil
+		}
+		move("veilself", "roadsink", false)
+		move("veilsel", "roadsink", false)
+		switch {
+		case subUp: // over the filter's veil and the relief: "over" has it there
+		case view.trees && has("treesheet"):
+			move("subsidy", "treesheet", true)
+		case sp.canon != "":
+			move("subsidy", "veilt", true)
+		}
+	}
 	bms = append(bms, pics...) // under the water outlines, over the photo
 	t, l = neQGSRaster(neQGSRasterOpt{id: "ortho", name: "Aerial photo", url: neQGSOrthoURL, rights: "basemap.at, CC BY 4.0", zmax: 19, opacity: view.orthoOp, checked: view.ortho})
 	bms = append(bms, bm{tree: t, layer: l, id: "ortho"})
-	t, l = neQGSRaster(neQGSRasterOpt{id: "osm", name: "Base map (OpenStreetMap)", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", rights: "© OpenStreetMap contributors", zmax: 19, opacity: 1, checked: !view.ortho, grey: true})
+	t, l = neQGSRaster(neQGSRasterOpt{id: "osm", name: "Base map (OpenStreetMap)", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", rights: "© OpenStreetMap contributors", zmax: 19, opacity: 1, checked: !view.ortho && (sp.archive != "" || dop == 1 && (oop == 1 || !view.obs)), grey: true}) // under translucent sheets its streets and names muddied the colours; the page has plain paper there
 	bms = append(bms, bm{tree: t, layer: l, id: "osm"})
 
 	// the vector cells: with the pictures underneath they paint the aggregates

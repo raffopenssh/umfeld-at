@@ -320,10 +320,14 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   `scripts/ne_qgs_marks_styles.py` → `ne_mvt_qgs_marks.go` (regenerate, never hand-edit). An offscreen PyQGIS render
   needs `QgsMapSettings.setExpressionContext` with the map-settings scope, else every `@map_scale` rule draws nothing.
   Legend tip lines of the page name no sources (the footer does); they are the lines' `title`.
-  **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): the
-  filter veil is .76 alone and .62 over `.thg`, the selection veil .55 alone, .4 / .34 over a filter — full
-  weights multiplied the map to white near full zoom; the far sheet (`FV_A` .62) is the reference. The QGIS
-  project follows (`neQGSVeilA`, `neQGSSelVeilOp`): opaque veil symbols, the weight is the layer's opacity (a
+  **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): full
+  weights multiply to white, and photo, fields and roads go first. `ne_veil_weights.go` holds the weights once, as CSS
+  for the page (`neVeilCSS`) and as layer opacities for the project (`neVeilWeight`): filter .72 alone, .55 over
+  `.thg`, .50 over the photo; selection .50 alone, .44 over photo or fields, .36 over a filter, .30 over a filter with
+  any of the three. Order: filter veil < subsidy fields (`.sub-up`, .60; at home under the tree sheet when the filter
+  asks about subsidy data, `neVeilSubAsked`) < roads, relief < selection veil. Photo × filter thins the land-use fills
+  (`neVeilPhotoOtf`). Over a filter or the photo the selection gets a hairline (`.veilln`), so its edge does not hang
+  on the white alone. The 25 m relief is hard light over a veil in both (overlay does nothing to white). In the project: opaque veil symbols, the weight is the layer's opacity (a
   translucent fill + outline drew a honeycomb); since 2026-12-04 the project's veils ARE the page's
   (`ne_mvt_veil.go`): *Filter veil* = `mvt/pic/flt` (`neGlyphFltImage` on the XYZ frame, z 10–16, supersampled below z 12;
   far sheets only beyond 1:400 000 = `neQGSVeilFar`), *Selection veil* = `mvt/veil.geojson?u=` (the outline the page
@@ -714,14 +718,14 @@ status still "loading…". Three things made the paint heavy and unbounded; each
   `hi.left`). Every insert re-rasters the blended stack, and on a phone that raster is slower than a frame.
   `hiCommit` must sit at **script scope** (it was once declared inside `hiTile` — tiles saw it, `relFetch` got
   `ReferenceError`, the hillshade never appeared; `?trace` column `rel` shows it).
-- **Relief close in from the 1 m terrain model** (2026-12-30, `ne_glyph_relm.go`): 512 px AVIF from
-  `<peer>/tiles/hillshade-1m/{z}/{x}/{y}.avif`, z 12–16, light from four sides, flat ground 180. Live only while
+- **Relief close in from the 1 m terrain model** (2026-12-30, `ne_glyph_relm.go`): 512 px AVIF, z 12–16,
+  at the address in `tiles` of `<peer>/tiles/hillshade-1m.json` (it carries the version: a new one drops every square),  light from four sides, flat ground 180. Live only while
   `<peer>/tiles/hillshade-1m.json` says `status.ready` and `status.complete`; `rmProbe` asks while the relief is on and
   the view is deep enough, at most hourly (404 = not there, telemetry class `probe`), and both directions switch without a reload.
   Its own group `.ov-rm` in `rl.o`: **multiplied**, tone 0..180 → 0..255 so flat ground changes nothing (over a veil in the
   dark theme inverted + screen). One sheet at a time (`rmSettle`): the old one stays until the new one is complete, 4 s at most.
-  The 25 m sheet stays below z 12, without AVIF (`rmAv`, or two pictures that fail to decode), with the pack and no signal, and
-  for a screen that needs more than 28 squares. Browser → peer only, no `?v=`: no relay (QGIS stays on 25 m), not in the
+  Without AVIF (`rmAv`, or two pictures that fail to decode) the WebP squares of `tiles_webp`. The 25 m sheet stays below z 12, with the pack and no signal, and
+  for a screen that needs more than 28 squares. Browser → peer only: no relay (a QGIS project has the peer's own source, `ne_mvt_relm.go`), not in the
   offline pack, no look-ahead — the peer's traffic is metered. Its `attribution` stands in the legend line.
 - **Relief tone curve, not a key** (2026-11-21): flat ground (tone 180) is re-centred on the overlay blend's neutral 128
   (0..180 → 0..128, 180..255 → 128..255; `relBake`, fallback filter `#relf`, relay `neLayerReliefBake`). The former alpha key
@@ -1496,7 +1500,7 @@ cell that holds a tree top, colour = the cell's tallest tree.
 | on the page | `hiTile(t,'tree')` → layer `.ov-trs`; key `tree/<tile>~x<p|l|d>[~s<ds>]` — a flip of mode or theme loads beside the standing sheet and swaps when in (`hiCull`). Ring `BLEED_PIC` 3 px, clipped to the tile and summed (`plus-lighter`) in an isolated LOD group like the pictures; the weight sits on that group (.6 plain, 1 heights, .86 heights over the photo). `ds=2|4|8` like every tile; a downscaled sheet is posterised (`neTrsPosterise`: 4 bits a channel, 8 cover steps — a third of the bytes) |
 | stack | `treePlace()`: heights → right over `.thg`, under roads; a filter on → under the veil (a cell that fails shows no tree — the sheet is filtered by the veil itself, cell for cell); else over the overlays |
 | figures | `X-NE-Tile`: `n` cells with a tree, `trees` tree tops, `tmax`, `th` per band → `treeSum()`; the status note counts **tree tops** (`trees`), with a filter `▽ passing of all` from the filter's own sum |
-| QGIS | the same painter on XYZ tiles: `mvt/pic/trees|treesh/{z}/{x}/{y}.png` (z 12–16) — `ne_mvt_layers.go`, project layer *Trees · every cell with a tree*, docs/qgis-layer.md |
+| QGIS | the same painter on XYZ tiles: `mvt/pic/trees|treesh/{z}/{x}/{y}.png` (z 11–16; 11 = 12 folded, `neLayerPicFold`) — `ne_mvt_layers.go`, project layer *Trees · every cell with a tree*, docs/qgis-layer.md |
 
 Cold cost: a block is ~0.25 s of parse + the wire (2 cores), a LOD-2 tile reads 5 (its own + 4 edge neighbours for the
 ring; diagonal neighbours are not fetched). Warm: 60–100 ms a tile; rendered tiles live in the tile cache (RAM + disk).

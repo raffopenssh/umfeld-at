@@ -82,8 +82,9 @@ its own cache key, veil tiles count it in `late` and are asked again, counts ret
 
 ## QGIS
 
-A `;trees=m` project: picture layer `mvt/pic/mosaic/{z}/{x}/{y}.png` (z 12–16) under grey crowns, five classes on `mix`
-farther out. The cell tiles carry `mix`, `mos`, `sth`, `mos_year` only with `?hm=1` (that project sets it); nobody
+A `;trees=m` project: picture layer `mvt/pic/mosaic/{z}/{x}/{y}.png` (z 11–16) down to 1:16 000, five classes on `mix`
+farther out. Closer in the crowns carry it, as on the page: the crown tiles take `?hm=1` too and give each tree the `mix` of
+its res-11 hexagon (absent = no comparison there). The cell tiles carry `mix`, `mos`, `sth`, `mos_year` only with `?hm=1` (that project sets it); nobody
 else pays for them. Archives do not carry the mosaic.
 
 ## Limits

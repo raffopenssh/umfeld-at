@@ -256,7 +256,7 @@ func TestNEMVTMaskCompanions(t *testing.T) {
 	x1, _, _, _ := mvtTilesInBox(neLayerTreesZ, 16.1800, 48.2507, 16.1800, 48.2507)
 	tileN := func(m *neMVTMask) (n int) {
 		for x := x0; x <= x1; x++ {
-			gz, whole, err := neLayerTrees(neLayerTreesZ, x, y0, "", "", m)
+			gz, whole, err := neLayerTrees(neLayerTreesZ, x, y0, "", "", m, false)
 			if err != nil || !whole {
 				t.Fatalf("tree tile: whole=%v err=%v", whole, err)
 			}
@@ -272,7 +272,7 @@ func TestNEMVTMaskCompanions(t *testing.T) {
 	if all, sel, again := tileN(nil), tileN(um), tileN(nil); all < 4 || sel < 2 || sel >= all || again != all {
 		t.Errorf("tree tiles: %d plain, %d in the selection, %d plain again", all, sel, again)
 	}
-	if gz, whole, err := neLayerTrees(neLayerTreesZ, x0+40, y0, "", "", um); len(gz) != 0 || !whole || err != nil {
+	if gz, whole, err := neLayerTrees(neLayerTreesZ, x0+40, y0, "", "", um, false); len(gz) != 0 || !whole || err != nil {
 		t.Errorf("tree tile beyond the selection: %d bytes", len(gz))
 	}
 	hs := func(body string) (n int, out bool) {
