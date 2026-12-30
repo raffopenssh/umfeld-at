@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"net/http/httptest"
 	"os"
 	"regexp"
@@ -35,6 +36,25 @@ func TestGlyphFineInk(t *testing.T) {
 	}
 	if neFineInk(neFineTrees, &neHMRow{}, 0) != 0 {
 		t.Fatal("a hexagon without a row has ink")
+	}
+}
+
+// TestGlyphFineMosaicScale — the mosaic's picture has the opacity of the faces it replaces (troPaintM: .2+.8*k/8), at
+// every veil step. Without the .2 the whole country paled a second after the map came to rest.
+func TestGlyphFineMosaicScale(t *testing.T) {
+	src, err := os.ReadFile("ne_glyph_tro.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "opacity=\"'+(.2+.8*k/8).toFixed(2)") {
+		t.Fatal("troPaintM has another scale: neFinePals must follow it")
+	}
+	for i := 0; i < neHMHues*neFineSteps; i++ {
+		k := i%neFineSteps + 1
+		_, _, _, a := neFinePals[neFineMosaic][0][2+i].RGBA()
+		if got, want := float64(a)/65535, 0.2+0.8*float64(k)/neFineSteps; math.Abs(got-want) > 0.005 {
+			t.Fatalf("step %d: opacity %.3f, the faces have %.3f", k, got, want)
+		}
 	}
 }
 

@@ -1678,6 +1678,8 @@ res 9 (from .8 css px a frame unit; under .12, a phone's Austria, none). Everyth
 mosaic's tables and the sample's fold of the filter. 35–130 ms a tile, kept in the tile cache.
 
 - One answer, two scales: the veil weighs as `TRO_V` / `FV_A` do on the faces, in the same eight steps.
+  The mosaic's opacity is the faces' too, .2 + .8 × weight (`TestGlyphFineMosaicScale`): until 2026-12-30 the picture
+  lacked the .2, and under a filter the map lost half its colour a second after it came to rest.
 - The view is swapped **as a whole**, never tile by tile; the faces' colour is cut away (`clipPath` `fn-ct`, `fn-cv`)
   only where a fine tile stands, so a pan shows the coarse sheet at the new edge until its tiles are in.
 - The faces stay underneath: they are what is hovered, tapped and counted. Their white gaps step back.

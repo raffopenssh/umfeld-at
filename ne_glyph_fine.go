@@ -70,7 +70,7 @@ var neFinePals = func() (p [4][2]color.Palette) {
 		m := color.Palette{color.NRGBA{}, ink([3]uint8{0x80, 0x80, 0x80}, 0.4)}
 		for h := 0; h < neHMHues; h++ {
 			for k := 1; k <= neFineSteps; k++ {
-				m = append(m, ink(neHMHueRGB(h, d), float64(k)/neFineSteps))
+				m = append(m, ink(neHMHueRGB(h, d), 0.2+0.8*float64(k)/neFineSteps)) // the faces' own scale (troPaintM): without its base the swap paled all that a filter leaves out
 			}
 		}
 		p[neFineMosaic][d] = m
@@ -176,8 +176,8 @@ func neFineVeilOf(sp *neSamp, f9 []uint8, id uint64, res int) (veil int, ok bool
 	return int(math.Ceil((1 - float64(hit)/float64(n)) * neFineVeilN)), true
 }
 
-// neFineRender — one box. t may be nil for the veil alone, sp only without a filter.
-func neFineRender(t *neHMNat, sp *neSamp, e *neFiltExpr, sheet, level int, g *neGlyphTileGeom, w, s, ee, n float64, dark int) *image.Paletted {
+// neFineRender — one box. t may be nil for the veil alone; veilOf = neFineVeilOf over the filter's fold.
+func neFineRender(t *neHMNat, veilOf func(id uint64, res int) (int, bool), sheet, level int, g *neGlyphTileGeom, w, s, ee, n float64, dark int) *image.Paletted {
 	img := image.NewPaletted(image.Rect(0, 0, g.pw, g.ph), neFinePals[sheet][dark])
 	res, px := 8+level, g.lod.px
 	mg := []float64{10, 4}[level] // frame units: one hexagon beyond the picture
@@ -185,10 +185,6 @@ func neFineRender(t *neHMNat, sp *neSamp, e *neFiltExpr, sheet, level int, g *ne
 	cs, err := h3.PolygonToCells(h3.GeoPolygon{GeoLoop: h3.GeoLoop{h3.NewLatLng(s-deg, w-deg), h3.NewLatLng(s-deg, ee+deg), h3.NewLatLng(n+deg, ee+deg), h3.NewLatLng(n+deg, w-deg)}}, res)
 	if err != nil {
 		return img
-	}
-	var f9 []uint8
-	if e != nil {
-		f9 = sp.fold9(e)
 	}
 	x0, y0 := g.x0-mg, g.y0-mg
 	x1, y1 := g.x0+float64(g.pw)/px+mg, g.y0+float64(g.ph)/px+mg
@@ -204,7 +200,7 @@ func neFineRender(t *neHMNat, sp *neSamp, e *neFiltExpr, sheet, level int, g *ne
 			}
 			r = l.row(q)
 		}
-		veil, ok := neFineVeilOf(sp, f9, id, res)
+		veil, ok := veilOf(id, res)
 		if sheet == neFineVeil && !ok {
 			continue
 		}
@@ -259,7 +255,7 @@ func handleNEGlyphFine(w http.ResponseWriter, r *http.Request) {
 	}
 	var e *neFiltExpr
 	var sp *neSamp
-	key := "fine2/" + q.Get("s")
+	key := "fine3/" + q.Get("s")
 	if f != "" {
 		if sp = neSampGet(); sp == nil {
 			wait("national sample not built yet", "120")
@@ -324,8 +320,13 @@ func handleNEGlyphFine(w http.ResponseWriter, r *http.Request) {
 		send(b)
 		return
 	}
+	var f9 []uint8
+	if e != nil {
+		f9 = sp.fold9(e)
+	}
+	veilOf := func(id uint64, res int) (int, bool) { return neFineVeilOf(sp, f9, id, res) }
 	var buf bytes.Buffer
-	if png.Encode(&buf, neFineRender(t, sp, e, sheet, level, &g, we, so, ee, no, dark)) != nil {
+	if png.Encode(&buf, neFineRender(t, veilOf, sheet, level, &g, we, so, ee, no, dark)) != nil {
 		h.Del("ETag")
 		apiError(w, "tile render failed", 500)
 		return
