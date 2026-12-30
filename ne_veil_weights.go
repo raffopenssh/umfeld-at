@@ -18,6 +18,7 @@ import (
 //     gets a hairline (.veilln) as soon as a second veil or the photo would blur its edge.
 //
 // In the dark theme every veil is dark (.ov-flt .fph, .thg, .veil): a white one over a dark one lit up what was NOT asked for.
+// A frame's outside (.hotfr) is a selection's outside: same weight. The spikes bring no veil of their own.
 // All of these lie under the selection's veil, on the page and in the project.
 
 // neVeilWeight — the opacities for a state: heights in colour (th), photo, subsidy fields, a filter.
@@ -103,7 +104,7 @@ func neVeilCSS() string {
 			}
 			f, s := neVeilWeight(th, ortho, sub, false)
 			_, sf := neVeilWeight(th, ortho, sub, true)
-			fmt.Fprintf(&b, "svg.glyph%s .ov-flt{opacity:%s}svg.glyph%s .veil.on{opacity:%s}svg.glyph.v-flt%s .veil.on{opacity:%s}", cl, neVeilOp(f), cl, neVeilOp(s), cl, neVeilOp(sf))
+			fmt.Fprintf(&b, "svg.glyph%s .ov-flt{opacity:%s}svg.glyph%s .hotfr.on,svg.glyph%s .veil.on{opacity:%s}svg.glyph.v-flt%s .hotfr.on,svg.glyph.v-flt%s .veil.on{opacity:%s}", cl, neVeilOp(f), cl, cl, neVeilOp(s), cl, cl, neVeilOp(sf))
 		}
 	}
 	fmt.Fprintf(&b, "svg.glyph.v-ortho .fv9{opacity:%s}", neVeilOp(neVeilFarOrtho))

@@ -1718,7 +1718,9 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   503 + Retry-After.
 - **The country's result block** (2026-12-30, `ne_glyph_area_at.go`): `GET /api/v1/ne/glyph/area?u=at[&f=]` gives every
   figure a frame gets (area, declared, observed, change, trees, subsidy), folded from the same sample: `{national:true,
-  approx:true, sample:49}`, no `clip=`. It counts the hexagons the overview draws, so its cell counts are the readout's.
+  approx:true, sample:49}`, no `clip=`. It counts the hexagons the overview draws, so its cell counts are the readout's
+  (areas too: `FLT_HA` = Austria's mean cell, 303.5 m²; the total of trees is the full count, not the sample's). A count that
+  rests on one to four sampled cells reads *< 500*.
   On the page `hotUnit()` = `at` while the national spikes stand, and far out for any filter in a view too wide to count:
   card (`ivRes`) titled *Austria*, opened by the corner's ⓘ *in view* also with no sheet on, `;info` in the link.
 - **The trees button and the spikes** (`treeTap`): spikes of a filter on trees (`hotTreeF`) belong to the button. It reads
@@ -1732,7 +1734,7 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   `;spots=w,s,e,n`. It stays put while the walk zooms in; the count is the area ask's (`hotWhole` → `ivAsk` in its own
   slot), so one frame = one kept count however often the link is opened. A selection, when made, takes over (`hotSel`).
   **The frame is shown like a named area**: outside it the map is whitened (`hotFr`: `.hotfr`, a rounded window, same
-  wash as `.veil`), and the find box holds a tag *frame · W × H km* (`tagList`, `TAG_I.fr`) whose × — or the box's × —
+  weight as the selection's `.veil` in the same state, `neVeilCSS`, dark in the dark theme), and the find box holds a tag *frame · W × H km* (`tagList`, `TAG_I.fr`) whose × — or the box's × —
   leaves it (`hotLeave`). The line starts with the frame sign (lucide *frame*; tap = show all of it, `hotFit`,
   either window shape, never past full resolution) and, while frame and view differ (`hotFSt`), the sign *move the
   frame here* (lucide *refresh-cw*, `hotMvB`, `data-hot="a"`): accent when uncounted ground is on screen, dim when
@@ -1759,7 +1761,9 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   plain res-10 grouping.
 - **Look**: spires only — no hexagon under them (it read as a size). Height = cells^0.7 against the
   fullest place of the LEVEL (a pan never rescales), accent colour. The floor is the map: for a tree
-  filter `;spots` switches the tree sheet on (and off again if it brought it); surroundings are washed.
+  filter `;spots` switches the tree sheet on (and off again if it brought it); the marks bring **no
+  wash of their own** at any zoom (2026-12-30; before: 30 % over Austria, 62 % over a frame or selection, none at
+  full resolution): the filter's veil steps back what fails, each spike has its halo.
 - **Level by zoom** (`hotPlan`), repainted every 90 ms while the view moves; a level change cross-fades.
 - **Hand-over**: a result about trees (`hotTreeF`: the fields of `fltTrees`, so `hrel`, `grow`, `mix`, `mos`, `sth` too) keeps its spikes at every zoom. Where crowns are drawn
   one by one, `apDraw` hands the trees that pass to `hotTrees` and each gets its own spike (height = the
@@ -1768,7 +1772,7 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   (`hotOut`, `hotFade`, .3 s).
 - **Over the crowns, exact at every zoom** (2026-12-07): spikes and their words live in a sheet of their own
   above the crown canvas (`svg.glyph-hov`, `hotPlace`; same viewBox, mirrored by `setVB`; no pointer events —
-  a tap is `hotTap`'s), only the wash stays in the map (`g.hot.hw`). A tree's spike stands out of its own
+  a tap is `hotTap`'s), nothing of them stays in the map's SVG. A tree's spike stands out of its own
   crown: height = `hotTH` + the crown's radius on screen (≤ `HOT_CR` px; `hotTrees` gets x, y, height,
   radius). Coordinates are written with `hotDp(ppu)` decimals (a twentieth of a pixel) — two decimals were
   4 px at the closest zoom: spikes collapsed and the figure sat on its tree.

@@ -416,6 +416,9 @@ var neHMFold struct {
 
 // neHMFarBody — index-aligned with the frame's cells: h hue step, w weight 0–4 (0 = no value), mix % of
 // usual, mos the ratio, st stand height. Folded from the res-8 rows, weighted with their share.
+// c — what the legend counts: five class shares per hexagon (tenths of a res-10 hexagon of forest), each STAND
+// (res 10) classed by itself. The hexagon's own mean must not be classed: over 5 km² alike and mixed stands
+// average to "as usual" (Austria read 21 · 62 · 16 instead of 31 · 39 · 30 %).
 func neHMFarBody(t *neHMNat) []byte {
 	neHMFold.Lock()
 	defer neHMFold.Unlock()
@@ -445,6 +448,7 @@ func neHMFarBody(t *neHMNat) []byte {
 	}
 	var o struct {
 		Gen string    `json:"gen"`
+		C   []int     `json:"c"`
 		H   []int     `json:"h"`
 		W   []int     `json:"w"`
 		Mix []int     `json:"mix"`
@@ -464,9 +468,36 @@ func neHMFarBody(t *neHMNat) []byte {
 		o.Mos[k] = math.Round(math.Exp2(c.lg/c.a)*100) / 100
 		o.St[k] = math.Round(c.st/c.a*10) / 10
 	}
+	o.C = make([]int, 5*n)
+	for k, c := range neHMFarClasses(t) {
+		for v, a := range c {
+			o.C[5*k+v] = int(math.Round(a * 10))
+		}
+	}
 	b, _ := json.Marshal(o)
 	neHMFold.key, neHMFold.body, neHMFold.w, neHMFold.mix, neHMFold.mos, neHMFold.st = key, b, o.W, o.Mix, o.Mos, o.St
 	return b
+}
+
+// neHMFarClasses — the res-10 stands of every hexagon of the frame by class (sums of their forest shares).
+func neHMFarClasses(t *neHMNat) [][5]float64 {
+	f := &neGlyphFrame
+	o := make([][5]float64, len(f.cells))
+	l := &t.lv[0]
+	last, k, in := uint64(0), int32(0), false
+	for q := 0; q < l.n; q++ {
+		if p := neH3ParentFast(l.id(q), 7); p != last {
+			last = p
+			k, in = f.index[p]
+		}
+		if !in {
+			continue
+		}
+		if r := l.row(q); r.known() {
+			o[k][neHMClass(r.dev())] += r.share
+		}
+	}
+	return o
 }
 
 // neHMTrees — glyph/trees?mosaic=1 (the overview's hexagons), &u=<selection> (its class shares).
@@ -499,7 +530,7 @@ func neHMTrees(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(b)
 		return
 	}
-	etag := `"far` + neHMKey() + `"`
+	etag := `"far2` + neHMKey() + `"`
 	h.Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
@@ -509,7 +540,8 @@ func neHMTrees(w http.ResponseWriter, r *http.Request) {
 }
 
 // neHMUnit — a selection's mosaic: the hexagons of the national tables whose centre cell belongs to it.
-// res 10 up to a district, coarser beyond (≤ ~40 000 hexagons looked at).
+// Membership is asked at res 10 up to a district, coarser beyond (≤ ~40 000 hexagons looked at); the figures are
+// always those of the res-10 stands inside — a coarser hexagon's mean reads as "usual" more often than its stands do.
 func neHMUnit(t *neHMNat, mk *neMVTMask) []byte {
 	bb := mk.bbox
 	res := 10
@@ -532,10 +564,16 @@ func neHMUnit(t *neHMNat, mk *neMVTMask) []byte {
 			if err != nil || !mk.in(id) {
 				continue
 			}
-			r := l.row(q)
-			m.add(&r, res)
-			if r.known() {
-				mix = append(mix, r.dev())
+			fine, a, b := &t.lv[0], q, q+1
+			if res < 10 {
+				a, b = fine.under(uint64(c), res)
+			}
+			for ; a < b; a++ {
+				r := fine.row(a)
+				m.add(&r, 10)
+				if r.known() {
+					mix = append(mix, r.dev())
+				}
 			}
 		}
 	}
@@ -543,7 +581,7 @@ func neHMUnit(t *neHMNat, mk *neMVTMask) []byte {
 	for _, v := range m.c {
 		sum += v
 	}
-	o := map[string]interface{}{"gen": t.Gen, "res": res, "hexes": m.n}
+	o := map[string]interface{}{"gen": t.Gen, "res": 10, "hexes": m.n}
 	if sum > 0 {
 		sh := make([]float64, 5)
 		for k := range sh {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"image"
@@ -343,5 +344,44 @@ func TestHMLateIsSaid(t *testing.T) {
 	b.eval(e)
 	if b.hmLate() || e.hmKeyIn(box, 0) != neHMKey() {
 		t.Error("the block is here, but the answer still counts as late")
+	}
+}
+
+// TestHMFarClasses — the far legend counts stands: a hexagon whose stands are half alike, half mixed is not "as usual",
+// neither far out nor in a large selection's shares; the rows under a coarser hexagon are exactly its children.
+func TestHMFarClasses(t *testing.T) {
+	nat := hmTestNat(t, 14.6, 47.6, -2)
+	hmTestUse(t, nat)
+	l := &nat.lv[0]
+	for _, res := range []int{7, 8, 9} {
+		n := map[uint64]int{}
+		for q := 0; q < l.n; q++ {
+			n[neH3ParentFast(l.id(q), res)]++
+		}
+		for id, want := range n {
+			a, b := l.under(id, res)
+			if b-a != want || neH3ParentFast(l.id(a), res) != id || neH3ParentFast(l.id(b-1), res) != id {
+				t.Fatalf("res %d %x: rows %d..%d, want %d", res, id, a, b, want)
+			}
+		}
+	}
+	lg := bytes.Clone(l.lg)
+	for q := range lg {
+		lg[q] = byte(int8([]float64{-6, 1}[q%2] / 0.05)) // far below and far above the usual value at 900 m, 30 m
+	}
+	mix := *nat
+	mix.lv[0].lg = lg
+	var c [5]float64
+	for _, h := range neHMFarClasses(&mix) {
+		for k, a := range h {
+			c[k] += a
+		}
+	}
+	if s := c[0] + c[1] + c[2] + c[3] + c[4]; s == 0 || c[2] != 0 || math.Abs(c[0]/s-0.5) > 0.02 || math.Abs(c[4]/s-0.5) > 0.02 {
+		t.Errorf("classes %v", c)
+	}
+	var far struct{ C, W []int }
+	if err := json.Unmarshal(neHMFarBody(nat), &far); err != nil || len(far.C) != 5*len(far.W) {
+		t.Errorf("far body: %d class figures for %d hexagons, %v", len(far.C), len(far.W), err)
 	}
 }

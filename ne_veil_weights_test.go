@@ -25,7 +25,7 @@ func TestVeilWeights(t *testing.T) {
 		}
 	}
 	css := neVeilCSS()
-	for _, w := range []string{"svg.glyph .ov-flt{opacity:0.72}", "svg.glyph.v-ortho .ov-flt{opacity:0.50}", "svg.glyph.v-flt .veil.on{opacity:0.36}", "svg.glyph .veil.vg path{fill:#14161a}"} {
+	for _, w := range []string{"svg.glyph .ov-flt{opacity:0.72}", "svg.glyph.v-ortho .ov-flt{opacity:0.50}", "svg.glyph.v-flt .hotfr.on,svg.glyph.v-flt .veil.on{opacity:0.36}", "svg.glyph .veil.vg path{fill:#14161a}"} {
 		if !strings.Contains(css, w) {
 			t.Errorf("no %s in the page's rules", w)
 		}

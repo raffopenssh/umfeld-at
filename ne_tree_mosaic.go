@@ -222,6 +222,20 @@ func (l *neHMLevel) find(id uint64) int {
 	return q
 }
 
+// under — the rows [a, b) of a res-10 level that lie under hexagon id of resolution res (children are contiguous).
+func (l *neHMLevel) under(id uint64, res int) (a, b int) {
+	lo := id&^(uint64(15)<<52) | 10<<52
+	hi := lo
+	for r := res + 1; r <= 10; r++ {
+		s := uint(3 * (15 - r))
+		lo &^= 7 << s
+		hi = hi&^(7<<s) | 6<<s
+	}
+	a = sort.Search(l.n, func(i int) bool { return l.id(i) >= lo })
+	b = a + sort.Search(l.n-a, func(i int) bool { return l.id(a+i) > hi })
+	return
+}
+
 func (l *neHMLevel) row(q int) neHMRow {
 	if q < 0 {
 		return neHMRow{elev: math.NaN()}

@@ -449,7 +449,7 @@ does nothing but swap hrefs. On a thumb drag we coalesce to one `eval` per frame
 (`seq` counter) — the same `whl`/`wheelFlush` posture.
 
 Readout = `Σ match` over cells whose centre lies in the view box (the worker returns per-bin counts
-and the declared-group histogram of the match; ha = cells × 307 m²), `partial` = any bin missing.
+and the declared-group histogram of the match; ha = cells × 303.5 m², Austria's mean cell), `partial` = any bin missing.
 
 ## 1d. The funnel is a switch, not a drawer (2026-11-04)
 

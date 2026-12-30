@@ -64,7 +64,10 @@ Right-click, shift-click and `h` stay heights. `setTreeC(0|1|2)` is the one swit
 
 **Scale pill**: on this view it runs from a quarter to four times the usual value; the two pins write the `mix` term.
 **Legend**: the five classes in view as a bar, three named shares (alike, usual, mixed; a tap filters) and the same three for all of
-Austria (`HM_AT`, res-10 table by share) as the yardstick; a tile counts for the part of it in view. **Cards**: cell (`mosaic` in
+Austria (`HM_AT`, res-10 table by share) as the yardstick — left out when all of Austria is in view; a tile counts for the part of it in view.
+Shares always count stands (res 10 / 11), never a coarser hexagon's mean: over 5 km² alike and mixed stands average to
+"as usual" (before 2026-12-30 the far legend read 21 · 62 · 16 for a country of 31 · 39 · 30). Far out they come as `c`
+(5 per hexagon) in `glyph/trees?mosaic=1`; a large selection's from the res-10 rows under its hexagons (`under`). **Cards**: cell (`mosaic` in
 `glyph/cell`), hexagon, unit (`glyph/trees?mosaic=1&u=`).
 
 ## Filter (`ne_tree_mosaic_filt.go`)

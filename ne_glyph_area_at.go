@@ -93,6 +93,9 @@ func neGlyphAreaAtOf(sp *neSamp, expr *neFiltExpr) map[string]interface{} {
 	u := &neStatsUnit{kind: "country", key: "at", name: "Austria"}
 	acc, _ := neStatsSample(sp, u, expr)
 	f := neStatsFigures(u, acc, expr != nil)
+	if sn := neStandsGet(); sn != nil && expr != nil && sn.Total.Trees > 0 {
+		f["unit_trees_n"] = sn.Total.Trees // every tree top is counted: the total the filter row says, not the sample's
+	}
 	return map[string]interface{}{"pending": false, "national": true, "kind": u.kind, "key": u.key, "name": u.name,
 		"area_ha": f["area_ha"], "cells_n": acc.match, "approx": true, "sample": neSampK, "complete": true, "figures": f}
 }
