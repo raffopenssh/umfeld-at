@@ -739,7 +739,7 @@ status still "loading…". Three things made the paint heavy and unbounded; each
     peer's 25 m heights (`/api/v1/heightfield`; its first and last values stand **on** the box's edges), up to z 10 and when the
     peer is silent from the national grid `data/ground_at.bin.gz` (BEV ALS DTM, CC BY 4.0).
   - **The peer's finer sheets** `slope-1m`, `traces-1m` (z 12–16), `height` (z 7–13) take over by themselves once their TileJSON says
-    `ready` and `complete` (`RX_TS` / `rxProbe`, server `neTerrainNow`); same contract as the 1 m hillshade.
+    `ready` and `complete` (`RX_TS` / `rxProbe`, server `neTerrainNow`); same contract as the 1 m hillshade; the finest zoom is the TileJSON's `maxzoom`.
   - Offline packs hold the 25 m hillshade only: slope and height need a signal.
 - **Relief tone curve, not a key** (2026-11-21): flat ground (tone 180) is re-centred on the overlay blend's neutral 128
   (0..180 → 0..128, 180..255 → 128..255; `relBake`, fallback filter `#relf`, relay `neLayerReliefBake`). The former alpha key
