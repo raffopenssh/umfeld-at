@@ -289,6 +289,10 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 		handleNEGlyphSub(w, r)
 	case rest == "glyph/trees":
 		handleNEGlyphTrees(w, r)
+	case rest == "glyph/fine":
+		handleNEGlyphFine(w, r) // the trees' sheet and the veil in res-8 / res-9 hexagons below 8x (ne_glyph_fine.go)
+	case rest == "glyph/lines":
+		handleNEGlyphLines(w, r) // roads, rail and rivers of the whole country (ne_glyph_far.go)
 	case rest == "glyph/fnat":
 		handleNEGlyphFnat(w, r)
 	case rest == "glyph/fidx":

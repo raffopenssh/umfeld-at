@@ -120,6 +120,8 @@ func neWhereParseShare(raw string) neWhereView {
 			}
 		case k == "diff" || k == "ortho" || k == "roads" || k == "trees": // trees=h: the height colours (ne_glyph_th.go), trees=m: the height mosaic (ne_glyph_hm.go)
 			v.Flags = append(v.Flags, k+"="+val)
+		case k == "spots" && val == "at": // the spikes over all of Austria (ne_glyph_hot_at.go)
+			v.Flags = append(v.Flags, "spots=at")
 		case k == "f":
 			f := val
 			if d, err := url.QueryUnescape(val); err == nil {

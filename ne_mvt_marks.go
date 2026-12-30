@@ -346,6 +346,25 @@ func neSpotNear(idx *toponymIndex, lon, lat float64, maxRank int, reach float64,
 	return
 }
 
+// neSpotGemAt — the Gemeinde the map's frame names at a position ("" = unknown).
+func neSpotGemAt() func(lon, lat float64) string {
+	fr, g := &neGlyphFrame, neGlyphCurrent()
+	gemOf := map[string]string{}
+	for _, r := range kgNameSnapshot() {
+		gemOf[r.code] = r.gemeindeName
+	}
+	return func(lon, lat float64) string {
+		if cell, err := h3.LatLngToCell(h3.NewLatLng(lat, lon), neGlyphRes); err == nil && g != nil {
+			if j, ok := fr.index[uint64(cell)]; ok && int(j) < len(g.Rows) {
+				if k := g.Rows[j].KG; k >= 0 && int(k) < len(g.KGCodes) {
+					return gemOf[g.KGCodes[k]]
+				}
+			}
+		}
+		return ""
+	}
+}
+
 // neSpotsFor — the folded result of a selection × filter. set nil + msg "" = nothing held (pending).
 // count: make the plain count when nothing is held (never for a giant).
 func neSpotsFor(tok, fs string, count bool) (set *neSpotSet, msg string, code int) {
@@ -394,10 +413,7 @@ func neSpotsFor(tok, fs string, count bool) (set *neSpotSet, msg string, code in
 	set = &neSpotSet{sig: sig, canon: expr.Canonical(), words: expr.Words(), unit: u.name, exact: exact, scale: scale, cells: len(ids) * scale, box: u.bbox, at: time.Now()}
 	fr := &neGlyphFrame
 	g := neGlyphCurrent()
-	gemOf := map[string]string{}
-	for _, r := range kgNameSnapshot() {
-		gemOf[r.code] = r.gemeindeName
-	}
+	gemAt := neSpotGemAt()
 	idx, db, _, topo := toponymsSnapshot()
 	lvs := neHotFold(ids, c.ht, scale, neHotMax)
 	for li, lv := range lvs {
@@ -428,17 +444,6 @@ func neSpotsFor(tok, fs string, count bool) (set *neSpotSet, msg string, code in
 		sort.SliceStable(order, func(a, b int) bool { return lv.N[order[a]] > lv.N[order[b]] })
 		var want []uint32
 		rowOf := map[int]uint32{}
-		// the Gemeinde the frame names at a position ("" = unknown)
-		gemAt := func(lon, lat float64) string {
-			if cell, err := h3.LatLngToCell(h3.NewLatLng(lat, lon), neGlyphRes); err == nil && g != nil {
-				if j, ok := fr.index[uint64(cell)]; ok && int(j) < len(g.Rows) {
-					if k := g.Rows[j].KG; k >= 0 && int(k) < len(g.KGCodes) {
-						return gemOf[g.KGCodes[k]]
-					}
-				}
-			}
-			return ""
-		}
 		for rk, i := range order {
 			p := &sl.pts[i]
 			p.rank = rk + 1

@@ -87,6 +87,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"addresses_index":       AddressesIndexStats(), // addresses_index.go: street keys + postings for /addresses/search (fixed: one entry per street)
 			"osm_remote_grid":       RemoteGridStats(),     // osm_remote_grid.go: 250 m remoteness bytes for the roads ink (fixed, ~3 MB)
 			"ne_warm":               NEWarmStats(),         // ne_glyph_warm.go: opened share links (≤ 150 × 2 × 500 URLs on disk) + replay state
+			"ne_glyph_far":          neFarStats(),          // ne_glyph_far.go: the network drawing of the country
 			"ne_glyph_tiles":        NEGlyphTileStats(),    // ne_glyph_tile.go: rendered res-12 PNG tiles (LRU, 24 MB)
 			"ne_glyph_geom":         NEGlyphGeomStats(),    // ne_glyph_geom.go: per-tile cell list + centres (LRU 96 MB)
 			"ne_passes":             nePassMemoSize(),      // ne_change_passes.go: per-KG pass tables (≤ 512) + national memo age
