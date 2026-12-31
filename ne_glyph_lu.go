@@ -50,7 +50,7 @@ function luHand(){var o=typeof lu==='object'&&lu?lu.ops[view]:undefined;return o
 function luUp(){return luHand()!==null&&rxCov()}
 function luVar(e,p){var m=getComputedStyle(e).getPropertyValue(p).match(/\d*\.?\d+/g);return m?m.reduce(function(a,b){return a*b},1):1}
 /* what the map's own rule gives now. Read from the custom properties, not from the opacity: that one is still on its way for .4 s */
-function luAuto(){var c=rxCov()?1-rxOp():1;if(!hi.on||!hi.g)return gfFade0()*rxFade();var e=hi.g.querySelector(view==='obs'?'.ov-obs':'.b'),t=hi.tree&&!luHand()&&svg.classList.contains('v-th')&&hi.g.querySelector('.thg');return(e?luVar(e,'--bop')*luVar(e,'--otf')*luVar(e,'--rtv'):1)*c*(t&&luHand()===null?1-(+getComputedStyle(t).opacity||0):1)}
+function luAuto(){var c=rxCov()?1-rxOp():1;if(!hi.on||!hi.g)return gfVeil()*gfBack()*(view!=='obs'&&(sb.on||cg.on)&&!svg.classList.contains('lu-l')?.14:1);var e=hi.g.querySelector(view==='obs'?'.ov-obs':'.b'),t=hi.tree&&!luHand()&&svg.classList.contains('v-th')&&hi.g.querySelector('.thg');return(e?luVar(e,'--bop')*luVar(e,'--otf')*luVar(e,'--rtv'):1)*c*(t&&luHand()===null?1-(+getComputedStyle(t).opacity||0):1)}
 function luNow(){var h=luHand();return h===null?luAuto():h}
 function luApply(){var h=luHand(),k=h===null?'':view+h+(rxCov()?'u':'');if(k!==lu.k){lu.k=k;svg.classList.toggle('lu-m',h!==null);if(h!==null){svg.style.setProperty('--luo',h.toFixed(2));svg.style.setProperty('--lud',(view==='obs'?h*LU_UN:h).toFixed(3))}if(hi.g)chgZ();blend()}
  [].forEach.call(gv.querySelectorAll('.gv-b'),function(b){var o=lu.ops[b.dataset.v];b.classList.toggle('mn',o!==undefined);if(o===undefined)b.removeAttribute('aria-description');else b.setAttribute('aria-description','opacity set to '+Math.round(o*100)+' %')})}

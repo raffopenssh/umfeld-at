@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -24,24 +26,35 @@ type neOpRule struct {
 }
 
 // neOpAuto — flags: photo roads relief cover (a relief mode that hides the land use) trees plain (trees without height
-// colours) change diff subsidy near (close in). A relief mode's own weight (0 here) is neReliefModes.
+// colours) change diff subsidy near (close in). "photo>" = the photo was switched on AFTER this layer: the order is the
+// reader's intent, what came last is what they want to see, the older ones make room. lu = the profile, brought to the
+// front by a tap on its word. Roads, names and the shade are reading aids: nothing steps back for them, so there is no
+// "roads>". A relief mode's own weight (0 here) is neReliefModes.
 var neOpAuto = map[string][]neOpRule{
-	"photo":   {{"change|diff|subsidy", 0.7}, {"plain", 0.65}, {"", 0.5}},
+	"photo":   {{"lu>", 0.35}, {"change>|diff>|subsidy>", 0.65}, {"plain+trees>", 0.6}, {"change|diff|subsidy", 0.8}, {"plain", 0.7}, {"", 0.5}},
 	"roads":   {{"cover", 0.55}, {"photo", 0.85}, {"", 0.7}},
-	"relief":  {{"cover+photo", 0.6}, {"cover", 0}, {"photo", 0.35}, {"", 0.5}},
-	"trees":   {{"change|diff", 0.6}, {"subsidy", 0.7}, {"", 1}},
-	"change":  {{"photo+near", 0.7}, {"", 1}},
-	"diff":    {{"", 1}},
-	"subsidy": {{"diff", 0.6}, {"", 1}},
+	"relief":  {{"cover+photo>", 0.45}, {"cover+photo", 0.7}, {"cover+change>|cover+diff>|cover+subsidy>|cover+trees>|cover+lu>", 0.6}, {"cover", 0}, {"photo", 0.35}, {"", 0.5}},
+	"trees":   {{"change>|diff>", 0.6}, {"subsidy>", 0.7}, {"photo>", 0.85}, {"", 1}},
+	"change":  {{"near+photo>", 0.6}, {"near+photo", 0.85}, {"trees>|subsidy>|lu>", 0.8}, {"", 1}},
+	"diff":    {{"photo>|trees>|change>|subsidy>|lu>", 0.75}, {"", 1}},
+	"subsidy": {{"diff>", 0.5}, {"lu>", 0.35}, {"photo>", 0.55}, {"change>|trees>", 0.7}, {"diff", 0.8}, {"", 1}},
+	"lu":      {{"subsidy>", 0.3}, {"change>|diff>", 0.4}, {"subsidy|change|diff", 0.85}, {"", 1}}, // far out; close in: --bop
 }
 
-// neOpAutoOf — the automatic weight of a layer; base stands in for a relief mode's own weight.
-func neOpAutoOf(layer string, on map[string]bool, base float64) float64 {
+// neOpAutoOf — the automatic weight of a layer; seq = the layers in the order they were switched on; base stands in for
+// a relief mode's own weight.
+func neOpAutoOf(layer string, on map[string]bool, seq []string, base float64) float64 {
+	has := func(f string) bool {
+		if x, later := strings.CutSuffix(f, ">"); later {
+			return slices.Index(seq, x) > slices.Index(seq, layer)
+		}
+		return f == "" || on[f]
+	}
 	for _, r := range neOpAuto[layer] {
 		for _, alt := range strings.Split(r.When, "|") {
 			ok := true
 			for _, f := range strings.Split(alt, "+") {
-				ok = ok && (f == "" || on[f])
+				ok = ok && has(f)
 			}
 			if ok {
 				if r.Op == 0 {
@@ -52,6 +65,36 @@ func neOpAutoOf(layer string, on map[string]bool, base float64) float64 {
 		}
 	}
 	return 1
+}
+
+// neOpSeq — the layers of a share link in the order they were switched on: the order of its tokens.
+func neOpSeq(share string) (seq []string) {
+	if i := strings.IndexByte(share, '#'); i >= 0 {
+		share = share[i+1:]
+	}
+	if s, err := url.PathUnescape(share); err == nil {
+		share = s
+	}
+	for _, t := range strings.Split(strings.ToLower(share), ";") {
+		k, val, _ := strings.Cut(strings.TrimSpace(t), "=")
+		switch k {
+		case "v", "obs", "observed", "declared", "lu":
+			if val != "" && k != "v" {
+				continue // obs=0.4 is a weight
+			}
+			k = "lu"
+		case "ortho":
+			k = "photo"
+		case "change", "diff", "subsidy", "trees", "relief", "roads":
+		default:
+			continue
+		}
+		if i := slices.Index(seq, k); i >= 0 {
+			seq = slices.Delete(seq, i, i+1)
+		}
+		seq = append(seq, k)
+	}
+	return seq
 }
 
 // neOpFlag — "trees.op=0.4" of a share link.
@@ -72,6 +115,7 @@ func neOpFlag(f string) (layer string, op float64, ok bool) {
 func neOpStr(v float64) string { return strconv.FormatFloat(math.Round(v*1000)/1000, 'f', -1, 64) }
 
 const neGlyphOpCSS = `
+/* a profile brought forward over claims or marks (tapped after them) */svg.glyph.glyph.glyph.glyph.glyph.lu-l:not(.v-obs) .hi .b,svg.glyph.glyph.glyph.glyph.glyph.lu-l.v-obs .hi .ov-obs{--bop:.8}
 .glyph-view .gv-t,.glyph-view .gv-b{touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.glyph-view .gv-b.pop{background:color-mix(in srgb,var(--fg) 7%,transparent)}
 /* a weight by hand: the mark under the button is dotted */.glyph-view .gv-b.mn>span{text-decoration:underline dotted 1px;text-underline-offset:.28em}.glyph-view .gv-t.mn[aria-pressed=true]::after{border-bottom-style:dotted;border-radius:0;opacity:1}
 .gv-op{display:block;box-sizing:border-box;width:max-content;max-width:min(calc(100vw - 12px),26em);padding:.3em .5em .25em .6em;box-shadow:0 1px 6px rgba(0,0,0,.08)}.gv-op.on{opacity:1/* what lies under it is bar and map: nothing shines through the words */}.gv-op .ln{display:flex;align-items:center;gap:.5em}.gv-op .ln input[type=range]{flex:1 1 8em;min-width:4em}
@@ -84,9 +128,11 @@ const neGlyphOpCSS = `
 @media(pointer:coarse){.gv-op{padding:.45em .7em}.gv-op .ms button{padding:.75em .6em}.gv-op .ms i{height:6px}.gv-op .au{padding:.7em .85em}.gv-op .ln input[type=range]{flex-basis:9em}}@media(max-width:374px){.gv-op .l{display:none}.gv-op .ms{gap:0}.gv-op .ms button{padding-left:.35em;padding-right:.35em}}
 @media(prefers-reduced-motion:reduce){.gv-op .ms button.nx i::after{animation-timing-function:steps(1,end)}}
 /* the weights themselves; a class only while one is not 1, so nothing is spent on the usual case */
-svg.glyph.op-c .hi .ov-chg{opacity:var(--opc)}svg.glyph.op-c .dt .c,svg.glyph.op-c .dt .ca,svg.glyph.op-c .dt .ch,svg.glyph.op-c .hx .c,svg.glyph.op-c .hx .ca{opacity:var(--opc)}svg.glyph.op-c.v-chg .dt .ch{opacity:calc(.1*var(--opc))}
+svg.glyph.op-c .hi .ov-chg{opacity:var(--opc)}svg.glyph .dt .c,svg.glyph .dt .ca,svg.glyph .hx .c,svg.glyph .hx .ca{opacity:calc(var(--opc,1)*var(--gm,1))}svg.glyph.v-chg .dt .ch{opacity:calc(.1*var(--opc,1)*var(--gm,1))}
 svg.glyph.op-d .hi .ov-dif{opacity:var(--opd)}
-svg.glyph.op-s .hi .ov-sub,svg.glyph.op-s .hi .ov-subc,svg.glyph.op-s .hx .s{opacity:var(--ops)}svg.glyph.op-s .dt .s{stroke-opacity:var(--ops)}
+svg.glyph.op-s .hi .ov-sub,svg.glyph.op-s .hi .ov-subc{opacity:var(--ops)}svg.glyph .hx .s{opacity:calc(var(--ops,1)*var(--gm,1))}svg.glyph .dt .s{stroke-opacity:calc(var(--ops,1)*var(--gm,1))}
+/* far out every layer has its own weight: --gl the profile, --gm the marks above it, --gf the filter's veil (blend) */
+svg.glyph .dt .h,svg.glyph .dt .n,svg.glyph .dt .o,svg.glyph .dt .e{stroke-opacity:var(--gl,1)}svg.glyph .hx .h,svg.glyph .hx .n,svg.glyph .hx .o{opacity:var(--gl,1)}svg.glyph .hx .e{opacity:calc(.4*var(--gl,1))}svg.glyph .dt .fv{stroke-opacity:var(--gf,1)}svg.glyph .hx .fv{opacity:var(--gf,1)}
 svg.glyph.op-t .hi .ov-trs>[data-lod]{opacity:calc(.6*var(--opt))}svg.glyph.op-t.v-th .hi .ov-trs>[data-lod]{opacity:var(--opt)}svg.glyph.op-t.v-th.v-ortho .hi .ov-trs>[data-lod]{opacity:calc(.86*var(--opt))}svg.glyph.op-t .hi .ov-tree>[data-lod]>.sh{opacity:calc(.843*var(--opt))}.glyph-main svg.glyph.op-t~canvas.glyph-ap.on{opacity:var(--opt)}
 svg.glyph.lu-d .hi .ov,svg.glyph.lu-d .hi .b,svg.glyph.lu-d .ov-rel,svg.glyph.lu-d .ov-col,svg.glyph.lu-d .ov-ortho,svg.glyph.lu-d~canvas.glyph-ap{transition:none!important}
 `
@@ -105,7 +151,7 @@ func neGlyphOpPanel(key, class, name string, min int, looks []neOpLook) string {
 		}
 		b.WriteString(`</span>`)
 	}
-	fmt.Fprintf(&b, `<span class="ln"><span class="l">opacity</span><input type="range" min="%d" max="100" step="5" value="100" aria-label="%s, opacity"><span class="v">100 %%</span><button type="button" class="au" aria-pressed="true" title="auto: the map sets the opacity to suit what else is on">auto</button></span></div>`, min, name)
+	fmt.Fprintf(&b, `<span class="ln"><span class="l">opacity</span><input type="range" min="%d" max="100" step="5" value="100" aria-label="%s, opacity"><span class="v">100 %%</span><button type="button" class="au" aria-pressed="true" title="auto: the map sets the opacity to suit what else is on; what you switched on last stands out">auto</button></span></div>`, min, name)
 	return b.String()
 }
 
@@ -139,11 +185,19 @@ func neGlyphOpPage() string {
 const neGlyphOpJS = `
 /* ── opacity, looks and gestures of every layer (ne_glyph_op.go) ── */
 var OP_RULES={OP_RULES},OP_HOLD=450,OP_REST=600,OP_NEXT=180/* the pointer comes from another panel */,OP_STEP=[1150,850],
- op={h:{},v:{change:1,diff:1,subsidy:1,trees:1},k:'',cur:null,b:null,why:'',T:0,hd:0,p:null,up:0,rT:0,rb:null,rx:0,ry:0,off:0,pt:'mouse'};
+ op={h:{},seq:[],vw:view,lu:1,v:{change:1,diff:1,subsidy:1,trees:1},k:'',cur:null,b:null,why:'',T:0,hd:0,p:null,up:0,rT:0,rb:null,rx:0,ry:0,off:0,pt:'mouse'};
 /* what else is on; m = a relief mode other than the one shown */
-function opFlags(m){return{photo:ot.on,roads:rd.on,relief:rl.on,cover:(m===undefined?rl.on&&rx.m!=='':m!==''),trees:hi.tree,plain:hi.tree&&!thOp(),change:cg.on,diff:df.on,subsidy:sb.on,near:svg.classList.contains('z-nr')}}
-/* the same reading as neOpAutoOf */
-function opRule(k,F,base){var R=OP_RULES[k]||[],i;for(i=0;i<R.length;i++)if(R[i].w.split('|').some(function(a){return a===''||a.split('+').every(function(f){return F[f]})}))return R[i].o||base;return 1}
+function opFlags(m){return{photo:ot.on,roads:rd.on,relief:rl.on,cover:(m===undefined?rl.on&&rx.m!=='':m!==''),trees:hi.tree,plain:hi.tree&&!thOp(),change:cg.on,diff:df.on,subsidy:sb.on,near:svg.classList.contains('z-nr'),seq:opSeq()}}
+/* the same reading as neOpAutoOf; x> = x was switched on after this layer */
+function opRule(k,F,base){var R=OP_RULES[k]||[],S=F.seq,i;function has(f){return f===''||(f.slice(-1)==='>'?S.indexOf(f.slice(0,-1))>S.indexOf(k):F[f])}for(i=0;i<R.length;i++)if(R[i].w.split('|').some(function(a){return a.split('+').every(has)}))return R[i].o||base;return 1}
+/* the order the reader switched things on in, oldest first. Off = forgotten, on again = the newest; a tap on a profile's word brings the land use forward */
+var OP_TOK={v:'lu',change:'change',diff:'diff',trees:'trees',relief:'relief',ortho:'photo',roads:'roads',subsidy:'subsidy'};
+function opSeq(){var F={change:cg.on,diff:df.on,trees:hi.tree,relief:rl.on,photo:ot.on,roads:rd.on,subsidy:sb.on},k;op.seq=op.seq.filter(function(x){return x==='lu'||F[x]});if(op.vw!==view){op.vw=view;op.seq=op.seq.filter(function(x){return x!=='lu'}).concat('lu')}for(k in F)if(F[k]&&op.seq.indexOf(k)<0)op.seq.push(k);return op.seq}
+function opTokK(x){var k=x.replace(/=.*$/,'').toLowerCase();if(k==='observed'||k==='declared'||k==='lu'||x.toLowerCase()==='obs')return'lu';return x==='ortho=0'?undefined:OP_TOK[k]}
+/* a link carries the order in the order of its tokens: read … */
+function opOrder(t){var o=[];t.forEach(function(x){var k=opTokK(x);if(!k)return;o=o.filter(function(y){return y!==k});o.push(k)});opSeq();op.vw=view;op.seq=op.seq.filter(function(k){return k!=='lu'&&o.indexOf(k)<0}).concat(o);op.k='';opSync()}
+/* … and written: the layer tokens change places among themselves, everything else stays where it was. The declared profile needs a word only when it was brought forward */
+function opOrdTok(p){if(!op.ok)return p;var S=opSeq(),at=[],t=[];if(!view&&S.indexOf('lu')>0)p.push('v=lu');p.forEach(function(x,i){if(opTokK(x)){at.push(i);t.push(x)}});t.map(function(x,i){return[S.indexOf(opTokK(x)),i,x]}).sort(function(a,b){return a[0]-b[0]||a[1]-b[1]}).forEach(function(e,i){p[at[i]]=e[2]});return p}
 function opRound(v,lo){return Math.max(lo===undefined?.1:lo,Math.min(1,Math.round(v*20)/20))}
 /* every layer, one shape: b its button, on / turn, hand (null = auto), now (what is on screen), set(v|null,quiet), look / looks / pick where it has any, key */
 var OPL={
@@ -159,7 +213,7 @@ Object.keys(OPL).forEach(function(k){var L=OPL[k];L.k=k;L.P=fig.querySelector('.
  L.hand=function(){return op.h[k]===undefined?null:op.h[k]};L.now=function(){return op.v[k]};L.set=function(v,q){if(v===null)delete op.h[k];else op.h[k]=opRound(v);opPut(k,v===null?opRule(k,opFlags()):op.h[k]);opMark(L);if(!q)opDone(k)}});
 function opPut(k,v){if(op.v[k]===v)return;op.v[k]=v;var L=OPL[k];main.style.setProperty(L.v,v);svg.classList.toggle(L.c,v!==1);if(k==='trees')blend()}
 /* something was switched on or off beside a layer: whatever is on auto follows. Cheap to ask: the same company again does nothing */
-function opSync(){if(!op.ok)return;var F=opFlags(),K='',k;for(k in F)K+=F[k]?1:0;K+=rx.m;if(K===op.k)return;op.k=K;if(ot.hd===null&&(k=opRule('photo',F))!==ot.op){ot.op=k;otApply()}if(rd.hd===null&&(k=opRule('roads',F))!==rd.op){rd.op=k;rdApply()}if(rl.on)rxApply();for(k in op.v)if(op.h[k]===undefined)opPut(k,opRule(k,F));if(op.cur){if(!OPL[op.cur].on())opClose();else opDraw()}}
+function opSync(){if(!op.ok)return;var F=opFlags(),K='',k;for(k in F)K+=F[k]?1:0;K+=rx.m+view+F.seq;if(K===op.k)return;op.k=K;var M=['change','diff','subsidy'].filter(function(x){return F[x]});op.lu=opRule('lu',F);svg.classList.toggle('lu-l',M.length>0&&F.seq.indexOf('lu')>=0&&M.every(function(x){return F.seq.indexOf(x)<F.seq.indexOf('lu')}));if(ot.hd===null&&(k=opRule('photo',F))!==ot.op){ot.op=k;otApply()}if(rd.hd===null&&(k=opRule('roads',F))!==rd.op){rd.op=k;rdApply()}if(rl.on)rxApply();for(k in op.v)if(op.h[k]===undefined)opPut(k,opRule(k,F));blend();if(op.cur){if(!OPL[op.cur].on())opClose();else opDraw()}}
 /* a finger on the slider: no easing behind it */
 function opLive(){svg.classList.add('lu-d');clearTimeout(op.hd);op.hd=setTimeout(function(){svg.classList.remove('lu-d')},500)}
 function opSet(k,v,q){if(q)opLive();OPL[k].set(v,q);opMark(OPL[k]);opDraw()}
@@ -223,5 +277,5 @@ function opBuzz(v){try{if(navigator.vibrate)navigator.vibrate(v)}catch(e){}}
  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&op.cur){e.stopPropagation();e.preventDefault();opClose()}},true);
  window.addEventListener('resize',function(){if(op.cur)opClose()});
  new MutationObserver(function(){opSync();if(op.cur==='lu')opDraw()}).observe(svg,{attributes:true,attributeFilter:['class']})})();
-op.ok=true;opSync();
+op.ok=true;if(op.want){opOrder(op.want);op.want=null}else opSync();
 `

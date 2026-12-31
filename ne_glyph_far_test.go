@@ -64,10 +64,13 @@ func TestGlyphFarPage(t *testing.T) {
 		}
 		return strings.SplitN(neGlyphFarJS[i:], "\n", 2)[0] + "\n"
 	}
-	js := "const assert=require('assert');var ot={on:true,op:.5},hi={on:false},flt={f:''};" + fn("gfFade0") + fn("gfFade") + fn("gfPhOp") + `
+	js := "const assert=require('assert');var ot={on:true,op:.5},hi={on:false},flt={f:''},view='',op={lu:1},svg={classList:{contains:()=>false}},lu={},hand=null,luHand=()=>hand;" + fn("gfFade0") + fn("gfFade") + fn("gfVeil") + fn("gfBack") + fn("gfMark") + fn("gfPhOp") + `
 var a=gfFade();assert(a<.3,'over the photo the declared sheet is a tint');flt.f='x';assert(gfFade()>a,'a filter keeps more');
 ot.op=1;assert(gfFade()>=.08&&gfPhOp()===1);ot.op=.5;assert(gfPhOp()>.5);hi.on=true;assert(gfFade()===1&&gfPhOp()===.5,'close in: the reader number as is');
-hi.on=false;ot.on=false;assert(gfFade()===1);`
+hi.on=false;ot.on=false;assert(gfFade()===1);
+hand=.1;assert(gfFade()===.1&&gfMark()===1&&gfVeil()===1,'a faint profile leaves claims, change and veil alone');hand=null;
+view='obs';op.lu=.3;assert(gfFade()<.5&&gfMark()===1,'observed steps back under the claims');
+ot.on=true;ot.op=1;assert(gfMark()>=.5,'marks stay readable over a full photo');`
 	f := filepath.Join(t.TempDir(), "far.js")
 	if err := os.WriteFile(f, []byte(js), 0o644); err != nil {
 		t.Fatal(err)

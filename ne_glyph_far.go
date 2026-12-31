@@ -421,7 +421,13 @@ function gfHost(){if(!gf.p){gf.p=gfEl('fgd fgp');gf.r=gfEl('fgd fgr')}if(gf.p.ne
 /* one pass of the far view: debounced like the tiles' own (hiView) */
 function gfSync(now){clearTimeout(gf.t);if(!proj)return;gf.t=setTimeout(function(){if(!hi.on){gfHost();if(rl.on)relView();if(ot.on)otView()}gfLines()},now?0:110)}
 /* how far the dots, the faces and the trees' sheet step back over the photo: the reader's opacity, as --otv does close in */
-function gfFade(){return hi.on?1:typeof luHand==='function'&&typeof lu==='object'&&lu&&luHand()!==null?luHand():gfFade0()*(typeof rx==='object'&&rx?rxFade():1)}
+function gfFade(){return hi.on?1:typeof luHand==='function'&&typeof lu==='object'&&lu&&luHand()!==null?luHand():gfVeil()*gfBack()}
+/* the filter's veil: with the ground, never with the profile's weight */
+function gfVeil(){return hi.on?1:gfFade0()*(typeof rx==='object'&&rx?rxFade():1)}
+/* the observed sheet covers the whole country: under claims or change marks it steps back, as close in */
+function gfBack(){return typeof op==='object'&&op&&(view==='obs'||svg.classList.contains('lu-l'))?op.lu:1}
+/* the marks above the profile (claims, change) let a photo or a covering relief through, and stay readable at any weight of it */
+function gfMark(){return hi.on?1:(typeof ot==='object'&&ot&&ot.on?1-ot.op*.4:1)*(typeof rx==='object'&&rx&&rxCov()?1-rxOp()*.35:1)}
 function gfFade0(){return typeof ot==='object'&&ot&&ot.on&&!hi.on?Math.max(.08,1-ot.op*(typeof flt==='object'&&flt&&flt.f?1.1/* a filter's answer stays readable */:1.65)):1}
 /* the photo itself: with nothing but a pale page under it half a photo is a washed one, so the same slider runs fuller here */
 function gfPhOp(){return hi.on?ot.op:1-Math.pow(1-ot.op,1.5)}/* the first blend and setVB run while the page's script is still being read */

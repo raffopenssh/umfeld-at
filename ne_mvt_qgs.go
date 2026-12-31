@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,7 +137,7 @@ func neQGSViewOf(share string) neQGSView {
 	v.obs = sv.Profile == "obs"
 	v.change, v.diff = sv.has("change"), sv.has("diff")
 	v.trees, v.sub, v.roads, v.relief = sv.has("trees"), sv.has("subsidy"), sv.has("roads"), sv.has("relief")
-	v.ortho = sv.has("ortho")
+	v.ortho = sv.has("ortho") && !slices.Contains(sv.Flags, "ortho=0") // ;ortho=0 = the photo taken off the tree finder
 	v.difRaw = strings.Contains(";"+strings.Join(sv.Flags, ";")+";", ";diff=raw;")
 	v.spots, v.names = sv.has("spots"), sv.has("names")
 	hand := map[string]float64{} // the rest is on auto, as on the page (ne_glyph_op.go)
@@ -169,11 +170,12 @@ func neQGSViewOf(share string) neQGSView {
 	}
 	on := map[string]bool{"photo": v.ortho, "roads": v.roads, "relief": v.relief, "cover": v.relief && v.relM != "", "trees": v.trees,
 		"plain": v.trees && !v.treesH, "change": v.change, "diff": v.diff, "subsidy": v.sub, "near": true}
+	seq := slices.DeleteFunc(neOpSeq(share), func(k string) bool { return k != "lu" && !on[k] })
 	auto := func(k string, w *float64, set bool, base float64) {
 		if h, ok := hand[k]; ok {
 			*w = h
 		} else if !set {
-			*w = neOpAutoOf(k, on, base)
+			*w = neOpAutoOf(k, on, seq, base)
 		}
 	}
 	val := func(k string) bool { // the flag carries a figure

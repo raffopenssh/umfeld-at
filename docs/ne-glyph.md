@@ -1688,6 +1688,14 @@ Row of looks (trees, relief, roads), slider in steps of 5 %, value, **auto**.
 - **auto is the normal state** and follows the company a layer is in. One table, `neOpAuto` (first match wins), sent to the page
   as `OP_RULES` and read by the QGIS project (`neOpAutoOf`); `TestGlyphOpRuleJS` compares both over every combination. A new
   rule = a row there, nowhere else. Moving the slider = by hand, for that layer only; *auto* or a double click gives it back.
+- **The order is the intent** (`op.seq`, `opSeq`): `x>` in a rule = x was switched on *after* this layer. What came last stands out,
+  the older ones make room: photo → change = marks over a quiet photo (.65), change → photo = the photo forward (.8). Off = forgotten,
+  on again = the newest. A tap on *declared / observed* over an overlay brings the profile forward (`lu`, class `lu-l`). Roads, names
+  and the shade are reading aids: nothing steps back for them. The link carries the order in the **order of its layer tokens**
+  (`opOrdTok` / `opOrder`; `;v=lu` = declared brought forward); `.qgs` reads it too (`neOpSeq`). No extra token.
+- **Far out every layer has its own weight** (`blend`): `--gl` the profile's ink, `--gm` the marks above it (claims, change), `--gf` the
+  filter's veil, on `g.dt` / `g.hx`. Never put one opacity on the whole group again: `;obs=0.1` took the claims along, a photo at .7
+  left change and claims at .08. Claims lie over both profiles, under the change marks (`subPut`).
 - **Link**: a weight is written only when it was set by hand: `;ortho=` `;roads=` `;relief=` `;dec=` `;obs=` and `;change.op=`
   `;diff.op=` `;subsidy.op=` `;trees.op=` (0.1–1). A bare token = auto. In a `.qgs` all follow except `change.op`: the change marks
   there are part of the vector cell layer.

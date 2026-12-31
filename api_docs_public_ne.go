@@ -607,6 +607,8 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
       ;subsidy            INVEKOS subsidy claims (any zoom, any profile; the vs-previous-year variant with ;change)
       ;dec=0–1 ;obs=0–1   opacity of the declared / observed land use by hand; without them the map sets it (steps back
                           for photo, relief, marks). Over relief=bare|traces|slope|height the land use then lies on top
+      the order of the layer tokens = the order they were switched on: on auto the last one stands out, the older ones step
+                          back (;subsidy;v=obs ≠ ;v=obs;subsidy; ;v=lu = declared brought forward)
       ;ortho[=0.1–1]      basemap.at orthophoto under the near tiles (≥110×, any profile), weight auto unless given
       ;roads[=0.1–1]      OSM roads + rail over the near tiles (≥110×, any profile, any overlay), weight auto unless given
       ;change.op=0.1–1  ;diff.op= ;subsidy.op= ;trees.op=   opacity of that layer by hand; without it the page sets it
