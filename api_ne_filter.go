@@ -57,7 +57,7 @@ func handleNEFilterFields(w http.ResponseWriter, r *http.Request) {
 	if sp := neSampGet(); sp != nil && r.URL.Query().Get("hist") != "0" {
 		// national histograms per field from the 1-in-49 sample (counts ×49)
 		out["histogram"] = neSampHist(sp)
-		out["histogram_note"] = fmt.Sprintf("national cell counts per field estimated from a 1-in-%d sample (one res-12 cell per res-10 cell, ×%d); number fields: 16 bins, edges in the field's unit; set/bucket fields: one count per member; bits: cells holding the bit; flags: [off,on]; hist=0 omits", neSampK, neSampK)
+		out["histogram_note"] = fmt.Sprintf("national cell counts per field estimated from a 1-in-%d sample (one res-12 cell per res-10 cell, ×%d); number fields: 16 bins, edges in the field's unit; set fields: one count per member; bucket fields (rd, wat): one count per class, edges[i] = where class i starts, the last is open, from a %.0f m grid, so 25-50 and 50-100 m are 0 here and counted under 0-25 or 100-250; bits: cells holding the bit; flags: [off,on]; hist=0 omits", neSampK, neSampK, neDistCellM)
 		out["sample"] = map[string]interface{}{"k": neSampK, "state": sp.Hdr.State, "rows": sp.Hdr.N, "built": sp.Hdr.Built}
 	}
 	writeJSON(w, 200, out)

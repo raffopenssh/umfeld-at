@@ -389,7 +389,27 @@ func TestNESampFnat(t *testing.T) {
 	if cells != 14*neSampK || match != 8*neSampK || byD[4] != 8*neSampK {
 		t.Fatalf("count in box: cells %d match %d byD %v", cells, match, byD)
 	}
+	// rd / wat: one count per distance class (only the first was counted before 2026-12-31)
+	rd, wat := make([]byte, s.n()), make([]byte, s.n())
+	for k := range rd {
+		rd[k], wat[k] = byte(k%7), 255
+	}
+	wat[0] = 6
+	s.cols["rd"], s.cols["wat"] = rd, wat
 	h := neSampHist(s)
+	for id, want := range map[string][]int{"rd": {3, 3, 3, 3, 3, 3, 3}, "wat": {0, 0, 0, 0, 0, 0, 1}} {
+		x := h[id].(map[string]interface{})
+		bins, sum := x["bins"].([]int), 0
+		for i, w := range want {
+			if len(bins) != len(want) || bins[i] != w*neSampK {
+				t.Fatalf("hist %s: %v, want %v x %d", id, bins, want, neSampK)
+			}
+			sum += bins[i]
+		}
+		if sum != x["known"].(int) || len(x["edges"].([]int)) != len(bins) || sum+x["unknown"].(int) != s.n()*neSampK {
+			t.Fatalf("hist %s: bins and known disagree: %v", id, x)
+		}
+	}
 	if hd, ok := h["d"].(map[string]interface{}); !ok || hd["known"].(int) != 21*neSampK {
 		t.Fatalf("hist d: %v", h["d"])
 	}

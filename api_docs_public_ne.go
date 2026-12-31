@@ -264,8 +264,9 @@ GET /api/v1/ne/filter/fields                the field catalogue: {fields[]: {id,
                                             unit, plane (core|ext), dtype, scale, nodata, members[], labels[], edges[], min, max,
                                             source, group}, words{}, presets[], grammar, bin_deg, histogram{field: {known,
                                             unknown, bins[], edges[]?}} (national cell counts per field from the 1-in-49 sample,
-                                            ×49; numbers: 16 bins with edges in the field's unit; sets/buckets: one count per
-                                            member; bits: cells holding the bit; flags: [off, on]; hist=0 omits), sample{k,
+                                            ×49; numbers: 16 bins with edges in the field's unit; buckets (rd, wat): one count per class,
+                                            edges[i] = where class i starts, the last is open; from a 100 m grid, so 25-50 and
+                                            50-100 m are 0 here and counted under 0-25 or 100-250; sets: one count per member; bits: cells holding the bit; flags: [off, on]; hist=0 omits), sample{k,
                                             state, rows, built}}. 1 h cache.
 GET /api/v1/ne/stats/unit?kg=|h3=|bbox=|adm=|pt=|share=[&f=][&format=json|flat|csv][&keys=][&peers=srtm,sub|none][&year=]
                                             ONE ROW PER UNIT (docs: /api/v1/docs/stats-envelope.md): declared/observed/diff/change/

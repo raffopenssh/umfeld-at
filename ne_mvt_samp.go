@@ -1462,7 +1462,8 @@ func (s *neSamp) asBin() *neFidxBin {
 
 // neSampHist — the national histogram of every field over the sample: per
 // field `known` (sampled cells with a value ×49), `unknown`, and `bins`: for
-// set/bits/flag/bucket fields one count per member (bits: cells with the bit),
+// set/bits/flag fields one count per member (bits: cells with the bit), for
+// buckets one per class (`edges` = where each starts, the last one is open),
 // for numbers 16 equal-width bins over [min,max] in raw units (`edges` raw).
 // Cached per store state in neSampFoldLRU.
 func neSampHist(sp *neSamp) map[string]interface{} {
@@ -1500,6 +1501,10 @@ func neSampHist(sp *neSamp) map[string]interface{} {
 			cnt := make([]int, len(f.Members)+1)
 			if f.Kind == nfFlag || f.Kind == nfSites {
 				cnt = make([]int, 2)
+			}
+			if f.Kind == nfBucket { // no members: one count per distance class, edges[i] = where class i starts
+				cnt = make([]int, len(f.Edges))
+				h["edges"] = f.Edges
 			}
 			for k := 0; k < n; k++ {
 				v := neFiltRaw(&f, c, k)
