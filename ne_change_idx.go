@@ -38,6 +38,7 @@ type neChgCell struct {
 	id                uint64
 	lon, lat          int32 // centre, 1e-6 degree
 	first, last, conf uint32
+	prev              uint32 // the digest before the first sighting: the change lies between prev and first
 	dlu, cand         [9]int16
 	cover, coverCand  int16
 	dn                int16
@@ -108,7 +109,7 @@ func neChgStamp(t uint32) interface{} {
 }
 
 // neChgFold — one counted delta into the KG's cells.
-func neChgFold(m map[uint64]*neChgCell, id uint64, dlu *[9]int, cover, dn int, at string, confirmed, unknown bool, share uint8) {
+func neChgFold(m map[uint64]*neChgCell, id uint64, dlu *[9]int, cover, dn int, prev, at string, confirmed, unknown bool, share uint8) {
 	c := m[id]
 	if c == nil {
 		c = &neChgCell{id: id}
@@ -116,7 +117,7 @@ func neChgFold(m map[uint64]*neChgCell, id uint64, dlu *[9]int, cover, dn int, a
 	}
 	t := neChgTime(at)
 	if c.first == 0 || t < c.first {
-		c.first = t
+		c.first, c.prev = t, neChgTime(prev)
 	}
 	c.last = max(c.last, t)
 	to := &c.cand
@@ -157,7 +158,7 @@ func neChgOfKG(kg string) (out []neChgCell, size int64, ok bool) {
 		size = c.logBytes
 		for i := range d.rows {
 			if x := &d.rows[i]; !x.excluded() && !x.Absent {
-				neChgFold(m, x.Cell, &x.DLU, x.DCover, x.DN, x.At, x.Confirmed, x.Unknown, x.Share)
+				neChgFold(m, x.Cell, &x.DLU, x.DCover, x.DN, c.entries[x.From].At, x.At, x.Confirmed, x.Unknown, x.Share)
 			}
 		}
 	}
@@ -196,7 +197,10 @@ func neChgReadDerived(kg string, size int64, m map[uint64]*neChgCell) bool {
 		}
 		var x struct {
 			Cell string `json:"cell"`
-			To   struct {
+			From struct {
+				At string `json:"at"`
+			} `json:"from"`
+			To struct {
 				At string `json:"at"`
 			} `json:"to"`
 			DLU     [9]int `json:"d_lu_m2"`
@@ -215,7 +219,7 @@ func neChgReadDerived(kg string, size int64, m map[uint64]*neChgCell) bool {
 			return false
 		}
 		if !x.Absent {
-			neChgFold(m, id, &x.DLU, x.Cover, x.DN, x.To.At, x.Status == "confirmed", x.Unknown, x.Share)
+			neChgFold(m, id, &x.DLU, x.Cover, x.DN, x.From.At, x.To.At, x.Status == "confirmed", x.Unknown, x.Share)
 		}
 	}
 	return sc.Err() == nil

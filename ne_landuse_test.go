@@ -1,0 +1,426 @@
+package main
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/paulmach/orb"
+	"github.com/paulmach/orb/encoding/mvt"
+	"github.com/paulmach/orb/geojson"
+	"github.com/uber/h3-go/v4"
+)
+
+// Everything here is invented: places, titles, plots, senders.
+
+const luTestPath = "/api/v1/test/land-use"
+
+type luTest struct {
+	*nePublicEnv
+	t     *testing.T
+	tiles *atomic.Int64
+	plot  *atomic.Int64 // half side of the plot round the test point, metres
+}
+
+const luLon, luLat = 14.5, 47.6
+
+func luTestEnv(t *testing.T, on bool) *luTest {
+	env := &luTest{nePublicEnv: chgTestEnv(t), t: t, tiles: &atomic.Int64{}, plot: &atomic.Int64{}}
+	env.plot.Store(25)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		env.tiles.Add(1)
+		var z, x, y int
+		fmt.Sscanf(r.URL.Path, "/%d/%d/%d.pbf", &z, &x, &y)
+		h := float64(env.plot.Load())
+		dy := h / neChgMetresLat
+		dx := dy / math.Cos(luLat*math.Pi/180)
+		var ring orb.Ring
+		for _, c := range [][2]float64{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}} {
+			fx, fy := neLUTileXY(luLon+c[0]*dx, luLat+c[1]*dy)
+			// clipped to the tile, as the real ones are
+			ring = append(ring, orb.Point{math.Round(max(0, min(1, fx-float64(x))) * 65536), math.Round(max(0, min(1, fy-float64(y))) * 65536)})
+		}
+		f := geojson.NewFeature(orb.Polygon{ring})
+		f.Properties = geojson.Properties{"kg": "99001", "gnr": "1/1"}
+		b, _ := mvt.Marshal(mvt.Layers{{Name: "gst", Version: 2, Extent: 65536, Features: []*geojson.Feature{f}}})
+		w.Write(b)
+	}))
+	url, dir := neLUTileURL, neLUDir
+	neLUTileURL, neLUDir = srv.URL+"/%d/%d/%d.pbf", filepath.Join(t.TempDir(), "landuse")
+	neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
+	neLUOnce.Do(func() {})
+	if on {
+		neLUConfig(luTestPath, "sender-a")
+	} else {
+		neLUConfig("", "")
+	}
+	t.Cleanup(func() {
+		srv.Close()
+		neLUTileURL, neLUDir = url, dir
+		neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
+		neLUConfig("", "")
+	})
+	return env
+}
+
+func luItem(id string, set map[string]interface{}) map[string]interface{} {
+	m := map[string]interface{}{"id": id, "op": "put", "lon": luLon, "lat": luLat, "precision": "parcel", "title": "Invented <title> & co", "matter": "m1", "phase": "applied",
+		"change": "new", "scale": "klein", "applicant_type": "invented-kind", "doc_date": "2026-10-10", "first_seen": "2026-10-12", "digest": "",
+		"sites": []interface{}{map[string]interface{}{"kind": "plot", "lon": luLon, "lat": luLat, "area_m2": 2500, "exact": true}}}
+	for k, v := range set {
+		m[k] = v
+	}
+	b, _ := json.Marshal(m)
+	d := json.NewDecoder(strings.NewReader(string(b)))
+	d.UseNumber()
+	n := map[string]interface{}{}
+	d.Decode(&n)
+	n["digest"] = neLUDigest(n)
+	return n
+}
+
+func (e *luTest) post(idem string, items ...map[string]interface{}) (int, neLUAnswer) {
+	e.t.Helper()
+	b, _ := json.Marshal(map[string]interface{}{"algo": "at-landuse-3", "source": "test", "sent_at": "2026-10-12T00:00:00Z", "items": items})
+	rr := e.do("POST", "/contrib"+luTestPath, b, "X-Exedev-Source-Vm", "sender-a", "X-Idem", idem)
+	var a neLUAnswer
+	json.Unmarshal(rr.Body.Bytes(), &a)
+	return rr.Code, a
+}
+
+func (e *luTest) ahead(q string) map[string]interface{} {
+	e.t.Helper()
+	for i := 0; i < 60; i++ {
+		rr := e.do("GET", "/k/api/v1/ne/ahead?"+q, nil)
+		if cc := rr.Header().Get("Cache-Control"); rr.Code != 200 || !strings.Contains(cc, "no-store") {
+			e.t.Fatalf("ahead %s: %d %q %s", q, rr.Code, cc, rr.Body.String())
+		}
+		var j map[string]interface{}
+		json.Unmarshal(rr.Body.Bytes(), &j)
+		if j["matters"] != nil && j["places_pending"].(float64) == 0 && j["places_refreshing"].(float64) == 0 {
+			return j
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	e.t.Fatal("still pending")
+	return nil
+}
+
+func (e *luTest) area() string {
+	e.t.Helper()
+	const d = 0.002
+	ring := fmt.Sprintf("[[[%f,%f],[%f,%f],[%f,%f],[%f,%f],[%f,%f]]]", luLon-d, luLat-d, luLon+d, luLat-d, luLon+d, luLat+d, luLon-d, luLat+d, luLon-d, luLat-d)
+	rr, up := upReq(e.t, "POST", "/api/v1/ne/glyph/upload?name=a.geojson", []byte(`{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":`+ring+`}}`))
+	if rr.Code != 201 {
+		e.t.Fatalf("upload %d", rr.Code)
+	}
+	return "adm=" + up["r"].(string)
+}
+
+// luGain — a confirmed gain of building area on one cell, first seen on a day.
+func luGain(t *testing.T, id uint64, gain int, at ...string) {
+	t.Helper()
+	x := &neChgIdx{kgs: []string{"99001"}, built: time.Now()}
+	lon, lat := neCellCentre(id)
+	c := neChgCell{id: id, lon: int32(lon * 1e6), lat: int32(lat * 1e6), share: 255, flags: neChgConf, prev: neChgTime(at[0]), first: neChgTime(at[1]), last: neChgTime(at[1]), conf: neChgTime(at[1])}
+	c.dlu[0], c.dlu[3] = int16(gain), int16(-gain)
+	x.cells = []neChgCell{c}
+	x.finish()
+	neChgCur.Store(x)
+}
+
+// Off = nothing answers and nothing public has a word of it.
+func TestLandUseOff(t *testing.T) {
+	e := luTestEnv(t, false)
+	want := e.do("GET", "/contrib/api/v1/no/such/path", nil).Body.String()
+	for _, p := range []string{"/contrib" + luTestPath, "/api/v1/ne/ahead?adm=at", "/k/api/v1/ne/ahead?kg=99001", "/contrib/api/v1/ne/ahead?kg=99001"} {
+		if rr := e.do("GET", p, nil, "X-Exedev-Source-Vm", "sender-a"); rr.Code != 404 || rr.Body.String() != want {
+			t.Errorf("%s: %d %s", p, rr.Code, rr.Body.String())
+		}
+	}
+	if code, _ := e.post("x", luItem("00001/a", nil)); code != 404 {
+		t.Errorf("post while off: %d", code)
+	}
+	if neLUStats() != nil {
+		t.Error("size line while off")
+	}
+	if _, err := os.Stat(neLUDir); err == nil {
+		t.Error("a store while off")
+	}
+	priv := httptest.NewRequest("GET", "/", nil)
+	priv.Header.Set(tierHeader, "private")
+	if neLUCard(priv) != "" {
+		t.Error("the private page carries the part while off")
+	}
+	luPublicSilent(t)
+}
+
+// luPublicSilent — the public docs, the page script and the public page name none of it.
+func luPublicSilent(t *testing.T) {
+	t.Helper()
+	pub := httptest.NewRequest("GET", "/", nil)
+	if neLUCard(pub) != "" {
+		t.Error("the public page carries the part")
+	}
+	docs, _ := os.ReadFile("docs/ne-change.md")
+	for name, s := range map[string]string{"llm": publicLLMText(pub), "html": publicDocsHTMLText(), "script": neGlyphScript, "change doc": string(docs)} {
+		for _, w := range []string{"ne/ahead", "Announced", "announced change", "announced land", "announced here", "land use change", "Land use change", "LANDUSE"} {
+			if strings.Contains(s, w) {
+				t.Errorf("%s says %q", name, w)
+			}
+		}
+	}
+}
+
+func TestLandUseTiers(t *testing.T) {
+	e := luTestEnv(t, true)
+	setContributorConfigForTest([]string{"contrib-token-of-another-peer"}, []string{"other"})
+	defer setContributorConfigForTest(nil, nil)
+	for _, h := range [][]string{nil, {"X-Exedev-Source-Vm", "sender-b"}, {"Authorization", "Bearer contrib-token-of-another-peer"}} {
+		if rr := e.do("GET", "/contrib"+luTestPath, nil, h...); rr.Code != 404 {
+			t.Errorf("hello for %v: %d", h, rr.Code)
+		}
+	}
+	if rr := e.do("GET", luTestPath, nil, "X-Exedev-Source-Vm", "sender-a"); rr.Code != 404 {
+		t.Errorf("the public path answers: %d", rr.Code)
+	}
+	for _, p := range []string{"/api/v1/ne/ahead?kg=99001", "/contrib/api/v1/ne/ahead?kg=99001"} {
+		if rr := e.do("GET", p, nil, "Authorization", "Bearer contrib-token-of-another-peer", tierHeader, "private"); rr.Code != 404 {
+			t.Errorf("%s: %d", p, rr.Code)
+		}
+	}
+	var hello map[string]interface{}
+	rr := e.do("GET", "/contrib"+luTestPath, nil, "X-Exedev-Source-Vm", "sender-a")
+	json.Unmarshal(rr.Body.Bytes(), &hello)
+	if rr.Code != 200 || hello["as"] != "sender-a" || hello["max_items"] != 100.0 || hello["max_bytes"] != 262144.0 || len(hello["accepts"].([]interface{})) != 2 {
+		t.Fatalf("hello %d %v", rr.Code, hello)
+	}
+	luPublicSilent(t)
+}
+
+func TestLandUseProtocol(t *testing.T) {
+	e := luTestEnv(t, true)
+	a, bad := luItem("00001/a", nil), luItem("00001/b", nil)
+	bad["title"] = "changed after the digest"
+	far := luItem("00001/c", map[string]interface{}{"lon": 2.0})
+	code, r := e.post("k1", a, bad, far, map[string]interface{}{"id": "../../x"})
+	if code != 200 || len(r.Stored) != 1 || r.Rejected["00001/b"] != "digest" || r.Rejected["00001/c"] != "position" || r.Rejected["#3"] != "id" {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if _, again := e.post("k1", a, bad, far, map[string]interface{}{"id": "../../x"}); len(again.Stored) != 1 { // the first answer, not "unchanged"
+		t.Fatalf("repeat: %+v", again)
+	}
+	if _, r = e.post("k2", a); len(r.Unchanged) != 1 {
+		t.Fatalf("same digest: %+v", r)
+	}
+	disk, _ := os.ReadFile(filepath.Join(neLUDir, "00001.jsonl"))
+	if !strings.Contains(string(disk), "00001/a") || strings.Contains(string(disk), "invented-kind") {
+		t.Fatalf("on disk: %s", disk)
+	}
+	neLU = &neLUStoreT{} // a restart
+	if l, err := neLU.all(); err != nil || len(l) != 1 || l[0].Title != "Invented <title> & co" {
+		t.Fatalf("after a restart: %v %v", l, err)
+	}
+	many := make([]map[string]interface{}, 101)
+	for i := range many {
+		many[i] = map[string]interface{}{"id": fmt.Sprintf("00001/%d", i), "op": "retract", "reason": "withdrawn"}
+	}
+	if code, _ = e.post("k3", many...); code != 413 {
+		t.Fatalf("101 items: %d", code)
+	}
+	if code, _ = e.post("k4", luItem("00001/big", map[string]interface{}{"title": strings.Repeat("x", 300<<10)})); code != 413 {
+		t.Fatalf("300 KB: %d", code)
+	}
+}
+
+func TestLandUseJoin(t *testing.T) {
+	e := luTestEnv(t, true)
+	area := e.area()
+	centre, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 12)
+	e.post("j1", luItem("00001/a", nil), luItem("00001/b", map[string]interface{}{"doc_date": "2026-11-20", "deadline": "2999-01-31"}),
+		luItem("00002/c", map[string]interface{}{"matter": "m2", "precision": "gemeinde", "sites": []interface{}{}}))
+	luGain(t, uint64(centre), 120, "2026-10-01T00:00:00Z", "2026-12-09T00:00:00Z")
+	j := e.ahead(area + "&sketch=1&cells=1")
+	if j["total"] != 1.0 || j["place_not_exact_n"] != 1.0 {
+		t.Fatalf("%v", j)
+	}
+	m := j["matters"].([]interface{})[0].(map[string]interface{})
+	arr, _ := m["arrived"].(map[string]interface{})
+	if m["state"] != "arrived" || m["fit"] != "strong" || m["documents_n"] != 2.0 || m["first_document"] != "2026-10-10" || m["place_from"] != "live cadastre" || arr["building_gain_m2"] != 120.0 {
+		t.Fatalf("%v", m)
+	}
+	if l := arr["lag_days"].([]interface{}); l[0] != 0.0 || l[1] != 60.0 {
+		t.Fatalf("lag %v", l)
+	}
+	// 50 × 50 m: the shares add up to the plot
+	if a := m["sites_area_m2"].(float64); math.Abs(a-2500) > 75 {
+		t.Fatalf("plot area by shares %v", a)
+	}
+	c := m["cells"].(map[string]interface{})
+	if len(c["ids"].([]interface{})) != len(c["share"].([]interface{})) || len(c["ids"].([]interface{})) < 8 {
+		t.Fatalf("cells %v", c)
+	}
+	if s := m["sketch"].(map[string]interface{}); len(s["announced"].([]interface{})) == 0 || len(s["confirmed"].([]interface{})) != 1 {
+		t.Fatalf("sketch %v", s)
+	}
+	if b, _ := json.Marshal(j); strings.Contains(string(b), "99001/1/1") || strings.Contains(string(b), "applicant") {
+		t.Fatal("the answer carries a plot's number or an applicant")
+	}
+	// seen before the first document, or too small, or only a candidate: not arrived
+	for _, x := range []func(){
+		func() { luGain(t, uint64(centre), 120, "2026-09-01T00:00:00Z", "2026-10-05T00:00:00Z") },
+		func() { luGain(t, uint64(centre), 5, "2026-10-01T00:00:00Z", "2026-12-09T00:00:00Z") },
+		func() { luGain(t, uint64(centre), -120, "2026-10-01T00:00:00Z", "2026-12-09T00:00:00Z") },
+	} {
+		if x(); e.ahead(area)["by_state"].(map[string]interface{})["next_date"] != 1.0 {
+			t.Fatalf("%v", e.ahead(area)["by_state"])
+		}
+	}
+	// a removal arrives as a loss
+	e.post("j2", luItem("00001/a", map[string]interface{}{"change": "remove"}), map[string]interface{}{"id": "00001/b", "op": "retract", "reason": "withdrawn"})
+	if e.ahead(area)["by_state"].(map[string]interface{})["arrived"] != 1.0 {
+		t.Fatalf("removal: %v", e.ahead(area))
+	}
+	// the live plot shrank since: said, and weak or strong by what is there now
+	e.plot.Store(12)
+	neLUPlace = &neLUPlaceT{}
+	if m = e.ahead(area)["matters"].([]interface{})[0].(map[string]interface{}); m["plot"] != "smaller now than announced" {
+		t.Fatalf("shrunk: %v", m)
+	}
+	if rr := e.do("GET", "/k/api/v1/ne/ahead?adm=at", nil); rr.Code != 400 {
+		t.Fatalf("the whole country: %d", rr.Code)
+	}
+}
+
+// The sender's cells answer at once, in the columns of the NE rows; the live plot takes over.
+func TestLandUseSentCells(t *testing.T) {
+	e := luTestEnv(t, true)
+	area := e.area()
+	c, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 12)
+	site := map[string]interface{}{"lon": luLon, "lat": luLat, "area_m2": 200, "exact": true, "cells": []string{c.String()}, "share": []int{128}}
+	e.post("s1", luItem("00001/a", map[string]interface{}{"sites": []interface{}{site}}))
+	luGain(t, uint64(c), 120, "2026-10-01T00:00:00Z", "2026-12-09T00:00:00Z")
+	neLUPlace.mu.Lock()
+	neLUPlace.workers = 2 // the live side is held up
+	neLUPlace.mu.Unlock()
+	var j map[string]interface{}
+	for i := 0; i < 40 && j["matters"] == nil; i++ {
+		json.Unmarshal(e.do("GET", "/k/api/v1/ne/ahead?"+area, nil).Body.Bytes(), &j)
+	}
+	m := j["matters"].([]interface{})[0].(map[string]interface{})
+	if j["pending"] != true || j["places_refreshing"] != 1.0 || m["state"] != "arrived" || !strings.HasPrefix(m["place_from"].(string), "sender") || m["cells_n"] != 1.0 {
+		t.Fatalf("%v", j)
+	}
+	neLUPlace.mu.Lock()
+	neLUPlace.workers = 0
+	neLUPlace.mu.Unlock()
+	if m = e.ahead(area)["matters"].([]interface{})[0].(map[string]interface{}); m["place_from"] != "live cadastre" || m["cells_n"].(float64) < 5 {
+		t.Fatalf("%v", m)
+	}
+	b, err := json.Marshal(neLUSite{Cells: []h3.Cell{c}, Share: neLUU8s{128}})
+	if want := `"cells":["` + c.String() + `"],"share":[128]`; err != nil || !strings.Contains(string(b), want) {
+		t.Fatalf("stored form %s", b)
+	}
+}
+
+// A deletion takes the item, the files, the extent, a read under way and the remembered answers.
+func TestLandUseDeletion(t *testing.T) {
+	e := luTestEnv(t, true)
+	area := e.area()
+	e.post("d1", luItem("00001/a", nil))
+	if e.ahead(area)["total"] != 1.0 || neLUPlace.stats()["extents"] != 1 {
+		t.Fatal("not there to begin with")
+	}
+	if _, r := e.post("d2", map[string]interface{}{"id": "00001/a", "op": "retract", "reason": "removed"}); len(r.Retracted) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	if j := e.ahead(area); j["total"] != 0.0 || j["place_not_exact_n"] != 0.0 {
+		t.Fatalf("still answered: %v", j)
+	}
+	if st := neLUPlace.stats(); st["extents"] != 0 || st["cells"] != 0 || st["tiles"] != 0 || st["queued"] != 0 {
+		t.Fatalf("places: %v", st)
+	}
+	if fs, _ := os.ReadDir(neLUDir); len(fs) != 0 {
+		t.Fatalf("files left: %v", fs)
+	}
+	for _, x := range neLU.idem {
+		if strings.Contains(string(x.out), "stored\":[\"00001/a") {
+			t.Fatal("a remembered answer names it as stored")
+		}
+	}
+	neAreaMu.Lock()
+	for k, a := range neAreaKept {
+		if s := fmt.Sprintf("%v", a.ans.out); strings.Contains(s, "Invented") {
+			t.Errorf("kept flight %s holds it", k)
+		}
+	}
+	neAreaMu.Unlock()
+	// a neighbour in the same file stays
+	e.post("d3", luItem("00001/a", nil), luItem("00001/b", map[string]interface{}{"matter": "m2", "title": "The other one"}))
+	e.post("d4", map[string]interface{}{"id": "00001/a", "op": "retract", "reason": "removed"})
+	b, _ := os.ReadFile(filepath.Join(neLUDir, "00001.jsonl"))
+	if strings.Contains(string(b), "00001/a") || !strings.Contains(string(b), "The other one") {
+		t.Fatalf("file: %s", b)
+	}
+	// forgotten while its plot is being read: the result is dropped
+	k := neLUPtOf(luLon+0.0001, luLat)
+	neLUPlace.get([]neLUPt{k})
+	neLUPlace.forget([]neLUPt{k})
+	for i := 0; i < 100; i++ {
+		neLUPlace.mu.Lock()
+		w := neLUPlace.workers
+		neLUPlace.mu.Unlock()
+		if w == 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if neLUPlace.ext[k] != nil {
+		t.Fatal("a read under way brought it back")
+	}
+}
+
+// The table reads the digest before the sighting from the derived file and from the log alike.
+func TestNEChgPrev(t *testing.T) {
+	chgTestEnv(t)
+	at12, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 12)
+	chunk := h3Parent(uint64(at12), 10)
+	kids, _ := h3.Cell(chunk).Children(12)
+	ids := make([]uint64, 0, 49)
+	for _, k := range kids {
+		ids = append(ids, uint64(k))
+	}
+	sortU64(ids)
+	for i, at := range []string{"2026-10-01T08:00:00Z", "2026-11-05T08:00:00Z"} {
+		var b []byte
+		for _, id := range ids {
+			r := make([]byte, neLURowBytes)
+			binary.LittleEndian.PutUint64(r, id)
+			r[8], r[15] = 255, 255
+			if i == 1 && id == uint64(at12) {
+				r[12], r[15] = 60, 195
+			}
+			b = append(b, r...)
+		}
+		ap := neAPDigest(b)
+		if err := neChangeAppend("99001", neChunkVersion{Observer: "obs-a", Source: "bevdirect-0.4.0", At: at}, []neChangeItem{{Chunk: neCellHex(chunk), Digest: ap, AP: ap, Rows: b}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Remove(neFilePath("99001", neChangeDerived))
+	a, _, _ := neChgOfKG("99001")
+	neChangeSummaryOf("99001")
+	b, _, _ := neChgOfKG("99001")
+	if len(a) != 1 || len(b) != 1 || a[0] != b[0] || neChgStamp(a[0].prev) != "2026-10-01T08:00:00Z" || neChgStamp(a[0].first) != "2026-11-05T08:00:00Z" || a[0].cand[0] <= 0 {
+		t.Fatalf("log %+v\nfile %+v", a, b)
+	}
+}

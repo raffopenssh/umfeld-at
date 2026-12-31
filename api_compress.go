@@ -304,6 +304,7 @@ func cacheablePath(p string) bool {
 		p == "/api/v1/trees/report",                     // relay, live answers (api_tree_report.go)
 		strings.HasPrefix(p, "/api/v1/ne/glyph/upload"), // a reader's own outline: private, never cached (ne_glyph_upload.go)
 		p == "/api/v1/ne/glyph/offline",                 // gate + ledger, never cached (ne_glyph_offline.go)
+		p == neAheadPath,                                // answers on data that may be withdrawn at any time (api_ne_ahead.go)
 		p == "/api/v1/ne/revisit",                       // live revisit hints for peers (api_ne_revisit.go)
 		p == "/api/v1/ne/glyph/soak.js":                 // test driver: must see the current build (docs/ne-glyph.md §soak)
 		return false

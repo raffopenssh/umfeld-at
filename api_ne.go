@@ -233,6 +233,9 @@ func handleNE(w http.ResponseWriter, r *http.Request) {
 	case "changes":
 		handleNEChanges(w, r) // runs of changed cells in or near an area (api_ne_changes.go)
 		return
+	case "ahead":
+		handleNEAhead(w, r) // private tier, off by default (api_ne_ahead.go)
+		return
 	case "where":
 		handleNEWhere(w, r) // the ?dbg WHERE panel as an endpoint (ne_where.go)
 		return

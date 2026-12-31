@@ -119,6 +119,9 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"ne_als_gate":           NEAlsGateStats(),      // ne_als_gate.go: re-flown res-10 cells from the lidar peer (one snapshot)
 			"ne_glyph_dif":          NEGlyphDifStats(),     // ne_glyph_dif.go: lidar epoch per KG from the lidar peer (one table, 24 h)
 		}
+		if s := neLUStats(); s != nil { // only while switched on (ne_landuse.go)
+			out["ne_landuse"] = s
+		}
 		if globalSearchIndex != nil {
 			s := globalSearchIndex.DB().Stats()
 			out["db"] = map[string]interface{}{
