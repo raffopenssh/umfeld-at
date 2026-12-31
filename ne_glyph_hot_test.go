@@ -116,6 +116,12 @@ assert.ok(/^M96\.80 100\.00Q/.test(hotSpike(100,100,3.2,40))&&/100\.00 60\.00Q/.
 var T=tnFold([[0,0,'A'],[2,0,'A'],[100,100,'B'],[1,1,'C'],[1,1,'C'],[1,1,'C']]);assert.deepStrictEqual(T.map(function(p){return p.n+p.w}),['C3','A2','B1']);assert.strictEqual(T[1].x,1);
 assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9).map(function(p){return p.n}),['C','B'],'A lies under C');assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9,[[90,90,110,110]]).map(function(p){return p.n}),['C']);assert.strictEqual(tnPick(T,-50,-50,200,200,1,0).length,0);
 assert.deepStrictEqual(tnPick(T,-50,-50,200,200,1,9,null,function(p){return p.n!=='C'}).map(function(p){return p.n}),['A','B'],'outside the selection: no name, and no room taken');
+var V=[0,0,1000,1000],pt=function(w,m,must,x,tip){return lblPut(x||500,tip||400,tip?tip+50:450,100,10,true,5,V,w,m,must)};
+var a0=pt([],[]);assert.ok(a0.x===500&&a0.y===395,'over its tip');var a1=pt([],[[455,380,460,392]]);assert.ok(a1&&a1.x!==500&&!lbHit(a1.B,[[455,380,460,392]]),'aside of another spike');
+a1=pt([],[[300,300,700,396]]);assert.ok(a1.a==='start'&&a1.x>500&&a1.x<510&&!a1.c,'flush beside its needle');
+a1=pt([],[[300,300,700,396],[520,380,530,450]]);assert.ok(a1.a==='end'&&a1.x<500&&a1.x>490,'the other side');assert.strictEqual(pt([],[[0,0,1000,1000]]),null);
+a1=pt([],[[0,0,498,1000],[502,0,1000,1000],[499,396,501,450]],true);assert.ok(a1&&a1.c>0,'the headline stands, what is under it waits');assert.ok(Math.abs((a1.B[0]+a1.B[2])/2-500)<=60&&a1.B[3]>=390,'at its spike');assert.strictEqual(pt([[0,0,1000,1000]],[],true),null,'words never on words');
+assert.ok(lbCov([0,0,10,10],[[1,0,2,40]],10)>lbCov([0,0,10,10],[[1,0,2,10],[3,0,4,10],[5,0,6,10]],10),'three small ones rather than a tall one');
 var big={edge:17,x:[],y:[],n:[]},fine={edge:6.4,x:[],y:[],n:[]};for(var i=0;i<HOT_N+5;i++){fine.x.push(i%50);fine.y.push(i/50|0);fine.n.push(1)}big.x=[1];big.y=[1];big.n=[HOT_N+5];
 assert.strictEqual(hotPlan([big,fine],3,0,0,100,100).li,0,'too many marks: the coarser level');
 var NM={'80301':'Dornbirn','80207':'Bregenz','803':'Dornbirn','802':'Bregenz','8':'Vorarlberg','7':'Tirol'},nf=function(k){return NM[k]||''},rep=function(c,n){var o=[];while(n--)o.push(c);return o};

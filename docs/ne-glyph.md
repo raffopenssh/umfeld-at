@@ -1852,6 +1852,12 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
   stand. Levels res 5…9 group WHOLE stands by the hexagon of their key and put the mark at the centroid;
   a cell-exact list (≤ `neHotStandMax` ids) ends in the stands themselves (`stand:true`). A sample keeps a
   plain res-10 grouping.
+- **One painter, one look** (2026-12-31, `hotMarks`; the change spikes use it too): a needle open at the foot, its fill
+  thinning towards the ground, with a breath of the page around it. The relief adds the lit north-west flank and the
+  shade to the south-east, nothing else changes with it. **Ink = the dot it stands on**, in few steps: over the height
+  mosaic rust · blue · teal (`hmSpk`), over the heights three steps of the ramp by the hexagon's p90 (`hotCol`), else
+  the accent. The change spikes always wear the change dot's hue, one depth darker. Data that lands after the first
+  paint repaints them (`hot.wi`, called from `troPaint`).
 - **Look**: spires only — no hexagon under them (it read as a size). Height = cells^0.7 against the
   fullest place of the LEVEL (a pan never rescales), accent colour. The floor is the map: for a tree
   filter `;spots` switches the tree sheet on (and off again if it brought it); the marks bring **no
@@ -1930,7 +1936,12 @@ piece of confirmed change ≥ 50 res-12 cells (≈ 1.5 ha) whose cells went to a
 (their gain ≥ 10 % of the cell and the cell's largest; structure counts as built; forest, grassland, alpine,
 water and arable never spike). The label's area is the m² that changed use, not cells × cell size — big land conversion projects, visible from the national
 view. Height = cells of the piece inside the strip's window, so spikes grow while the strip plays. Labels reuse
-the spots' naming (`hotName`/`hotAdm`/toponyms): place, then area `→ group`. The spike is screen-constant at every
+the spots' naming (`hotName`/`hotAdm`/toponyms): place, then area `→ group`. Look, size and air are the stands' spikes' (`hotMarks`, `hotFine`, `hotThin` × `CS_AIR`): where feet would touch,
+the larger piece stands and the others come with the zoom; the strip's count is of all of them. Labels of both layers share one
+rule (`lblPut`): always AT their spike — over the tip, or flush beside the needle — clear of every spike and word of both
+layers and of the corner chip; a name without such a place is left out and the next one tried. The headline drops its
+Gemeinde first; where nothing is free it takes the cheapest place and the small spikes under it are not drawn until the
+zoom parts them (`lbUnder`; counts unchanged). The spike is screen-constant at every
 zoom: close in it stands on the piece it names (a tap zooms only while the piece is narrower than `CS_OUT` px).
 Over the photo and closer than LOD 1 (`.z-nr`) the change sheet steps back (.77 at the default photo opacity,
 .55 at 1) so the ground under a piece shows. A KG and Gemeinde that differ only in spelling are named once (`hotAdmOf`). Data: ~1.7 KB in the page (`data-cs` on
