@@ -182,7 +182,8 @@ func (b *neFidxBin) hmLay(wait time.Duration) *neHMCols {
 	return c
 }
 
-// neHMWarm — ask for the blocks under a lon/lat box and wait up to `wait` for them; false = one is missing.
+// neHMWarm — ask for the blocks under a lon/lat box and wait up to `wait` for them; false = one is missing
+// or of another generation than the tables.
 func neHMWarm(w, s, e, n float64, wait time.Duration) bool {
 	a, z := neHMBlockOf(w, s), neHMBlockOf(e, n)
 	var wg sync.WaitGroup
@@ -192,7 +193,7 @@ func neHMWarm(w, s, e, n float64, wait time.Duration) bool {
 			wg.Add(1)
 			go func(bi, bj int) {
 				defer wg.Done()
-				if neHMBlockGet(bi, bj, wait) == nil {
+				if b := neHMBlockGet(bi, bj, wait); b == nil || !b.current(neHMGet()) {
 					miss.Store(true)
 				}
 			}(bi, bj)

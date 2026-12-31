@@ -741,6 +741,12 @@ func (b *neHMBlock) fresh(t *neHMNat) bool {
 	return t == nil || b.nat == t && b.gen == t.Gen || time.Since(b.at) < 2*time.Minute
 }
 
+// current — of the generation of the tables at hand. Any other block is shown while the new one is on its way, but
+// what is made from it counts as unfinished: pictures and figures are kept under the tables' generation.
+func (b *neHMBlock) current(t *neHMNat) bool {
+	return t == nil || b.gen == t.Gen || b.gen == "" && len(b.ids) == 0
+}
+
 // neHMBlockGet — the block's cells; nil = not at hand within wait.
 func neHMBlockGet(bi, bj int, wait time.Duration) *neHMBlock {
 	if !neTrsInAustria(bi, bj) {
@@ -968,15 +974,16 @@ func neHMBlockOf(lon, lat float64) [2]int {
 	return [2]int{int(math.Floor(lon/0.1 + 1e-9)), int(math.Floor(lat/0.1 + 1e-9))}
 }
 
-// neHMCell — the mosaic at a res-11 or finer cell. coarse = its block is not at hand: the res-10 value stands in.
+// neHMCell — the mosaic at a res-11 or finer cell. coarse = not final: its block is not at hand and the res-10 value
+// stands in, or the block is still of another generation.
 func neHMCell(id uint64, wait time.Duration) (r neHMRow, coarse bool) {
 	p := neH3ParentFast(id, 11)
 	k := neHMBlockOf(neCellCentre(p))
 	if b := neHMBlockGet(k[0], k[1], wait); b != nil {
 		if q := b.find(p); q >= 0 {
-			return b.row(q), false
+			return b.row(q), !b.current(neHMGet())
 		}
-		return neHMRow{elev: math.NaN()}, false
+		return neHMRow{elev: math.NaN()}, !b.current(neHMGet())
 	}
 	return neHMGet().at(neH3ParentFast(id, 10)), true
 }
