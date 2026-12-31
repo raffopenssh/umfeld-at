@@ -5,9 +5,9 @@
 // status.ready and status.complete are both true. `qgis_uri` is a whole QGIS
 // XYZ source (WebP, z 12–16, tilePixelRatio 2) and is written into the project
 // as it stands: it carries the tileset version, so a project made after a
-// rebuild has the new address and an old file goes on with its old one. QGIS
-// asks the peer directly, no relay and no copy here: the peer's traffic is
-// metered.
+// rebuild has the new address. The project takes its zoom range and pixel ratio
+// from it; the address becomes our own relay (ne_mvt_ground.go), so these tiles
+// are asked and counted under the caller's key like every other layer's.
 //
 // The picture: grey, flat ground 180, made to be multiplied. The page lifts
 // 180 to white before it multiplies (relBake); here the layer's own brightness
@@ -98,6 +98,9 @@ func neReliefMParse(b []byte) (in neReliefMInfo, live bool) {
 	}
 	if len(j.WebP) > 0 && len(j.WebP[0]) < 500 && (strings.HasPrefix(j.WebP[0], "https://") || strings.HasPrefix(j.WebP[0], "http://")) {
 		in.webp = j.WebP[0]
+	}
+	if u := in.webp; !strings.Contains(u, "{z}") || !strings.Contains(u, "{x}") || !strings.Contains(u, "{y}") {
+		return neReliefMInfo{}, false // nothing to relay
 	}
 	return in, true
 }

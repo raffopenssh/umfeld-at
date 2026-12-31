@@ -3,6 +3,7 @@
 // layer of the map and an anonymous reader still talks to one host:
 //
 //	GET /api/v1/ne/mvt/{height|slope|traces}/{z}/{x}/{y}.png   the ground as numbers and classes (ne_mvt_dem.go)
+//	GET /api/v1/ne/mvt/ground/{relief|slope|traces|height}/{z}/{x}/{y}.webp   the same peer's 512 px sheets, relayed (ne_mvt_ground.go)
 //	GET /api/v1/ne/mvt/relief/{z}/{x}/{y}.png        the observed-layer peer's hillshade, relayed (z 10–17)
 //	GET /api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf         tree apices as points, layer "trees" (z 14 only; ht=lo..hi, f=<cell filter>)
 //	GET /api/v1/ne/mvt/pic/{declared|observed|sub|subc|dif|difraw|roads|trees|treesh|mosaic|flt}/{z}/{x}/{y}.png
@@ -44,6 +45,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -88,7 +90,7 @@ func NELayerStats() map[string]interface{} {
 	m["marks"] = NEMarksStats()
 	neReliefVer.Lock()
 	m["relief_version"] = neReliefVer.v
-	m["relief_alpha_binary"] = strings.HasPrefix(neReliefVer.alpha, "binary")
+	m["relief_alpha_binary"] = neReliefCut(neReliefVer.alpha)
 	neReliefVer.Unlock()
 	m["relief_1m"] = NEReliefMStats()
 	return m
@@ -121,6 +123,12 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 	switch {
 	case (kind == "relief" || kind == "height" || kind == "slope" || kind == "traces" || kind == "trees" || kind == "spots" || kind == "places") && len(p) == 4:
 		p = p[1:]
+	case kind == "ground" && len(p) == 5:
+		view, p = p[1], p[2:]
+		if !slices.Contains(neGroundSets, view) {
+			apiError(w, "mvt/ground/{relief|slope|traces|height}/{z}/{x}/{y}.webp", 404)
+			return true
+		}
 	case kind == "pic" && len(p) == 5:
 		view, p = p[1], p[2:]
 		if view != "sub" && view != "subc" && view != "roads" && view != "declared" && view != "observed" && view != "trees" && view != "treesh" && view != "mosaic" && view != "flt" && view != "dif" && view != "difraw" {
@@ -148,6 +156,8 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		lo, hi = neDemMinZ, neDemMaxZ
 	case "traces":
 		lo, hi = neDemMinZ, neTracesMaxZ
+	case "ground":
+		lo, hi = neDemMinZ, 17
 	case "trees":
 		lo, hi = neLayerTreesMinZ(r.URL.Query().Get("ht"), r.URL.Query().Get("f")), neLayerTreesZ
 	case "spots":
@@ -190,6 +200,31 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		}
 		body, err = neLayerRelief(z, x, y, r.URL.Query().Get("raw") == "1")
 		neLayerServed[0].Add(1)
+	case "ground": // ne_mvt_ground.go
+		in, live := neGroundNow(view)
+		if !live { // not offered (yet, or for now)
+			w.Header().Set("Cache-Control", "public, max-age=300")
+			w.WriteHeader(http.StatusNoContent)
+			exportAccountFor(r, 0)
+			return true
+		}
+		ctype, cache = "image/webp", "public, max-age=300"
+		if v := in.ver(); v != "" {
+			if r.URL.Query().Get("v") == v {
+				cache = "public, max-age=31536000, immutable"
+			}
+			et := `"gnd-` + view + "-" + neETagWord(v) + `"`
+			w.Header().Set("X-Tileset-Version", neETagWord(v))
+			w.Header().Set("ETag", et)
+			if strings.Contains(r.Header.Get("If-None-Match"), et) {
+				w.Header().Set("Cache-Control", cache)
+				w.WriteHeader(http.StatusNotModified)
+				exportAccountFor(r, 0)
+				return true
+			}
+		}
+		body, err = neGroundTile(view, in, z, x, y)
+		neLayerServed[8].Add(1)
 	case "height", "slope", "traces": // ne_mvt_dem.go
 		ctype, cache = "image/png", "public, max-age=604800"
 		et := `"` + neDemETag + `"`
@@ -261,6 +296,7 @@ func handleNEMVTLayer(w http.ResponseWriter, r *http.Request, rest string) bool 
 		if err != errBusy {
 			neLayerPeerErr.Add(1)
 		}
+		w.Header().Del("ETag")
 		w.Header().Set("Retry-After", "5")
 		w.Header().Set("Cache-Control", "no-store")
 		apiError(w, "layer tile unavailable — retry in a few seconds", http.StatusServiceUnavailable)
@@ -403,11 +439,27 @@ const (
 	neReliefPoll         = time.Hour
 )
 
+// neReliefCut — the TileJSON says the alpha IS the border: "binary…", or "0 or 255…" as the newer sets put it (the page: relCut).
+func neReliefCut(a string) bool {
+	return strings.HasPrefix(a, "binary") || strings.HasPrefix(a, "0 or 255")
+}
+
+// neETagWord — a version as a header may carry it.
+func neETagWord(v string) string {
+	return strings.Map(func(r rune) rune {
+		if r > ' ' && r < 0x7f && r != '"' {
+			return r
+		}
+		return '-'
+	}, v)
+}
+
 var neReliefVer struct {
 	sync.Mutex
 	v     string
 	attr  string
 	alpha string
+	four  bool // lit from four sides: neReliefFour
 	asked time.Time
 }
 
@@ -420,6 +472,17 @@ func neReliefAttribution() string {
 		return neReliefAttrFloor
 	}
 	return neReliefVer.attr
+}
+
+// neReliefGain — what the coarse sheet's weight is multiplied by.
+func neReliefGain() float64 {
+	neReliefVersion()
+	neReliefVer.Lock()
+	defer neReliefVer.Unlock()
+	if neReliefVer.four {
+		return neReliefFour
+	}
+	return 1
 }
 
 func neReliefVersion() string {
@@ -443,6 +506,9 @@ func neReliefVersion() string {
 		Version     string `json:"version"`
 		Attribution string `json:"attribution"`
 		Alpha       string `json:"alpha"`
+		Encoding    struct {
+			Light json.RawMessage `json:"light"`
+		} `json:"encoding"`
 	}
 	if err != nil || code != 200 || json.Unmarshal(b, &tj) != nil || tj.Version == "" || len(tj.Version) > 64 {
 		return v
@@ -452,8 +518,9 @@ func neReliefVersion() string {
 	if tj.Attribution != "" && len(tj.Attribution) <= 300 {
 		neReliefVer.attr = tj.Attribution
 	}
+	neReliefVer.four = strings.Contains(string(tj.Encoding.Light), "azimuths")
 	if a := tj.Alpha; a != neReliefVer.alpha {
-		if !strings.HasPrefix(a, "binary") {
+		if !neReliefCut(a) {
 			log.Printf("relief: TileJSON alpha is no longer binary (%.80q) — relayed tiles are NOT border-clipped", a)
 		}
 		neReliefVer.alpha = a

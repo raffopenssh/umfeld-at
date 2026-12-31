@@ -48,7 +48,7 @@ func TestReliefMProject(t *testing.T) {
 		return x
 	}
 	js := func(ready, complete, v string) string {
-		return `{"attribution":"BEV & more","qgis_uri":"type=xyz&url=https://p.example/m/{z}/{x}/{y}.webp?v%3D` + v + `&zmin=12&zmax=16&tilePixelRatio=2","status":{"ready":` + ready + `,"complete":` + complete + `}}`
+		return `{"attribution":"BEV & more","tiles_webp":["https://p.example/m/{z}/{x}/{y}.webp?v=` + v + `"],"qgis_uri":"type=xyz&url=https://p.example/m/{z}/{x}/{y}.webp?v%3D` + v + `&zmin=12&zmax=16&tilePixelRatio=2","status":{"ready":` + ready + `,"complete":` + complete + `}}`
 	}
 	off := make1()
 	for _, s := range [][2]string{{"true", "false"}, {"false", "true"}, {`"true"`, "true"}} {
@@ -62,10 +62,16 @@ func TestReliefMProject(t *testing.T) {
 	}
 	doc = js("true", "true", "1")
 	x := make1()
-	for _, w := range []string{"type=xyz&amp;url=https://p.example/m/{z}/{x}/{y}.webp?v%3D1&amp;zmin=12&amp;zmax=16&amp;tilePixelRatio=2", "BEV &amp; more", `maxScale="1" minScale="100000"`, `maxScale="100000" minScale="100000000"`, `<brightnesscontrast brightness="54" contrast="19"`, "<blendMode>6</blendMode>"} {
+	for _, w := range []string{"type=xyz&amp;url=https://umfeld.example/api/v1/ne/mvt/ground/relief/{z}/{x}/{y}.webp?v%3D1&amp;zmin=12&amp;zmax=16&amp;tilePixelRatio=2", "BEV &amp; more", `maxScale="1" minScale="100000"`, `maxScale="100000" minScale="100000000"`, `<brightnesscontrast brightness="54" contrast="19"`, "<blendMode>6</blendMode>"} {
 		if !strings.Contains(x, w) {
 			t.Errorf("missing %s", w)
 		}
+	}
+	if strings.Contains(x, "p.example") {
+		t.Error("the project must name our relay, never the peer: its tiles are counted under the caller's key")
+	}
+	if x, _ = neQGSProject(neQGSSpec{base: "https://umfeld.example", box: [4]float64{14.6, 47.5, 14.7, 47.6}, name: "x", share: "#full;relief", lt: "lt-abc"}); !strings.Contains(x, "ground/relief/{z}/{x}/{y}.webp?v%3D1%26lt%3Dlt-abc") {
+		t.Error("the relay's address must carry the link token")
 	}
 	doc = js("true", "true", "2")
 	if x = make1(); !strings.Contains(x, "v%3D2") || strings.Contains(x, "v%3D1&") {

@@ -118,7 +118,7 @@ func neWhereParseShare(raw string) neWhereView {
 			} else if strings.EqualFold(val, "chg") {
 				v.Flags = append(v.Flags, "change")
 			}
-		case k == "diff" || k == "ortho" || k == "roads" || k == "trees" || k == "relief": // trees=h: the height colours (ne_glyph_th.go), trees=m: the height mosaic (ne_glyph_hm.go)
+		case k == "diff" || k == "ortho" || k == "roads" || k == "trees" || k == "relief" || k == "dec" || k == "obs": // trees=h: the height colours (ne_glyph_th.go), trees=m: the height mosaic (ne_glyph_hm.go)
 			v.Flags = append(v.Flags, k+"="+val)
 		case k == "spots" && val == "at": // the spikes over all of Austria (ne_glyph_hot_at.go)
 			v.Flags = append(v.Flags, "spots=at")

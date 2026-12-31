@@ -408,7 +408,7 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
   2 Picture = one PROFILE × any OVERLAYS (same data, one picture). Profile (what fills every cell, exactly one):
     "declared" (ink depth) or "observed" (observed > 0 → teal, same depth ramp; layer {OBS_NAME} posts) — a
     radio pair under the figure, the active word takes its colour, a dot-loader trails it while its tiles load,
-    key v flips. Overlays (marks on top, each independent, any combination, on either profile): "change"
+    key v flips; hold a word (or Shift V) for its opacity, auto or by hand. Overlays (marks on top, each independent, any combination, on either profile): "change"
     (change_cells > 0 → vermilion dot, larger = more cells; candidate-only cells are hollow rings; pulse icon, key c), subsidy
     (tractor, key s), trees (key t), relief (key r), photo (lucide earth, key o) — five same-sized icons after the pair, pressed = coloured + underlined, pulsing
     while their tiles load; a toggle never changes the profile and never moves the view. Every layer holds at
@@ -430,7 +430,8 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     (GET {OBS_WEB}/tiles/hillshade/{z}/{x}/{y}.png, 25 m DTM; alpha = inside Austria and terrain available; attribution = its TileJSON "attribution": BEV ALS DTM CC BY 4.0, border © OpenStreetMap contributors ODbL) blended faintly over the
     cells under full res, full weight at the coarse tiles and fading out by 300× where the 25 m cells would only show
     their seams; legend adds the source line. Any view, no data of ours. Close in, once {OBS_NAME} offers it, the browser takes the
-    hillshade of the 1 m terrain model instead ({OBS_WEB}/tiles/hillshade-1m.json), as AVIF or WebP; a QGIS project then has it from 1:100,000 in.
+    hillshade of the 1 m terrain model instead ({OBS_WEB}/tiles/hillshade-1m.json), as AVIF or WebP; a QGIS project then has it from 1:100,000 in, relayed under the
+    caller's key: GET /api/v1/ne/mvt/ground/{relief|slope|traces|height}/{z}/{x}/{y}.webp (512 px, 204 = no ground there or not offered yet).
     Photo (view-bar earth icon, ;ortho[=op] in the link, key o): basemap.at's orthophoto WMTS
     (GET https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg, CC BY 4.0 'basemap.at',
     fetched by the browser) laid UNDER the base at the near tiles (≥110×, LOD 0/1); the layer's weight is the reader's
@@ -602,6 +603,8 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
       ;relief=bare|traces|slope|height[:0.1–1]   the ground alone, small forms (tracks, banks, ditches: signs, not
                           findings), slope classes, or height in colours stretched to the view; the number is the strength
       ;subsidy            INVEKOS subsidy claims (any zoom, any profile; the vs-previous-year variant with ;change)
+      ;dec=0–1 ;obs=0–1   opacity of the declared / observed land use by hand; without them the map sets it (steps back
+                          for photo, relief, marks). Over relief=bare|traces|slope|height the land use then lies on top
       ;ortho[=0.1–1]      basemap.at orthophoto under the near tiles (≥110×, any profile), weight .5 unless given
       ;roads[=0.1–1]      OSM roads + rail over the near tiles (≥110×, any profile, any overlay), weight .7 unless given
       ;f=<expr>           filter: veil the cells not matching <expr> (canonical form of /api/v1/ne/filter's f=; near

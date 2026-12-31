@@ -260,10 +260,12 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   marks. Bare ground has fixed contrast here, the page sets it by the view.
   Once {OBS_NAME} offers its hillshade of the **1 m terrain model** the project holds two layers that hand over at
   1:100,000: *Terrain relief · 1 m, close in* and *Terrain relief · 25 m, far out*. The 1 m tiles (WebP, 512 px,
-  zoom 12–16, light from four sides) come from {OBS_NAME} directly, with the source string and the attribution it
-  publishes in `{OBS_WEB}/tiles/hillshade-1m.json` (`qgis_uri`, `attribution`). Flat ground is grey 180 there: the layer's
-  brightness (54) and contrast (19) lift it to white, then it is *multiplied*, the same shading as on the page. The
-  address holds the version of the tileset; after a rebuild export the project again.
+  zoom 12–16, light from four sides) are {OBS_NAME}'s, relayed like the 25 m ones under your key or link token
+  (`mvt/ground/relief/{z}/{x}/{y}.webp?v=<version>`; one unit per tile). Flat ground is grey 180 there: the layer's
+  brightness (54) and contrast (19) lift it to white, then it is *multiplied*, the same shading as on the page.
+  *Slope* and *Terrain traces* get a 1 m layer the same way (`mvt/ground/slope`, `mvt/ground/traces`), *Height* reads
+  `mvt/ground/height` (zoom 7–13), each from the day {OBS_NAME} has the whole country. No tile there = 204. With the current `v=` a tile
+  is good for a year, without it for five minutes; a project made before a rebuild goes on with the new tiles.
 - **Cells · click for details** — the live vector-tile layer
   (`mvt/{z}/{x}/{y}.pbf`, zoom 9–15, the filter `?f=` in the URL). **The layer
   for the identify tool ⓘ**: click a hexagon, every attribute. It also draws
@@ -338,7 +340,8 @@ basemaps (basemap.at, OpenStreetMap) are asked directly. Top to bottom:
   page's own cell picture (`mvt/pic/observed|declared/{z}/{x}/{y}.png`, zoom
   11–16; zoom 11 is zoom 12 halved): dominant group, shade = its share, the second group as an inner
   hexagon from 25 %. Opacities are the page's for the state of the link
-  (profile, photo, subsidy).
+  (profile, photo, subsidy); a weight set by hand (`;dec=0.4`, `;obs=0.6`) is taken as it is, and a covering relief
+  mode then lies under the land use.
 - **Aerial photo** — basemap.at's aerial image (CC BY 4.0; on with `;ortho`,
   opacity from `;ortho=<0.1–1>`).
 - **Base map (OpenStreetMap)** — desaturated, on where the sheets above it are opaque: off with the photo and under the

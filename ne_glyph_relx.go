@@ -68,7 +68,7 @@ func neGlyphRelXConst() string {
 	a, _ := json.Marshal(sl)
 	h, _ := json.Marshal(ht)
 	d, _ := json.Marshal(neReliefModes)
-	return fmt.Sprintf("var RX_SL=%s,RX_HT=%s,RX_D=%s,RX_WM=%g,RX_WC=%g;", a, h, d, neReliefColM, neReliefCol25)
+	return fmt.Sprintf("var RX_SL=%s,RX_HT=%s,RX_D=%s,RX_WM=%g,RX_WC=%g,RX_W4=%g;", a, h, d, neReliefColM, neReliefCol25, neReliefFour)
 }
 
 // neGlyphRelXJS — runs inside the glyph IIFE, after the relief and mkPop.
@@ -84,7 +84,7 @@ function rxCol(){return rl.on&&(rx.m==='slope'||rx.m==='height'||rxOwn())}
 /* the traces as the peer's own picture: then no shade is asked for */
 function rxOwn(){return rl.on&&rx.m==='traces'&&!!rxSrc()}
 /* the shade's weight: its own (relW0, rmW0) under the reader's strength; alone it is the picture; over the two colour sheets it may weigh more than over a map */
-function rxW(w,m){if(rx.m==='')return Math.min(1,w*rxOp()/.5);if(rxOwn())return 0;if(rx.m==='bare'||rx.m==='traces')return rxOp();return m?RX_WM:RX_WC}
+function rxW(w,m){var f=!m&&rl.four?RX_W4:1/* the coarse set lit from four sides is the softer picture */;if(rx.m==='')return Math.min(1,w*f*rxOp()/.5);if(rxOwn())return 0;if(rx.m==='bare'||rx.m==='traces')return rxOp();return m?RX_WM:Math.min(1,RX_WC*f)}
 /* past the half the fills step back */
 function rxFill(){return rl.on&&rx.m===''?1-.85*Math.max(0,rxOp()-.5)/.5:1}
 /* far out the dots and faces lie over a covering sheet: they step back as they do over the photo, a filter's answer stays readable */

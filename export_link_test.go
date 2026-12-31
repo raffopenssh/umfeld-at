@@ -421,6 +421,7 @@ var billingRoutes = []struct {
 	{"spots tile", "/api/v1/ne/mvt/spots/14/8834/5718.pbf?u=adm%3D61253&f=ht%3E%3D40", "layers", 'p', "handleNEMVTLayer", true},
 	{"places tile", "/api/v1/ne/mvt/places/14/8834/5718.pbf", "layers", 'p', "handleNEMVTLayer", true},
 	{"relief tile", "/api/v1/ne/mvt/relief/14/8834/5718.png", "layers", 'p', "handleNEMVTLayer", true},
+	{"1 m ground tile", "/api/v1/ne/mvt/ground/slope/14/8834/5718.webp?v=1", "layers", 'p', "handleNEMVTLayer", true},
 	{"slope tile", "/api/v1/ne/mvt/slope/13/4417/2859.png", "layers", 'p', "handleNEMVTLayer", true},
 	{"height tile", "/api/v1/ne/mvt/height/13/4417/2859.png", "layers", 'p', "handleNEMVTLayer", true},
 	{"traces tile", "/api/v1/ne/mvt/traces/14/8834/5718.png", "layers", 'p', "handleNEMVTLayer", true},

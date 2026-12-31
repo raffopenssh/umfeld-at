@@ -520,6 +520,10 @@ func neReliefParse(flag string) (mode string, op float64) {
 // neReliefColM, neReliefCol25 — the shade's weight over the slope and height colours, 1 m and 25 m sheet (rmW, relW).
 const neReliefColM, neReliefCol25 = 0.75, 0.6
 
+// neReliefFour — the peer's coarse hillshade lit from four sides (2026-12-31, "azimuths …" in its JSON) steps 1.5–2.3 ×
+// less from the level tone than the one lit from the north-west before it (Johnsbach, Graz): its weight makes up for it.
+const neReliefFour = 1.7
+
 // neSlopeWords — the classes as a layer name: 0–5–10–20–30–40°.
 func neSlopeWords() string {
 	var s []string
@@ -574,9 +578,9 @@ func neHeightSpan(box [4]float64) (lo, hi float64) {
 // contour and slope renderers and the 3D view take the same layer.
 // The range is written into the project (the ground of its view), not left to QGIS: over a tile source 3.34 has no
 // histogram (CumulativeCut paints the canvas black) and reads unfilled cells into its MinMax (one flat colour).
-func neQGSHeight(tile string, own neReliefMInfo, box [4]float64, opacity float64, checked bool) (tree, layer string) {
+func neQGSHeight(tile, src string, own neReliefMInfo, box [4]float64, opacity float64, checked bool) (tree, layer string) {
 	name := "Height · metres above sea, low to high in the saved view"
-	tree, layer = neQGSRaster(neQGSRasterOpt{id: "height", name: name, url: tile, src: own.uri, rights: cmp.Or(own.attr, neReliefAttribution()), zmin: neDemMinZ, zmax: neDemMaxZ, opacity: opacity, checked: checked})
+	tree, layer = neQGSRaster(neQGSRasterOpt{id: "height", name: name, url: tile, src: src, rights: cmp.Or(own.attr, neReliefAttribution()), zmin: neDemMinZ, zmax: neDemMaxZ, opacity: opacity, checked: checked})
 	cut := func(s string) string {
 		if strings.Contains(s, "interpretation=") {
 			return s
@@ -585,7 +589,13 @@ func neQGSHeight(tile string, own neReliefMInfo, box [4]float64, opacity float64
 	}
 	tree, layer = cut(tree), cut(layer)
 	layer = strings.Replace(layer, "<Identifiable>0<", "<Identifiable>1<", 1)
-	lo, hi := neHeightSpan(box)
+	lo, hi, ok := 0.0, 0.0, false
+	if src != "" {
+		lo, hi, ok = neHeightSpanFine(own, box)
+	}
+	if !ok {
+		lo, hi = neHeightSpan(box)
+	}
 	var it, st strings.Builder
 	n := len(neHeightRamp) - 1
 	for i, c := range neHeightRamp {
