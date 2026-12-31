@@ -735,8 +735,10 @@ var (
 	neHMBinLRU  = newNELRU(12 << 20) // the filter columns laid over an index bin (~15 KB each)
 )
 
+// fresh — read with the tables at hand and of their generation. While the peer changes over, a block can still come in
+// the other generation: it stands for two minutes, then it is asked for again.
 func (b *neHMBlock) fresh(t *neHMNat) bool {
-	return t == nil || b.nat == t || time.Since(b.at) < 2*time.Minute
+	return t == nil || b.nat == t && b.gen == t.Gen || time.Since(b.at) < 2*time.Minute
 }
 
 // neHMBlockGet — the block's cells; nil = not at hand within wait.
@@ -858,7 +860,7 @@ func neHMFetch(t *neHMNat, bi, bj int) *neHMBlock {
 		neHMPoke()
 		return b
 	}
-	neHMDiskPut(bi, bj, b.gen, body)
+	neHMDiskPut(t, bi, bj, body)
 	return b
 }
 
@@ -905,9 +907,17 @@ func neHMHex(id uint64) (out [6][2]float64) {
 }
 
 // The peer's own body, gzipped, in the tile disk store (same bounds, same sweep): ~40 KB a block.
-func neHMDiskKey(bi, bj int, gen string) string { return fmt.Sprintf("hmblk/1/%d/%d/%s", bi, bj, gen) }
+// Keyed by the national table's generation and res-10 ETag: the peer can add a column to the same generation, and
+// then only the ETag moves. Without an ETag the generation alone. Not part of neHMKey: the values drawn stay the same.
+func neHMDiskKey(bi, bj int, t *neHMNat) string {
+	k := fmt.Sprintf("hmblk/1/%d/%d/%s", bi, bj, t.Gen)
+	if t.ETag[0] != "" {
+		k += "/" + neGlyphTileHash(t.ETag[0])[:12]
+	}
+	return k
+}
 
-func neHMDiskPut(bi, bj int, gen string, body []byte) {
+func neHMDiskPut(t *neHMNat, bi, bj int, body []byte) {
 	neGlyphTileDiskInit()
 	if !neGlyphTileDiskOn {
 		return
@@ -919,7 +929,7 @@ func neHMDiskPut(bi, bj int, gen string, body []byte) {
 	_ = gw.Close()
 	neHMWire.Add(int64(z.Len()))
 	select {
-	case neGlyphTileDiskQ <- [2]string{neGlyphTileHash(neHMDiskKey(bi, bj, gen)), z.String()}:
+	case neGlyphTileDiskQ <- [2]string{neGlyphTileHash(neHMDiskKey(bi, bj, t)), z.String()}:
 	default:
 	}
 }
@@ -929,7 +939,7 @@ func neHMDiskGet(t *neHMNat, bi, bj int) *neHMBlock {
 	if !neGlyphTileDiskOn {
 		return nil
 	}
-	p := neGlyphTileDiskPath(neGlyphTileHash(neHMDiskKey(bi, bj, t.Gen)))
+	p := neGlyphTileDiskPath(neGlyphTileHash(neHMDiskKey(bi, bj, t)))
 	d, err := os.ReadFile(p)
 	if err != nil || len(d) < 8 || string(d[:4]) != neGlyphTileDiskVer || string(d[4:8]) != "HMB1" {
 		return nil
