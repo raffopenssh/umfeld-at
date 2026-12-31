@@ -222,7 +222,9 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   both. The cell set of an admin unit comes from the KG index's GKZ (`admKGs`: Gemeinde 5 · Bezirk 3 ·
   Land 1 digits, union of `kgAgg().idx`); Wien Gemeindebezirke and Natura 2000 sites fall back to
   `cellsInPath` (centre inside the outline, evenodd on `ringsOf(d)`) and `kgsOf(idx)` for the KG list.
-  Observed for a set = `obsSet` → the observed-layer peer's `/api/v1/kgs/summary?<filt>` (400 → `codes=`, ≤ 500); change for
+  Observed for a set = `obsSet` → the observed-layer peer's `/api/v1/kgs/summary?<filt>` (400 → `codes=`, ≤ 500); `fromKG`
+  takes shares from its hectares only: its counts repeat a border cell in every KG it touches, so `trees_n` is never
+  shown from it and `structures_n` only for a single KG; change for
   a set = `/ne/stats?<filt>` or `kg=` list, cached under `row.k` (`chgKey`). Subsidy: `subSumOv(idx)`.
   The veil is on whenever an area was asked for by name (KG · Gemeinde · Bezirk · Land · site), in the
   overview too (`svg.glyph.veiled`: fill and stroke of the selection go, the un-veiled land is the selection).

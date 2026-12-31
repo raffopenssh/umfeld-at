@@ -1303,7 +1303,8 @@ function merge(parts){var ce={n:0,cover:{},consistency_hist:{},structures_n:0,tr
 function obsPut(k,v){if(obsN>400){obsC={};obsN=0}if(!(k in obsC))obsN++;obsC[k]=v}
 var obsProg={},KGC='{OBS_WEB}/api/v1/kg/';
 /* the whole-KG summary srtm publishes (exact to the KG boundary, one call, ~50 ms) → the same shape the tile roll-up has */
-function fromKG(j){var m=j&&j.summary;if(!m||!m.cover_ha)return null;var ce={n:m.cells_observed||0,cover:{},consistency_hist:m.consistency_n||null,structures_n:m.structures_n||0,trees_n:m.trees_n||0,canopy:null,height:{p90:null}},t=0,k;
+/* the peer's /kgs/summary: its COUNTS repeat a border cell in every KG it touches, its hectares are weighted by each KG's share. So shares come from hectares, structures only from a single KG, and trees_n never (it holds false trees too): the trees row has the count */
+function fromKG(j){var m=j&&j.summary;if(!m||!m.cover_ha)return null;var ce={n:m.cells_observed||0,cover:{},consistency_hist:m.consistency_ha||m.consistency_n||null,structures_n:j.kgs>1?0:m.structures_n||0,trees_n:0,canopy:null,height:{p90:null}},t=0,k;
  for(k in m.cover_ha)t+=m.cover_ha[k];if(!t)return null;for(k in m.cover_ha)ce.cover[k]=m.cover_ha[k]/t;if(!ce.n)ce.n=Math.round(t*100/0.0316);var o={cells:ce,exact:true};
  if(m.terrain&&m.terrain.elev_min_m!=null)o.range=[m.terrain.elev_min_m,m.terrain.elev_max_m];if(j.kgs>1)o.exact=(j.kgs_processed<j.kgs?fmt(j.kgs_processed)+' of ':'all ')+fmt(j.kgs)+' KGs';return o}
 function topUp(d,t){if(!d||!d.cells||!t||!t.cells)return d;var ce=d.cells,te=t.cells;if(ce.canopy==null)ce.canopy=te.canopy;if(ce.height.p90==null)ce.height.p90=te.height&&te.height.p90;if(!d.terrain&&t.terrain)d.terrain=t.terrain;d.tiles=t.tiles;return d}
