@@ -1913,7 +1913,7 @@ function fitBox(b,ms,side){var bw=b[2]-b[0],bh=b[3]-b[1],fl=side&&floating(),fw=
 function areaRow(s){var a=s.a,ctr=s.c2||s.c,r=[ctr[0],ctr[1],a?a.chunks:0,a?a.passes:0,a?a.reports:0,a?a.age:-1,a?a.obs:0,a?a.chg:0,s.name||(s.e&&s.e[1])||'',a?a.bands:[],a?a.cand:0];r.rad=s.r;r.k=(s.code?'kg_'+s.code:'adm_'+s.c);if(s.code)r.kg=s.code;else{r.filt=s.filt||'';r.kgs=s.kgs||[];r.kgn=s.kgn||r.kgs.length;if(s.ex)r.ex=true}
  if(proj&&s.b){var p=lonlat(s.b[0],s.b[3]),q=lonlat(s.b[2],s.b[1]);r.bb=[p[0],p[1],q[0],q[1]]}if(s.figOn){r.cmb=true;r.fig=s.fig}return r}
 function selRow(){return areaRow(sel)}
-function areaCard(){var h=sel?kgCard():asel?admCard():'';return h&&window.ngMore?h+window.ngMore(sel?'kg='+sel.e[0]:asel.set?'':'adm='+asel.c):h}
+function areaCard(){return sel?kgCard():asel?admCard():''}
 /* the admin / site card: the same three sources as a KG over every cell inside; the sub-line names the kind, the parent and the KG count */
 function admCard(){var s=asel,a=s.a&&s.a.chunks?s.a:null,n=s.idx.length,u=admBy[s.c],sub=s.set?cmbSub(s):lblHas(s.n,admKindU(u,s.kind))?[]:[admKindU(u,s.kind)],p=u?admSub(u):'';if(p)sub.push(p);if(s.kgn&&!(s.set&&s.set.every(function(m){return m.t==='kg'})))sub.push(fmt(s.kgn)+' KG'+(s.kgn==1?'':'s')+(s.set?' in all':''));
  var h='<div class="hd">'+(typeof upTitle==='function'&&upTitle(s)||'<b>'+esc(s.n)+'</b>')+(a?'<span class="age'+(a.age<fresh?' n':'')+'">'+(a.age<fresh?'\u25cf ':'')+ago(a.age)+'</span>':'')+'</div><div class="sub">'+esc(sub.join(' \u00b7 '))+'</div>'+(s.set?'':paNest(u)+upNest(s));

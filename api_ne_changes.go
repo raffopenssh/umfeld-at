@@ -27,6 +27,7 @@ const (
 	neChgLimit     = 200
 	neChgLimitMax  = 1000
 	neChgRowCells  = 400 // compacted ids listed per row; a larger run gives its count and box
+	neChgOrAll     = " — or adm=at for the whole country"
 	neChgAccepted  = "adm=<code>[,…] (Gemeinde, Bezirk, Land, protected area, Natura 2000 site, an upload's code), sel=<expression>, kg=<code>[,…], gemeinde=<code or name>"
 	neChgSeenNote  = "dates say when a change was first seen in the register by our passes, not when anything was built; confirmed = seen twice, candidate = seen once"
 	neChgMetresLat = 111195.0
@@ -91,7 +92,7 @@ func neChgAreaTok(q url.Values) (tok string, at bool, msg string, code int) {
 	case at:
 		return "", true, "", 0
 	case len(kgs)+len(adm) == 0:
-		return "", false, "an area is required: " + neChgAccepted + " — or adm=at for the whole country", 400
+		return "", false, "an area is required: " + neChgAccepted + neChgOrAll, 400
 	case len(kgs)+len(adm) > neSelMaxAreas:
 		return "", false, fmt.Sprintf("up to %d areas per call", neSelMaxAreas), 413
 	}

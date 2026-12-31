@@ -777,7 +777,12 @@ func servePublicLLM(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	_, _ = w.Write([]byte(peerText(publicLLMText(r))))
+	more := neAheadLLM(r) // private tier, switched on: else empty (api_ne_ahead.go)
+	if more != "" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Del("Access-Control-Allow-Origin")
+	}
+	_, _ = w.Write([]byte(peerText(publicLLMText(r) + more)))
 }
 
 func servePublicRef(w http.ResponseWriter, r *http.Request) {
@@ -797,7 +802,6 @@ func servePublicDocs(w http.ResponseWriter, r *http.Request) {
 		return // the page's build check (pgCheck): the header is the answer
 	}
 	_, _ = w.Write([]byte(seoText(r, publicDocsHTMLText())))
-	_, _ = w.Write([]byte(neLUCard(r))) // private tier, switched on: else empty (ne_landuse_card.go)
 }
 
 // handlePublicRoot — "/" on the public tier: landing page; anything else

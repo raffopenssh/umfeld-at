@@ -157,7 +157,7 @@ Your own polygon (no key, no account)
   one spot  GET /api/v1/ne/where?pt=lon,lat[&f=]&format=txt          every value of that cell, and term by term why f does or does not match
   change    GET /api/v1/ne/changes?adm=|sel=|kg=|gemeinde=[&near=0..15000][&since=2026-10-01][&status=confirmed|candidate][&min_m2=]
             what changed in or near an area, nearest first: one row per run of touching cells {id, centre, cells, status, first_seen, distance_m,
-            d_lu_m2 by use}; next_cursor → &cursor=. Dates = first SEEN by us, not built. adm=at = the country. pending:true → ask again
+            d_lu_m2 by use}; cells = null for a very long run (use bbox, cells_n); next_cursor → &cursor=. Dates = first SEEN by us, not built. adm=at = the country. pending:true → ask again
             GET /api/v1/ne/stats?kg=|gemeinde=|district=|state=|adm=|sel=      the sums of an area (by day); an unknown area is a 400 / 404
   for GIS   GET /api/v1/ne/mvt.qgs?<area>[&f=]  a QGIS project · /api/v1/ne/pmtiles?<area>[&f=]  offline archive (202 + progress until built)
             tiles /api/v1/ne/mvt/{z}/{x}/{y}.pbf[?f=&u=] · TileJSON /api/v1/ne/mvt.json[?f=] — /api/v1/docs/qgis-layer.md

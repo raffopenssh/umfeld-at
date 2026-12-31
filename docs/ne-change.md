@@ -864,7 +864,8 @@ asker's flight, who gets `pending` + `job`.
 **Run** = touching res-12 cells with counted change, confirmed and candidate together (`status` confirmed · candidate ·
 mixed). Grouping by status and day as well splits a run that grew between two passes: on the reference outline both
 ways give the same rows within 1 km, 346 against 342 within 15 km. `id` = the cell seen changed first (smallest id on a tie): it
-survives growth; when two runs grow together the later id goes. `moved_m2` = the gains cell by cell, so a swap inside a
+survives growth; when two runs grow together the later id goes. `cells` is null for a run of more than 400 compacted
+ids (7 runs on 2026-12-31): `bbox`, `centre` and `cells_n` still describe it. `moved_m2` = the gains cell by cell, so a swap inside a
 run is not netted away. Border cells: the KG with the largest share speaks for the cell, counted once.
 
 **Join** by outline (`neVeilSelection`, any selection the map can draw), cell centre inside = distance 0, else metres to

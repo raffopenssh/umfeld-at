@@ -5,8 +5,8 @@ package main
 // A contributor sends what is planned at a place, one item per document, keyed by
 // H3 cell and point. OFF by default: UMFELD_LANDUSE_PATH (the route the sender
 // posts to, under /contrib) switches it on, UMFELD_LANDUSE_FROM names who may send
-// (a VM-to-VM sender, a token's name, or `name:token`: a token for this alone). Off = no route, no store, no page
-// part, the same 404 as any unknown path. UMFELD_LANDUSE_READERS names who may GET
+// (a VM-to-VM sender, a token's name, or `name:token`: a token for this alone). Off = no route, no store,
+// the same 404 as any unknown path. UMFELD_LANDUSE_READERS names who may GET
 // /contrib/api/v1/ne/ahead and nothing else: `vm` (a VM-to-VM caller) or `name:token`.
 //
 //	GET  <path>   {"accepts":[…],"max_items":100,"max_bytes":262144,"as":"<sender>"}
@@ -19,7 +19,7 @@ package main
 // item removes everything, and with it the extent held in RAM (ne_landuse_place.go).
 // data/landuse/ stays out of backups.
 //
-// Not kept on receipt: the kind of applicant, and every field nobody reads here.
+// Not kept on receipt: `title` (it may name a plot or an address; title_plain is kept), the kind of applicant, and every field nobody reads here.
 
 import (
 	"bytes"
@@ -36,6 +36,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -56,7 +57,7 @@ const (
 )
 
 var (
-	neLUAccepts = []string{"at-landuse-2", "at-landuse-3"}
+	neLUAccepts = []string{"at-landuse-2", "at-landuse-3", "at-landuse-4"}
 	neLUDir     = filepath.Join("data", "landuse")
 	neLUIDRe    = regexp.MustCompile(`^[0-9]{5}/[0-9A-Za-z_-][0-9A-Za-z._-]{0,63}$`)
 	neLUPathRe  = regexp.MustCompile(`^/api/v1/[a-z0-9/_-]{3,60}$`)
@@ -91,7 +92,7 @@ type neLUItem struct {
 	Matter     string     `json:"matter"`
 	Phase      string     `json:"phase,omitempty"`
 	Change     string     `json:"change,omitempty"`
-	Title      string     `json:"title,omitempty"`
+	Title      string     `json:"title_plain,omitempty"` // only the plain one: `title` may name a plot or an address
 	Link       string     `json:"link,omitempty"`
 	Scale      string     `json:"scale,omitempty"`
 	Category   string     `json:"category,omitempty"`
@@ -99,6 +100,9 @@ type neLUItem struct {
 	Stage      string     `json:"stage,omitempty"`
 	ZoneFrom   string     `json:"zone_from,omitempty"`
 	ZoneTo     string     `json:"zone_to,omitempty"`
+	FromClass  string     `json:"zone_from_class,omitempty"` // "" = not stated, which is not "no change"
+	ToClass    string     `json:"zone_to_class,omitempty"`
+	Truncated  bool       `json:"truncated,omitempty"` // more sites than sent
 	Precision  string     `json:"precision,omitempty"`
 	Date       string     `json:"date,omitempty"`
 	DocDate    string     `json:"doc_date,omitempty"`
@@ -258,7 +262,7 @@ func neLUPost(w http.ResponseWriter, r *http.Request, as string) {
 		apiError(w, "not a JSON object {algo, items[]}", 400)
 		return
 	}
-	if req.Algo != neLUAccepts[0] && req.Algo != neLUAccepts[1] {
+	if !slices.Contains(neLUAccepts, req.Algo) { // the list hello gives
 		apiError(w, "algo not accepted", 400)
 		return
 	}
@@ -613,10 +617,12 @@ func neLUParse(raw []byte) (id string, it *neLUItem, del bool, why string) {
 	if d == "" || neLUDigest(m) != d {
 		return id, nil, false, "digest"
 	}
-	it = &neLUItem{ID: id, Digest: d, Matter: str("matter", 80), Phase: str("phase", 40), Change: str("change", 40), Title: str("title", 600), Link: str("link", 400),
+	it = &neLUItem{ID: id, Digest: d, Matter: str("matter", 80), Phase: str("phase", 40), Change: str("change", 40), Title: str("title_plain", 600), Link: str("link", 400),
 		Scale: str("scale", 40), Category: str("category", 60), ObjectType: str("object_type", 60), Stage: str("stage", 60), ZoneFrom: str("zone_from", 120), ZoneTo: str("zone_to", 120),
+		FromClass: str("zone_from_class", 40), ToClass: str("zone_to_class", 40),
 		Precision: str("precision", 40), Date: str("date", 40), DocDate: str("doc_date", 40), PostedFrom: str("posted_from", 40), FirstSeen: str("first_seen", 40),
 		HearingAt: str("hearing_at", 40), Deadline: str("deadline", 40)}
+	it.Truncated, _ = m["truncated"].(bool)
 	if it.Matter == "" {
 		it.Matter = id // version 2: every item for itself
 	}

@@ -54,6 +54,9 @@ func luTestEnv(t *testing.T, on bool) *luTest {
 		b, _ := mvt.Marshal(mvt.Layers{{Name: "gst", Version: 2, Extent: 65536, Features: []*geojson.Feature{f}}})
 		w.Write(b)
 	}))
+	neRateMu.Lock() // the uploads of the other tests are not ours
+	clear(neRateBuckets)
+	neRateMu.Unlock()
 	url, dir := neLUTileURL, neLUDir
 	neLUTileURL, neLUDir = srv.URL+"/%d/%d/%d.pbf", filepath.Join(t.TempDir(), "landuse")
 	neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
@@ -73,8 +76,8 @@ func luTestEnv(t *testing.T, on bool) *luTest {
 }
 
 func luItem(id string, set map[string]interface{}) map[string]interface{} {
-	m := map[string]interface{}{"id": id, "op": "put", "lon": luLon, "lat": luLat, "precision": "parcel", "title": "Invented <title> & co", "matter": "m1", "phase": "applied",
-		"change": "new", "scale": "klein", "applicant_type": "invented-kind", "doc_date": "2026-10-10", "first_seen": "2026-10-12", "digest": "",
+	m := map[string]interface{}{"id": id, "op": "put", "lon": luLon, "lat": luLat, "precision": "parcel", "title": "Plot 77/7, Invented Lane 5", "title_plain": "Invented <title> & co", "object_type": "wohngebaeude", "matter": "m1", "phase": "applied",
+		"change": "new", "scale": "klein", "applicant_type": "invented-kind", "doc_date": "2026-06-10", "first_seen": "2026-06-12", "digest": "",
 		"sites": []interface{}{map[string]interface{}{"kind": "plot", "lon": luLon, "lat": luLat, "area_m2": 2500, "exact": true}}}
 	for k, v := range set {
 		m[k] = v
@@ -156,10 +159,8 @@ func TestLandUseOff(t *testing.T) {
 	if _, err := os.Stat(neLUDir); err == nil {
 		t.Error("a store while off")
 	}
-	priv := httptest.NewRequest("GET", "/", nil)
-	priv.Header.Set(tierHeader, "private")
-	if neLUCard(priv) != "" {
-		t.Error("the private page carries the part while off")
+	if d := e.guide("/k/api/v1/docs/llm.txt"); strings.Contains(d.Body.String(), "too_early") {
+		t.Error("the private guide has the part while off")
 	}
 	luPublicSilent(t)
 }
@@ -168,9 +169,6 @@ func TestLandUseOff(t *testing.T) {
 func luPublicSilent(t *testing.T) {
 	t.Helper()
 	pub := httptest.NewRequest("GET", "/", nil)
-	if neLUCard(pub) != "" {
-		t.Error("the public page carries the part")
-	}
 	docs, _ := os.ReadFile("docs/ne-change.md")
 	for name, s := range map[string]string{"llm": publicLLMText(pub), "html": publicDocsHTMLText(), "script": neGlyphScript, "change doc": string(docs)} {
 		s = strings.ReplaceAll(s, "land use changed", "") // the change chart's own public heading, there once a test before has loaded data
@@ -211,7 +209,7 @@ func TestLandUseTiers(t *testing.T) {
 	var hello map[string]interface{}
 	rr := e.do("GET", "/contrib"+luTestPath, nil, "X-Exedev-Source-Vm", "sender-a")
 	json.Unmarshal(rr.Body.Bytes(), &hello)
-	if rr.Code != 200 || hello["as"] != "sender-a" || hello["max_items"] != 100.0 || hello["max_bytes"] != 262144.0 || len(hello["accepts"].([]interface{})) != 2 {
+	if rr.Code != 200 || hello["as"] != "sender-a" || hello["max_items"] != 100.0 || hello["max_bytes"] != 262144.0 || fmt.Sprint(hello["accepts"]) != "[at-landuse-2 at-landuse-3 at-landuse-4]" {
 		t.Fatalf("hello %d %v", rr.Code, hello)
 	}
 	luPublicSilent(t)
@@ -271,7 +269,7 @@ func TestLandUseProtocol(t *testing.T) {
 		t.Fatalf("same digest: %+v", r)
 	}
 	disk, _ := os.ReadFile(filepath.Join(neLUDir, "00001.jsonl"))
-	if !strings.Contains(string(disk), "00001/a") || strings.Contains(string(disk), "invented-kind") {
+	if !strings.Contains(string(disk), "00001/a") || strings.Contains(string(disk), "invented-kind") || strings.Contains(string(disk), "77/7") || strings.Contains(string(disk), "Lane") {
 		t.Fatalf("on disk: %s", disk)
 	}
 	neLU = &neLUStoreT{} // a restart
@@ -303,10 +301,10 @@ func TestLandUseJoin(t *testing.T) {
 	}
 	m := j["matters"].([]interface{})[0].(map[string]interface{})
 	arr, _ := m["arrived"].(map[string]interface{})
-	if m["state"] != "arrived" || m["fit"] != "strong" || m["documents_n"] != 2.0 || m["first_document"] != "2026-10-10" || m["place_from"] != "live cadastre" || arr["building_gain_m2"] != 120.0 {
+	if m["state"] != "arrived" || m["fit"] != "strong" || m["documents_n"] != 2.0 || m["first_document"] != "2026-06-10" || m["place_from"] != "live cadastre" || arr["building_gain_m2"] != 120.0 {
 		t.Fatalf("%v", m)
 	}
-	if l := arr["lag_days"].([]interface{}); l[0] != 0.0 || l[1] != 60.0 {
+	if l := arr["lag_days"].([]interface{}); l[0] != 113.0 || l[1] != 182.0 {
 		t.Fatalf("lag %v", l)
 	}
 	// 50 × 50 m: the shares add up to the plot
@@ -320,7 +318,7 @@ func TestLandUseJoin(t *testing.T) {
 	if s := m["sketch"].(map[string]interface{}); len(s["announced"].([]interface{})) == 0 || len(s["confirmed"].([]interface{})) != 1 {
 		t.Fatalf("sketch %v", s)
 	}
-	if b, _ := json.Marshal(j); strings.Contains(string(b), "99001/1/1") || strings.Contains(string(b), "applicant") {
+	if b, _ := json.Marshal(j); strings.Contains(string(b), "99001/1/1") || strings.Contains(string(b), "77/7") || strings.Contains(string(b), "Lane") || strings.Contains(string(b), "applicant") {
 		t.Fatal("the answer carries a plot's number or an applicant")
 	}
 	// seen before the first document, or too small, or only a candidate: not arrived
@@ -413,7 +411,7 @@ func TestLandUseDeletion(t *testing.T) {
 	}
 	neAreaMu.Unlock()
 	// a neighbour in the same file stays
-	e.post("d3", luItem("00001/a", nil), luItem("00001/b", map[string]interface{}{"matter": "m2", "title": "The other one"}))
+	e.post("d3", luItem("00001/a", nil), luItem("00001/b", map[string]interface{}{"matter": "m2", "title_plain": "The other one"}))
 	e.post("d4", map[string]interface{}{"id": "00001/a", "op": "retract", "reason": "removed"})
 	b, _ := os.ReadFile(filepath.Join(neLUDir, "00001.jsonl"))
 	if strings.Contains(string(b), "00001/a") || !strings.Contains(string(b), "The other one") {
@@ -470,5 +468,196 @@ func TestNEChgPrev(t *testing.T) {
 	b, _, _ := neChgOfKG("99001")
 	if len(a) != 1 || len(b) != 1 || a[0] != b[0] || neChgStamp(a[0].prev) != "2026-10-01T08:00:00Z" || neChgStamp(a[0].first) != "2026-11-05T08:00:00Z" || a[0].cand[0] <= 0 {
 		t.Fatalf("log %+v\nfile %+v", a, b)
+	}
+}
+
+// Every version hello lists is taken by the post, 4 with its sites; another is not.
+func TestLandUseVersions(t *testing.T) {
+	e := luTestEnv(t, true)
+	for i, algo := range append([]string{"at-landuse-1", "at-landuse-5", ""}, neLUAccepts...) {
+		it := luItem(fmt.Sprintf("00001/v%d", i), map[string]interface{}{"truncated": true})
+		b, _ := json.Marshal(map[string]interface{}{"algo": algo, "items": []interface{}{it}})
+		rr := e.do("POST", "/contrib"+luTestPath, b, "X-Exedev-Source-Vm", "sender-a")
+		want := 200
+		if i < 3 {
+			want = 400
+		}
+		if rr.Code != want || want == 200 && !strings.Contains(rr.Body.String(), `"stored":["00001/v`) {
+			t.Errorf("%q: %d %s", algo, rr.Code, rr.Body.String())
+		}
+	}
+	if l, _ := neLU.all(); len(l) != 3 || len(l[0].Sites) != 1 || !l[0].Truncated {
+		t.Fatalf("stored %+v", l)
+	}
+}
+
+func (e *luTest) guide(path string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", path, nil)
+	r.Header.Set("Authorization", "Bearer "+e.tok)
+	rr := httptest.NewRecorder()
+	tierMiddleware(http.HandlerFunc(servePublicLLM)).ServeHTTP(rr, r)
+	if rr.Code != 200 {
+		e.t.Errorf("%s: %d", path, rr.Code)
+	}
+	return rr
+}
+
+func (e *luTest) one(q string) map[string]interface{} {
+	e.t.Helper()
+	j := e.ahead(q)
+	if j["total"] != 1.0 {
+		e.t.Fatalf("one matter wanted: %v", j)
+	}
+	return j["matters"].([]interface{})[0].(map[string]interface{})
+}
+
+func TestLandUseStates(t *testing.T) {
+	type M = map[string]interface{}
+	const seen = "2026-12-09T00:00:00Z"
+	e := luTestEnv(t, true)
+	area := e.area() // one upload for all: their number is limited
+	rez := func(day string) M {
+		return M{"change": "status", "object_type": "widmung", "doc_date": day, "zone_from_class": "gruenland", "zone_to_class": "bauland_wohnen"}
+	}
+	with := func(a, b M) M {
+		o := M{}
+		for k, v := range a {
+			o[k] = v
+		}
+		for k, v := range b {
+			o[k] = v
+		}
+		return o
+	}
+	for name, c := range map[string]struct {
+		docs    []M
+		gain    int
+		state   string
+		expects interface{}
+	}{
+		"farmland to building land, 400 days": {[]M{rez("2025-11-04")}, 120, "arrived", "building_gain"},
+		"the same after 300 days":             {[]M{rez("2026-02-12")}, 120, "too_early", "building_gain"},
+		"365 days to the day":                 {[]M{rez("2025-12-09")}, 120, "arrived", "building_gain"},
+		"building land to farmland":           {[]M{with(rez("2025-01-10"), M{"zone_from_class": "bauland_wohnen", "zone_to_class": "gruenland"})}, 120, "other", nil},
+		"building land to building land":      {[]M{with(rez("2025-01-10"), M{"zone_from_class": "bauland_misch"})}, 120, "other", nil},
+		"one class missing":                   {[]M{with(rez("2025-01-10"), M{"zone_from_class": ""})}, 120, "other", nil},
+		"class missing, an older one says":    {[]M{rez("2025-01-10"), with(rez("2025-03-10"), M{"zone_to_class": ""})}, 120, "arrived", "building_gain"},
+		"alter, an older one says":            {[]M{{"doc_date": "2025-01-10"}, {"change": "alter", "doc_date": "2025-03-10"}}, 120, "arrived", "building_gain"},
+		"only alter":                          {[]M{{"change": "alter", "doc_date": "2025-01-10"}}, 120, "other", nil},
+		"solar field":                         {[]M{{"object_type": "photovoltaik", "doc_date": "2025-01-10"}}, 120, "other", nil},
+		"building, 119 days":                  {[]M{{"doc_date": "2026-08-12"}}, 120, "too_early", "building_gain"},
+		"building, 120 days":                  {[]M{{"doc_date": "2026-08-11"}}, 120, "arrived", "building_gain"},
+		"paper after the change":              {[]M{{"doc_date": "2026-12-20"}}, 120, "too_early", "building_gain"},
+		"removal":                             {[]M{{"change": "remove", "doc_date": "2026-10-01"}}, -120, "arrived", "building_loss"},
+		"removal, but a gain":                 {[]M{{"change": "remove", "doc_date": "2026-10-01"}}, 120, "waiting", "building_loss"},
+		"undated":                             {[]M{{"doc_date": "", "first_seen": "2020-01-01", "date": "2020-01-01"}}, 120, "waiting", "building_gain"},
+		"dated in the future":                 {[]M{{"doc_date": "2999-01-01"}}, 120, "waiting", "building_gain"},
+		"posted_from stands in":               {[]M{{"doc_date": "2999-01-01", "posted_from": "2025-01-10"}}, 120, "arrived", "building_gain"},
+		"deadline before too early":           {[]M{with(rez("2026-02-12"), M{"deadline": "2999-01-31"})}, 120, "next_date", "building_gain"},
+		"nothing changed":                     {[]M{rez("2025-01-10")}, 3, "waiting", "building_gain"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e.t = t
+			neLU = &neLUStoreT{}
+			os.RemoveAll(neLUDir)
+			var its []map[string]interface{}
+			for i, d := range c.docs {
+				its = append(its, luItem(fmt.Sprintf("00001/%d", i), d))
+			}
+			e.post("s", its...)
+			id, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 12)
+			luGain(t, uint64(id), c.gain, "2026-12-01T00:00:00Z", seen)
+			m := e.one(area)
+			if m["state"] != c.state || m["expects"] != c.expects {
+				t.Fatalf("%v, expects %v", m["state"], m["expects"])
+			}
+			j := e.ahead(area + "&state=" + c.state)
+			by := j["by_state"].(map[string]interface{})
+			if j["total"] != 1.0 || len(by) != 5 || by[c.state] != 1.0 {
+				t.Fatalf("filter and counts: %v %v", j["total"], by)
+			}
+		})
+	}
+}
+
+// One register change under two matters is one arrival; plots of another size fit weakly.
+func TestLandUseShared(t *testing.T) {
+	e := luTestEnv(t, true)
+	area := e.area()
+	id, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 12)
+	luGain(t, uint64(id), 120, "2026-12-01T00:00:00Z", "2026-12-09T00:00:00Z")
+	site := func(dx, a float64) map[string]interface{} {
+		return map[string]interface{}{"kind": "plot", "lon": luLon + dx, "lat": luLat, "area_m2": a, "exact": true}
+	}
+	e.post("a", luItem("00001/a", map[string]interface{}{"matter": "wide", "doc_date": "2025-01-01", "sites": []interface{}{site(0, 2500), site(0.0001, 2500)}}),
+		luItem("00001/b", map[string]interface{}{"matter": "late", "doc_date": "2026-02-01"}),
+		luItem("00001/c", map[string]interface{}{"matter": "early", "doc_date": "2026-01-01"}))
+	j := e.ahead(area)
+	if j["total"] != 3.0 || j["by_state"].(map[string]interface{})["arrived"] != 1.0 || j["same_change_n"] != 2.0 {
+		t.Fatalf("%v", j)
+	}
+	for _, x := range j["matters"].([]interface{}) {
+		m := x.(map[string]interface{})
+		if want := map[string]interface{}{"wide": "early", "late": "early", "early": nil}[m["matter"].(string)]; m["same_change_as"] != want {
+			t.Errorf("%v: %v", m["matter"], m["same_change_as"])
+		}
+	}
+	if j = e.ahead(area + "&state=arrived"); j["total"] != 1.0 {
+		t.Fatalf("state=arrived: %v", j["total"])
+	}
+	e.post("b", luItem("00001/a", map[string]interface{}{"op": "put", "matter": "early", "doc_date": "2026-01-01"}), map[string]interface{}{"id": "00001/b", "op": "retract", "reason": "withdrawn"})
+	for half, c := range map[int64]struct {
+		said float64
+		fit  string
+		plot interface{}
+	}{50: {900, "weak", "another size than announced"}, 25: {2400, "strong", nil}, 24: {0, "strong", nil}, 12: {2500, "weak", "smaller now than announced"}, 5: {180, "strong", nil}} {
+		e.plot.Store(half)
+		neLUPlace = &neLUPlaceT{}
+		e.post(fmt.Sprint("c", half), luItem("00001/a", map[string]interface{}{"sites": []interface{}{site(0, c.said)}}), map[string]interface{}{"id": "00001/c", "op": "retract", "reason": "removed"})
+		if m := e.one(area); half == 50 && m["sites_area_m2"].(float64) < 9000 || m["fit"] != c.fit || m["plot"] != c.plot {
+			t.Errorf("half side %d: fit %v plot %v area %v", half, m["fit"], m["plot"], m["sites_area_m2"])
+		}
+	}
+	e.plot.Store(25)
+	neLUPlace = &neLUPlaceT{}
+	e.post("d", luItem("00001/a", map[string]interface{}{"truncated": true, "title_plain": ""}))
+	if m := e.one(area); m["fit"] != "weak" || m["truncated"] != true || m["title"] != nil || m["object_type"] != "wohngebaeude" {
+		t.Fatalf("cut: %v", m)
+	}
+}
+
+// API only: the page is the same in the private tier, switched on, and has no word of it.
+func TestLandUseNoPage(t *testing.T) {
+	luTestEnv(t, true)
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set(tierHeader, "private")
+	rr := httptest.NewRecorder()
+	servePublicDocs(rr, r)
+	for _, w := range []string{"ne/ahead", "Announced", "ngMore"} {
+		if rr.Code != 200 || strings.Contains(rr.Body.String(), w) {
+			t.Errorf("%d, the private page says %q", rr.Code, w)
+		}
+	}
+}
+
+// The private guide tells of the states; this route does not offer the whole country.
+func TestLandUseGuide(t *testing.T) {
+	e := luTestEnv(t, true)
+	d := e.guide("/k/api/v1/docs/llm.txt")
+	for _, w := range []string{"arrived", "next_date", "too_early", "other", "waiting", "365", "120", "60"} {
+		if !strings.Contains(d.Body.String()[max(0, d.Body.Len()-1800):], w) {
+			t.Errorf("the private guide lacks %q", w)
+		}
+	}
+	if !strings.Contains(d.Header().Get("Cache-Control"), "no-store") {
+		t.Errorf("cache: %q", d.Header().Get("Cache-Control"))
+	}
+	if p := e.guide("/api/v1/docs/llm.txt").Body.String(); strings.Contains(p, "too_early") || strings.Contains(p, "ne/ahead") {
+		t.Error("the public guide has it")
+	}
+	for _, q := range []string{"", "?adm=at", "?adm=%21", "?x=1"} {
+		if rr := e.do("GET", "/k/api/v1/ne/ahead"+q, nil); rr.Code != 400 || strings.Contains(rr.Body.String(), "adm=at") {
+			t.Errorf("%q: %d %s", q, rr.Code, rr.Body.String())
+		}
 	}
 }
