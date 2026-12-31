@@ -59,15 +59,15 @@ func luTestEnv(t *testing.T, on bool) *luTest {
 	neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
 	neLUOnce.Do(func() {})
 	if on {
-		neLUConfig(luTestPath, "sender-a")
+		neLUConfig(luTestPath, "sender-a,sender-a:sender-token-0123456789", "reader-a,reader-t:reader-token-0123456789,short:abc")
 	} else {
-		neLUConfig("", "")
+		neLUConfig("", "", "")
 	}
 	t.Cleanup(func() {
 		srv.Close()
 		neLUTileURL, neLUDir = url, dir
 		neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
-		neLUConfig("", "")
+		neLUConfig("", "", "")
 	})
 	return env
 }
@@ -173,6 +173,7 @@ func luPublicSilent(t *testing.T) {
 	}
 	docs, _ := os.ReadFile("docs/ne-change.md")
 	for name, s := range map[string]string{"llm": publicLLMText(pub), "html": publicDocsHTMLText(), "script": neGlyphScript, "change doc": string(docs)} {
+		s = strings.ReplaceAll(s, "land use changed", "") // the change chart's own public heading, there once a test before has loaded data
 		for _, w := range []string{"ne/ahead", "Announced", "announced change", "announced land", "announced here", "land use change", "Land use change", "LANDUSE"} {
 			if strings.Contains(s, w) {
 				t.Errorf("%s says %q", name, w)
@@ -198,6 +199,15 @@ func TestLandUseTiers(t *testing.T) {
 			t.Errorf("%s: %d", p, rr.Code)
 		}
 	}
+	st := []string{"Authorization", "Bearer sender-token-0123456789"}
+	if rr := e.do("GET", "/contrib"+luTestPath, nil, st...); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"as":"sender-a"`) {
+		t.Errorf("a sender's token: %d %s", rr.Code, rr.Body.String())
+	}
+	for _, p := range []string{"/contrib/api/v1/ne/ahead?kg=99001", "/contrib/api/v1/ne/manifest"} {
+		if rr := e.do("GET", p, nil, st...); rr.Code != 404 || !strings.Contains(rr.Body.String(), "not_found") {
+			t.Errorf("a sender's token opens %s: %d", p, rr.Code)
+		}
+	}
 	var hello map[string]interface{}
 	rr := e.do("GET", "/contrib"+luTestPath, nil, "X-Exedev-Source-Vm", "sender-a")
 	json.Unmarshal(rr.Body.Bytes(), &hello)
@@ -205,6 +215,44 @@ func TestLandUseTiers(t *testing.T) {
 		t.Fatalf("hello %d %v", rr.Code, hello)
 	}
 	luPublicSilent(t)
+}
+
+// A reader gets the one path under /contrib, read only; nobody else gets it there.
+func TestLandUseReaders(t *testing.T) {
+	e := luTestEnv(t, true)
+	setContributorConfigForTest([]string{"contrib-token-of-another-peer"}, []string{"other"})
+	defer setContributorConfigForTest(nil, nil)
+	centre, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 12)
+	luGain(t, uint64(centre), 120, "2026-10-01T00:00:00Z", "2026-12-09T00:00:00Z")
+	p := "/contrib/api/v1/ne/ahead?" + e.area()
+	vm, tok := []string{"X-Exedev-Source-Vm", "reader-a"}, []string{"Authorization", "Bearer reader-token-0123456789"}
+	for _, h := range [][]string{vm, tok} {
+		rr := e.do("GET", p, nil, h...)
+		if rr.Code != 200 || !strings.Contains(rr.Header().Get("Cache-Control"), "no-store") {
+			t.Errorf("%v: %d %s", h, rr.Code, rr.Body.String())
+		}
+		if rr := e.do("POST", p, []byte("{}"), h...); rr.Code != 404 {
+			t.Errorf("%v writes: %d", h, rr.Code)
+		}
+		for _, o := range []string{"/contrib" + luTestPath, "/contrib/api/v1/ne/manifest", "/contrib/api/v1/ne/reports", "/api/v1/ne/ahead?kg=99001"} {
+			if rr := e.do("GET", o, nil, h...); rr.Code != 404 {
+				t.Errorf("%v opens %s: %d", h, o, rr.Code)
+			}
+		}
+		req := httptest.NewRequest("GET", "/k/api/v1/ne/ahead?kg=99001", nil) // e.do would put its own token
+		req.Header.Set(h[0], h[1])
+		rr = httptest.NewRecorder()
+		e.h.ServeHTTP(rr, req)
+		if rr.Code != 404 || !strings.Contains(rr.Body.String(), "not_found") {
+			t.Errorf("%v opens the private prefix: %d", h, rr.Code)
+		}
+	}
+	for _, h := range [][]string{nil, {"X-Exedev-Source-Vm", "sender-a"}, {"X-Exedev-Source-Vm", "reader-t"}, {"X-Exedev-Source-Vm", "short"},
+		{"Authorization", "Bearer abc"}, {"Authorization", "Bearer contrib-token-of-another-peer"}} {
+		if rr := e.do("GET", p, nil, h...); rr.Code != 404 || !strings.Contains(rr.Body.String(), "not_found") {
+			t.Errorf("%v reads: %d", h, rr.Code)
+		}
+	}
 }
 
 func TestLandUseProtocol(t *testing.T) {

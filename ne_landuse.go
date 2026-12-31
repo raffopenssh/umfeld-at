@@ -5,8 +5,9 @@ package main
 // A contributor sends what is planned at a place, one item per document, keyed by
 // H3 cell and point. OFF by default: UMFELD_LANDUSE_PATH (the route the sender
 // posts to, under /contrib) switches it on, UMFELD_LANDUSE_FROM names who may send
-// (names of a VM-to-VM sender or of a token). Off = no route, no store, no page
-// part, the same 404 as any unknown path.
+// (a VM-to-VM sender, a token's name, or `name:token`: a token for this alone). Off = no route, no store, no page
+// part, the same 404 as any unknown path. UMFELD_LANDUSE_READERS names who may GET
+// /contrib/api/v1/ne/ahead and nothing else: `vm` (a VM-to-VM caller) or `name:token`.
 //
 //	GET  <path>   {"accepts":[…],"max_items":100,"max_bytes":262144,"as":"<sender>"}
 //	POST <path>   {"algo","source","sent_at","items":[…]} → {"stored":[],"unchanged":[],"retracted":[],"rejected":{id:reason}}
@@ -23,6 +24,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -130,15 +132,18 @@ var neLU = &neLUStoreT{}
 var (
 	neLUOnce sync.Once
 	neLURt   string
-	neLUFrom map[string]bool
+	neLUFrom neLUWho
+	neLURead neLUWho
 )
 
 func neLULoadConfig() {
-	neLUOnce.Do(func() { neLUConfig(os.Getenv("UMFELD_LANDUSE_PATH"), os.Getenv("UMFELD_LANDUSE_FROM")) })
+	neLUOnce.Do(func() {
+		neLUConfig(os.Getenv("UMFELD_LANDUSE_PATH"), os.Getenv("UMFELD_LANDUSE_FROM"), os.Getenv("UMFELD_LANDUSE_READERS"))
+	})
 }
 
-func neLUConfig(path, from string) {
-	neLURt, neLUFrom = "", map[string]bool{}
+func neLUConfig(path, from, readers string) {
+	neLURt, neLUFrom, neLURead = "", neLUWho{}, neLUWho{}
 	if path = strings.TrimSpace(path); path == "" {
 		return
 	}
@@ -147,11 +152,45 @@ func neLUConfig(path, from string) {
 		return
 	}
 	neLURt = path
-	for _, f := range splitCSV(from) {
-		if f = strings.TrimSpace(f); f != "" {
-			neLUFrom[f] = true
+	neLUFrom, neLURead = neLUWhoOf(from), neLUWhoOf(readers)
+}
+
+// neLUWho — who may do one thing: names the platform (or a token's own name) vouches
+// for, and tokens that open this one thing only. One name may have both.
+type neLUWho struct {
+	names map[string]bool
+	toks  map[string]string // token → name
+}
+
+func neLUWhoOf(list string) neLUWho {
+	o := neLUWho{map[string]bool{}, map[string]string{}}
+	for _, f := range splitCSV(list) {
+		name, tok, keyed := strings.Cut(strings.TrimSpace(f), ":")
+		switch {
+		case name == "" && !keyed:
+		case name == "" || (keyed && len(tok) < 16):
+			log.Printf("land use change: an entry is not usable (name, or name:token of 16+ characters), skipped")
+		case keyed:
+			o.toks[tok] = name
+		default:
+			o.names[name] = true
 		}
 	}
+	return o
+}
+
+func (o neLUWho) of(r *http.Request) string {
+	if v := r.Header.Get("X-Exedev-Source-Vm"); v != "" && o.names[v] {
+		return v
+	}
+	if got := requestToken(r); got != "" {
+		for tok, name := range o.toks {
+			if subtle.ConstantTimeCompare([]byte(tok), []byte(got)) == 1 {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 func neLUOn() bool { neLULoadConfig(); return neLURt != "" }
@@ -159,13 +198,22 @@ func neLUOn() bool { neLULoadConfig(); return neLURt != "" }
 // neLUSender — the platform sets X-Exedev-Source-Vm on a VM-to-VM call and strips it
 // from every other request, so it names the caller; else a token, by its name.
 func neLUSender(r *http.Request) string {
-	if v := r.Header.Get("X-Exedev-Source-Vm"); v != "" && neLUFrom[v] {
+	if v := neLUFrom.of(r); v != "" {
 		return v
 	}
-	if i, name := reporterID(r); i >= 0 && neLUFrom[name] {
+	if i, name := reporterID(r); i >= 0 && neLUFrom.names[name] {
 		return name
 	}
 	return ""
+}
+
+// neLUReader — the name of a caller who may read /contrib/api/v1/ne/ahead, else "".
+// A sender is not a reader, and no other token opens it here.
+func neLUReader(r *http.Request) string {
+	if !neLUOn() {
+		return ""
+	}
+	return neLURead.of(r)
 }
 
 // neLUServe — called by tierMiddleware for a path under /contrib; false = not ours.

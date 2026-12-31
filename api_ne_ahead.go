@@ -3,8 +3,8 @@ package main
 // GET /api/v1/ne/ahead?adm=|sel=|kg=|gemeinde= [&near=0..15000][&state=][&limit=][&cursor=]
 //
 // Announced land use change in or near an area, and whether the declared layer shows it
-// yet. PRIVATE tier and only while ne_landuse.go is switched on; else the 404 of an
-// unknown path. One row per matter (its documents share `matter`).
+// yet. PRIVATE tier, and /contrib for the named readers (neLUReader), only while
+// ne_landuse.go is switched on; else the 404 of an unknown path. One row per matter (its documents share `matter`).
 //
 //   - Place: a site sent as exact is a point in a plot; the plot is read from the live
 //     cadastre tiles (ne_landuse_place.go) and joined by its cells. Distance runs from them, not from the item's one point. The rest is listed as place_not_exact.
@@ -65,7 +65,8 @@ type neAheadMatter struct {
 }
 
 func neAheadAllowed(r *http.Request) bool {
-	return neLUOn() && r.Header.Get(tierHeader) == "private" && r.Method == http.MethodGet
+	t := r.Header.Get(tierHeader) // "contrib" gets here only past neLUReader (tierMiddleware)
+	return neLUOn() && (t == "private" || t == "contrib") && r.Method == http.MethodGet
 }
 
 func neAheadDay(s string) uint32 {

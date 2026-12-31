@@ -236,7 +236,8 @@ func tierMiddleware(next http.Handler) http.Handler {
 				return
 			}
 			tok := requestToken(r)
-			if !contributorPathAllowed(inner) || (contributorIndex(tok) < 0 && !(privateTierOpen() && tokenValid(tok))) {
+			reader := inner == neAheadPath && r.Method == http.MethodGet && neLUReader(r) != "" // this one path (ne_landuse.go)
+			if !reader && (!contributorPathAllowed(inner) || (contributorIndex(tok) < 0 && !(privateTierOpen() && tokenValid(tok)))) {
 				tierNotFound(w)
 				return
 			}
@@ -301,6 +302,9 @@ func requestPeerTag(r *http.Request) string {
 		return "public"
 	}
 	_, name := reporterID(r)
+	if name == "" && r.URL.Path == neAheadPath {
+		name = neLUReader(r)
+	}
 	if name == "" {
 		name = "?"
 	}
