@@ -816,16 +816,30 @@ func init() {
 
 // publicTreesSentence — the landing page's line about the tree layer, with the
 // national count of the observed-layer peer's stand index once it is at hand
-// (ne_tree_stands.go; never waits for the peer).
+// (ne_tree_stands.go; never waits for the peer). Until then data-late: a
+// placeholder of the final size the page fills (ne_glyph_draft.go), or the
+// line without figures when the peer did not answer.
 func publicTreesSentence() string {
+	s, final := publicTreesText()
+	late := ""
+	if !final {
+		late = ` data-late="trees"`
+	}
+	return ` <span id="ne-trees"` + late + `>` + s + `</span>`
+}
+
+func publicTreesText() (s string, final bool) {
 	const link = `<a href="#trees" title="switch the trees on in the map above">`
 	sn := neStandsGet()
-	if sn == nil || sn.Total.Trees <= 0 {
-		return ` And the trees: every LiDAR tree top with its height, counted by {OBS_NAME} — ` + link + `on the map</a> at every zoom.`
+	if sn != nil && sn.Total.Trees > 0 {
+		t := sn.Total
+		return fmt.Sprintf(`And the trees: <span class="late-v">%s</span> LiDAR tree tops with their heights%s, counted by {OBS_NAME} — %son the map</a> at every zoom.`,
+			groupThousands(t.Trees), treesSpark(t), link), true
 	}
-	t := sn.Total
-	return fmt.Sprintf(` And the trees: %s LiDAR tree tops with their heights%s, counted by {OBS_NAME} — %son the map</a> at every zoom.`,
-		groupThousands(t.Trees), treesSpark(t), link)
+	if neStandsPending() {
+		return `And the trees: <span class="late-n" role="img" aria-label="(being counted)"></span> LiDAR tree tops with their heights <span class="late-n sp" aria-hidden="true"></span>, counted by {OBS_NAME} — ` + link + `on the map</a> at every zoom.`, false
+	}
+	return `And the trees: every LiDAR tree top with its height, counted by {OBS_NAME} — ` + link + `on the map</a> at every zoom.`, peers().ObsAPI == ""
 }
 
 // groupThousands — 547891818 → "547 891 818" (narrow no-break spaces).

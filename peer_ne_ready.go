@@ -72,3 +72,6 @@ func peerNEServedSplit(obsKGs []string) (served, pending int, st *peerNEState, o
 	}
 	return served, pending, st, true
 }
+
+// peerNEPending — the first check of this process has not come back yet (≠ the peer did not answer).
+func peerNEPending() bool { return neDraftOn.Load() && PeerNEState() == nil }

@@ -61,8 +61,21 @@ func TestNEGlyphDraft(t *testing.T) {
 		}
 		neDraftOn.Store(false)
 	}
+	if _, m := get("?part=late&need=coverage,trees"); m["dt"] != nil || m["coverage"] == nil || m["late"] == nil {
+		t.Errorf("only what was asked for: %v", m["late"])
+	}
+	neDraftOn.Store(true)
+	if _, ok := StatsMemoAge("ne_coverage"); !ok {
+		w := httptest.NewRecorder()
+		rq := httptest.NewRequest("GET", "/api/v1/ne/glyph/tile?lod=1&i=1&j=1&v=chg", nil)
+		rq.Header.Set(neTileQueueHeader, "1")
+		if handleNEGlyphTile(w, rq); w.Code != 429 || w.Header().Get("X-NE-Busy") == "" {
+			t.Errorf("change tile during the walk: %d", w.Code)
+		}
+	}
+	neDraftOn.Store(false)
 	_, m := get("?part=late")
-	for _, k := range []string{"dt", "label", "picks", "cs", "coverage", "contrib"} {
+	for _, k := range []string{"dt", "label", "picks", "cs", "contrib"} {
 		if _, ok := m[k].(string); !ok {
 			t.Errorf("late part %s missing", k)
 		}

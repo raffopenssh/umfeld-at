@@ -748,7 +748,7 @@ GET /api/v1/ne/filter?kg=63330&amp;f=h>=8,n2k
     # cells matching an expression (count | cells | geojson)
 GET /api/v1/ne/mvt/{z}/{x}/{y}.pbf
     # the cells as vector tiles for QGIS / MapLibre</pre>
-<p><strong>Coverage:</strong> <span id="ne-coverage">{COVERAGE}</span> A KG appears the moment its cells land in the store — declared layer from
+<p><strong>Coverage:</strong> <span id="ne-coverage"{COVLATE}>{COVERAGE}</span> A KG appears the moment its cells land in the store — declared layer from
 peers' reports, observed layer from {OBS_NAME} (<code>/api/v1/ne/manifest</code> → status per KG; an unbuilt KG answers
 404 + <code>Retry-After</code>, a bbox touching one is <em>partial</em>). Record layouts, decode snippets and the
 playbook: <a href="/api/v1/docs/llm.txt">llm.txt</a> § NE cells · contract: <a href="/api/v1/docs/ne.md">/api/v1/docs/ne.md</a>.
@@ -926,23 +926,36 @@ func neCoverageHeld() (map[string]interface{}, []string) {
 	neManifest.mu.Unlock()
 	st := NEStoreStats()
 	chunks, _ := st["chunk_refs"].(int)
-	// Observed layer: "posted here" ≠ "served by the peer" (peer_ne_ready.go).
-	// The public counter must say how many a reader can fetch from the peer NOW.
-	served, pending, pst, peerOK := peerNEServedSplit(obsKGs)
+	neObsHeldKGs.Store(&obsKGs)
 	// Public state only: what is in the store here and on the observed (lidar) side.
 	// Build queue, ETA and failure counts are operator information (the private manifest), not public.
 	out := map[string]interface{}{
 		"kgs_total": total, "built": built, "obs_posted": obs, "chunks": chunks, "cells": cells,
 		"as_of":     scanned.UTC().Format("2006-01-02 15:04 UTC"),
-		"obs_daily": obsDaily, "obs_peer_verified": peerOK,
+		"obs_daily": obsDaily,
 	}
-	if peerOK {
+	return out, obsKGs
+}
+
+// neObsHeldKGs — the KGs with an observed layer here, as of the last coverage run (≤ 7 850 codes).
+var neObsHeldKGs atomic.Pointer[[]string]
+
+// neCoverageObsLive — observed layer: "posted here" ≠ "served by the peer" (peer_ne_ready.go). The public
+// counter says how many a reader can fetch from the peer NOW, so the split is made per answer, not in the
+// memo: that froze "not verified yet" for up to an hour when the first peer check came in after the walk.
+func neCoverageObsLive(out map[string]interface{}) {
+	p := neObsHeldKGs.Load()
+	if p == nil {
+		return
+	}
+	served, pending, pst, ok := peerNEServedSplit(*p)
+	out["obs_peer_verified"] = ok
+	if ok {
 		out["obs_served"], out["obs_pending"] = served, pending
 		out["obs_peer_as_of"] = pst.CheckedAt.Format("15:04 UTC")
 		out["obs_peer_served_reported"] = pst.ServedReported
 		out["obs_peer_cells_generation"] = pst.CellsGen
 	}
-	return out, obsKGs
 }
 
 // neCoverageChangeKey — the cheap markers the coverage memo depends on:
@@ -973,6 +986,9 @@ func neCoverageKeepFresh() {
 	neDraftPrime()
 	neCoverageStats(true)
 	neDraftDone()
+	// the change view's two tables come from the same walk: ready before someone opens it
+	neChangeEpochDay()
+	StatsMemo("ne_passes", 5*time.Minute, false, nePassNational)
 	lastKey, lastFull := neCoverageChangeKey(), time.Now()
 	for {
 		time.Sleep(neCoverageKeepEvery)
@@ -1001,6 +1017,7 @@ func neFmtInt(n int) string {
 
 func neCoverageText() string {
 	c := neCoverageStats(false)
+	neCoverageObsLive(c)
 	total, _ := c["kgs_total"].(int)
 	built, _ := c["built"].(int)
 	chunks, _ := c["chunks"].(int)
@@ -1021,6 +1038,11 @@ func neCoverageText() string {
 // neSpliceCoverage — fills {COVERAGE} and {CONTRIB} in a docs template.
 func neSpliceCoverage(s string) string {
 	late := !neLandingReady() // asked once, first: a walk landing mid-render still leaves a page that fetches the late parts
+	covLate := ""
+	if PeerNEState() == nil && neDraftOn.Load() || late {
+		covLate = ` data-late="coverage"`
+	}
+	s = strings.ReplaceAll(s, "{COVLATE}", covLate)
 	s = strings.ReplaceAll(s, "{COVERAGE}", neCoverageText())
 	s = strings.ReplaceAll(s, "{CONTRIB}", neContribChartHTML())
 	return peerText(strings.ReplaceAll(s, "{GLYPH}", neGlyphHTMLOf(late))) // after {CONTRIB}: its coverage memo builds the glyph
@@ -1404,7 +1426,7 @@ func neContribChartHTML() string {
 	ever, _ := c["chunks_ever"].(map[string]int)
 	obsDaily, _ := c["obs_daily"].(map[string]neObsDay)
 	if len(daily) == 0 && !neLandingReady() {
-		return `<p><strong>Declared layer digested by peers</strong> — the daily chart is being counted after a restart and appears here by itself within a minute or two.</p>` + "\n"
+		return `<p><strong>Declared layer digested by peers</strong> — the daily chart is being counted after a restart and appears here by itself within a minute or two.</p><div class="late-box" aria-hidden="true"></div>` + "\n"
 	}
 	if len(daily) == 0 {
 		return `<p><strong>Observed by peers:</strong> no observer report yet — the chart appears with the first <code>POST /contrib/api/v1/ne/{kg}/report</code>.</p>` + "\n"
@@ -2261,6 +2283,9 @@ func neCoverageObsText0(c map[string]interface{}) string {
 	// SERVES (its ne_ready), not what it has posted here. Pending = poll later.
 	obs, _ := c["obs_posted"].(int)
 	obsTxt := fmt.Sprintf("%s with an observed layer posted by {OBS_NAME} (publication state there not verified yet)", neFmtInt(obs))
+	if peerNEPending() {
+		obsTxt = fmt.Sprintf("%s with an observed layer posted by {OBS_NAME} (what is live there is being checked)", neFmtInt(obs))
+	}
 	if ok, _ := c["obs_peer_verified"].(bool); ok {
 		served, _ := c["obs_served"].(int)
 		pending, _ := c["obs_pending"].(int)

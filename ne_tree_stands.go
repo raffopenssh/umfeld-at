@@ -90,6 +90,14 @@ func neStandsGet() *neStandsSnap {
 	return s.snap.Load()
 }
 
+// neStandsPending — no snapshot yet and the first fetch has not failed: worth a placeholder.
+func neStandsPending() bool {
+	s := &neStands
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snap.Load() == nil && peers().ObsAPI != "" && (s.busy || s.last.IsZero())
+}
+
 // neStandsAwait — neStandsGet, waiting (bounded) for the first fetch.
 func neStandsAwait(ctx context.Context) *neStandsSnap {
 	if sn := neStandsGet(); sn != nil {

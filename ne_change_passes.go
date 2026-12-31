@@ -618,6 +618,11 @@ func handleNEGlyphPasses(w http.ResponseWriter, r *http.Request) {
 		if rows == nil {
 			out["passes"] = []nePassRow{}
 		}
+		if !neLandingReady() { // no epoch yet: right to show, wrong to keep
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, 200, out)
+			return
+		}
 		m.Lock()
 		if len(m.m) > 512 {
 			for k := range m.m {
@@ -639,6 +644,12 @@ func handleNEGlyphPasses(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := neGlyphLoadFrame(); err != nil {
 		apiError(w, "glyph frame unavailable", 503)
+		return
+	}
+	if !neLandingReady() { // the walk is running: the stub at once, the page asks again
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Retry-After", "2")
+		writeJSON(w, 200, map[string]interface{}{"stats_refreshing": true})
 		return
 	}
 	out := StatsMemo("ne_passes", 5*time.Minute, q.Get("refresh") == "1" && isPrivateTier(r), nePassNational)

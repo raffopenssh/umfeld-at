@@ -233,6 +233,9 @@ func neGlyphAgeScale(head string) (full, gone float64) {
 // neChangeEpochDay — the first day the daily tracker saw a changed chunk
 // (memoised with the report scan).
 func neChangeEpochDay() string {
+	if !neLandingReady() {
+		return "" // the first walk is running: nobody waits for it, callers do not cache (ne_glyph_draft.go)
+	}
 	// StatsMemo (stale-while-revalidate): tile renders never wait on the
 	// report scan's lock; the epoch moves only when the first logs appear
 	m := StatsMemo("ne_change_epoch", 30*time.Minute, false, func() map[string]interface{} {
@@ -1084,6 +1087,10 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 	}
 	if view != "" && view != "obs" && view != "tree" && view != "chg" && view != "sub" && view != "subc" && view != "dif" && view != "rd" && view != "flt" {
 		apiError(w, "v=obs|tree|chg|sub|subc|dif|rd|flt", 400)
+		return
+	}
+	if view == "chg" && !neLandingReady() { // its age colours need the first walk: a render slot must not sit in it
+		neDraftBusy(w, r)
 		return
 	}
 	// v=flt: the filter veil (ne_glyph_flt_tile.go) — f= the expression, th=d the dark theme, hl= the client's

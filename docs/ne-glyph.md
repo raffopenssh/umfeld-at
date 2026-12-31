@@ -1690,8 +1690,16 @@ Everything else is in memory once the store is loaded, so the page does not wait
   figures; no report file) → the walk → `neDraftDone` drops the draft. `neLandingReady()` = the coverage memo exists.
 - Page: `data-draft` on the figure, a one-line note over the map (`.glyph-draft`), outline dots in ink. Cards say *still being
   counted*, never *not digested yet* (`drTxt`). Full-resolution tiles, search, trees, photo work as always.
-- `GET /ne/glyph?part=late` → `{ready:false, retry_ms}`, later `{ready, dt, label, picks, cs, coverage, contrib}`. The page polls
-  it (2.5 s; back-off on errors; not while hidden) and `drTake` swaps dots, cells, card, coverage line and chart in
+- `GET /ne/glyph?part=late&need=walk,trees,coverage` → each part as soon as it is there, `late[]` = still outstanding,
+  `retry_ms`. `trees` = the national tree count + sparkline (peer's stand index, seconds after a start), `coverage` = the
+  coverage line (peer check), `walk` = `dt, label, picks, cs, contrib`. The page asks for what it lacks (`drNeed` = every
+  `[data-late]` element + the walk; back-off on errors; not while hidden). `drFill` eases a line in, only when it says
+  something new and never under a text selection; a source that is down leaves the plain wording and a look every 30 s.
+- Placeholders have the size of what they stand for (`.late-n`, `.late-box`): nothing below them jumps. Reduced motion: no pulse.
+- A new figure from a peer or a warmer → `data-late="<part>"` on its element, a `case` in `handleNEGlyphLate`.
+- Change view meanwhile: tiles `v=chg` answer 429 + `X-NE-Busy` (the queue waits, no try used), `/ne/glyph/passes` its
+  `stats_refreshing` stub at once — no request ever sits in the walk. The keeper primes both right after it.
+- `drTake` swaps dots, cells, card and chart in
   one step: no reload, view · selection · pinned card stay. Cells keep the frame's order, so indexes stay valid.
 - `/ne/glyph?draft=1` = the page's own request for draft rows (`"draft":true`, `no-store`); without it other clients still
   get `503 glyph_not_built`, never a row whose chunks = 0 means "not counted yet".
