@@ -66,6 +66,7 @@ type neQGSView struct {
 	treesM                                              bool // ;trees=m: the height mosaic (ne_glyph_hm.go); treesH is set with it: ground veil and veil weights are the same
 	treePic                                             bool // the project carries the tree sheet as a picture from z 12 (live projects)
 	orthoOp, roadsOp                                    float64
+	chgOp, difOp, subOp, treeOp                         float64 // 1 = as drawn (ne_glyph_op.go)
 	relM                                                string  // ;relief=<mode> (neReliefModes); "" = the shade
 	relOp                                               float64 // ;relief=…:<strength>
 	difRaw                                              bool    // ;diff=raw
@@ -127,7 +128,7 @@ func (v neQGSView) crownTiles(style string) string {
 }
 
 func neQGSViewOf(share string) neQGSView {
-	v := neQGSView{change: true, diff: true, orthoOp: 0.5, roadsOp: 0.7, relOp: 0.5, lu: -1}
+	v := neQGSView{change: true, diff: true, orthoOp: 0.5, roadsOp: 0.7, relOp: 0.5, lu: -1, chgOp: 1, difOp: 1, subOp: 1, treeOp: 1}
 	if share == "" {
 		return v
 	}
@@ -138,7 +139,11 @@ func neQGSViewOf(share string) neQGSView {
 	v.ortho = sv.has("ortho")
 	v.difRaw = strings.Contains(";"+strings.Join(sv.Flags, ";")+";", ";diff=raw;")
 	v.spots, v.names = sv.has("spots"), sv.has("names")
+	hand := map[string]float64{} // the rest is on auto, as on the page (ne_glyph_op.go)
 	for _, f := range sv.Flags {
+		if k, w, ok := neOpFlag(f); ok {
+			hand[k] = w
+		}
 		if o, w, ok := neLUFlag(f); ok && o == v.obs {
 			v.lu = w
 		}
@@ -162,6 +167,30 @@ func neQGSViewOf(share string) neQGSView {
 			}
 		}
 	}
+	on := map[string]bool{"photo": v.ortho, "roads": v.roads, "relief": v.relief, "cover": v.relief && v.relM != "", "trees": v.trees,
+		"plain": v.trees && !v.treesH, "change": v.change, "diff": v.diff, "subsidy": v.sub, "near": true}
+	auto := func(k string, w *float64, set bool, base float64) {
+		if h, ok := hand[k]; ok {
+			*w = h
+		} else if !set {
+			*w = neOpAutoOf(k, on, base)
+		}
+	}
+	val := func(k string) bool { // the flag carries a figure
+		for _, f := range sv.Flags {
+			if strings.HasPrefix(f, k+"=") {
+				return strings.ContainsAny(f, "0123456789")
+			}
+		}
+		return false
+	}
+	auto("photo", &v.orthoOp, val("ortho"), 0)
+	auto("roads", &v.roadsOp, val("roads"), 0)
+	auto("relief", &v.relOp, val("relief"), v.relOp)
+	auto("change", &v.chgOp, false, 0)
+	auto("diff", &v.difOp, false, 0)
+	auto("subsidy", &v.subOp, false, 0)
+	auto("trees", &v.treeOp, false, 0)
 	return v
 }
 
@@ -1026,7 +1055,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		}
 		// on the map: the live tiles — the page's rings wherever the reader pans
 		t, l := neQGSTileLayer(neQGSTileOpt{id: "trees", name: tn, url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", ht, tfq, tuq, view.hmQ()), zmin: tminZ, zmax: neLayerTreesZ,
-			rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(map[bool]string{false: neQGSTreeStyles(view.treesH), true: neQGSTreeStylesF(view.treesH, true)}[treeLim]), checked: view.trees, opacity: "0.9", minScale: tminScale,
+			rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(map[bool]string{false: neQGSTreeStyles(view.treesH), true: neQGSTreeStylesF(view.treesH, true)}[treeLim]), checked: view.trees, opacity: neOpStr(0.9 * view.treeOp), minScale: tminScale,
 			abstract: "Every tree found by LiDAR as a ring the size of its crown, coloured by height — as on the map. Live tiles: they load wherever the map goes. Visible below 1:" + map[bool]string{false: "34 000", true: "140 000 (the tall trees of the filter; farther out than 1:34 000 as dots)"}[tminZ < neLayerTreesZ] + ". Click a ring with the identify tool: h (m), crown_d (m), crown_m2, species, vitality."})
 		over = append(over, bm{tree: t, layer: l, id: "trees"})
 		// for analysis and export: the trees as real points that FOLLOW the map —
@@ -1047,7 +1076,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			pv, pn = "subc", "Subsidy claims · changes"
 		}
 		t, l := neQGSRaster(neQGSRasterOpt{id: "subsidy", name: pn, url: q(base + "/api/v1/ne/mvt/pic/" + pv + "/{z}/{x}/{y}.png"), rights: neSubAttribution,
-			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: map[bool]float64{true: neVeilSubUp, false: 1}[subUp], checked: view.sub, hidpi: true, minScale: picFar})
+			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: map[bool]float64{true: neVeilSubUp, false: 1}[subUp] * view.subOp, checked: view.sub, hidpi: true, minScale: picFar})
 		over = append(over, bm{tree: t, layer: l, id: "subsidy"})
 	}
 	var cov []bm // the relief's covering modes and their shade: over the land use, under every mark and veil
@@ -1181,7 +1210,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 	if pr.ObsAPI != "" && sp.archive == "" {
 		pv := map[bool]string{false: "dif", true: "difraw"}[view.difRaw]
 		t, l := neQGSRaster(neQGSRasterOpt{id: "picdif", name: "Declared ≠ observed · marks as on the map", url: q(base + "/api/v1/ne/mvt/pic/" + pv + "/{z}/{x}/{y}.png"), rights: pr.ObsName + " (CC BY 4.0), BEV",
-			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: 1, checked: view.diff, hidpi: true, minScale: picFar})
+			zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: view.difOp, checked: view.diff, hidpi: true, minScale: picFar})
 		pics = append(pics, bm{tree: t, layer: l, id: "picdif"})
 	}
 	if view.lu < 0 {
@@ -1275,7 +1304,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 			if treeLim && view.trees && pr.ObsAPI != "" {
 				// the page keeps every crown in sight, whitened by the veil: the same rings without the filter, UNDER the veils
 				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", view.hmQ()), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
-					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
+					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: neOpStr(0.5 * view.treeOp), minScale: 34000,
 					abstract: "Every tree, also those the filter leaves out — under the veil, as on the map. Untick for the matching trees alone."})
 				al = strings.Replace(al, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 				if view.treePic {
@@ -1302,7 +1331,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				// the selection works on the trees like a filter: the crown layer holds the selection's trees
 				// (u=), every tree lies UNDER the veil — the page's faint rings outside the outline
 				at, al := neQGSTileLayer(neQGSTileOpt{id: "treesall", name: "Trees · crowns by height · all (under the veil)", url: q(base+"/api/v1/ne/mvt/trees/{z}/{x}/{y}.pbf", view.hmQ()), zmin: neLayerTreesZ, zmax: neLayerTreesZ,
-					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: "0.5", minScale: 34000,
+					rights: pr.ObsName + " (CC BY 4.0), BEV", renderer: view.crownTiles(neQGSTreeStylesF(view.treesH, false)), checked: true, opacity: neOpStr(0.5 * view.treeOp), minScale: 34000,
 					abstract: "Every tree, also those outside the selection — under the veil, as on the map. Untick for the selection's trees alone."})
 				al = strings.Replace(al, "<Identifiable>1</Identifiable>", "<Identifiable>0</Identifiable>", 1)
 				bms = append(bms, bm{tree: at, layer: al, id: "treesall"})
@@ -1327,7 +1356,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 				pv, pn, maxScale = "mosaic", "Height mosaic · neighbours alike (orange) … mixed (blue-green)", neQGSMosaicNear
 			}
 			t, l := neQGSRaster(neQGSRasterOpt{id: "treesheet", name: pn, url: q(base + "/api/v1/ne/mvt/pic/" + pv + "/{z}/{x}/{y}.png"), rights: pr.ObsName + " (CC BY 4.0), BEV",
-				zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: op, checked: view.trees, hidpi: true, maxScale: maxScale, minScale: picFar})
+				zmin: neLayerPicMinZ, zmax: neLayerPicMaxZ, opacity: op * view.treeOp, checked: view.trees, hidpi: true, maxScale: maxScale, minScale: picFar})
 			put := func(m bm) {
 				if sp.canon != "" && view.trees {
 					over = append(over, m)

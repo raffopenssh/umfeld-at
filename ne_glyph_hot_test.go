@@ -24,7 +24,7 @@ func TestGlyphHotNoWash(t *testing.T) {
 }
 
 func TestGlyphHot(t *testing.T) {
-	for _, w := range []string{"hotRow(Wh)", "hotTap(p)", "hotSet(spots,true)", "tnSet(names,true)", "rdCycle(", "p.push('names')", "p.push(hotHashTok())", "function hotVRow()", "hotVRow():''", "function hotFrame(any)", "function hotFSt()", "function hotMvB(c)", "function hotFit()", "function hotFr()", "function hotLeave()", "&ow=", "function hiEp(on)", "hotTrees(HA)", "function rdZ()", "rdTitle()", "function hotTH(h,lo)"} {
+	for _, w := range []string{"hotRow(Wh)", "hotTap(p)", "hotSet(spots,true)", "tnSet(names,true)", "rdPick(", "p.push('names')", "p.push(hotHashTok())", "function hotVRow()", "hotVRow():''", "function hotFrame(any)", "function hotFSt()", "function hotMvB(c)", "function hotFit()", "function hotFr()", "function hotLeave()", "&ow=", "function hiEp(on)", "hotTrees(HA)", "function rdZ()", "rdTitle()", "function hotTH(h,lo)"} {
 		if !strings.Contains(neGlyphScript, w) {
 			t.Errorf("page wiring lost: %s", w)
 		}

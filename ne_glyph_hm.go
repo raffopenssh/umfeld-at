@@ -38,9 +38,6 @@ func neHMStops(dark int) string {
 var neGlyphHMCSS = `
 figure.glyph{--hmg:` + neHMStops(0) + `}figure.glyph.th-dk{--hmg:` + neHMStops(1) + `}
 /* mosaic on: the underline is its scale */.glyph-view .gv-tree.hm[aria-pressed=true]::after{border-bottom:0;height:3px;border-radius:2px;opacity:1;background:linear-gradient(90deg,var(--hmg))}
-/* the hold goes on: the second scale runs in over the first */.glyph-view .gv-tree.hold2::before{content:"";position:absolute;z-index:1;left:.2em;right:.2em;bottom:-.05em;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--hmg));transform-origin:0 50%;animation:thHold .85s linear both;pointer-events:none}
-@media(max-width:640px),(hover:none){.glyph-view .gv-tree.hold2::before{left:.45em;right:.45em;bottom:.15em}}
-@media(prefers-reduced-motion:reduce){.glyph-view .gv-tree.hold2::before{animation-timing-function:steps(1,end)}}
 .hmx{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.18em;margin-right:.35em}
 .hmsw{display:inline-block;width:2.2em;height:.6em;border-radius:2px;margin-right:.4em;vertical-align:.02em;flex:none}
 .hmc{cursor:pointer;-webkit-tap-highlight-color:transparent}.hmc:hover{color:var(--fg)}.hmc[aria-pressed=true]{color:var(--fg);text-decoration:underline;text-underline-offset:.2em}.hmc:focus-visible{outline:2px solid var(--acc);outline-offset:1px;border-radius:2px}
@@ -69,7 +66,7 @@ function hmHex(h,m){return'<svg class="hmx" viewBox="0 0 20 20" aria-hidden="tru
 /* the dot's own ramp is the dark page's on both pages: violet → yellow reads on orange and on blue-green */
 var TH_VIR=(function(){var S=[` + neGlyphThStops("'") + `],o=[],i,k;for(i=0;i<TH_N;i++){var t=i/(TH_N-1)*(S.length-1),j=Math.min(S.length-2,Math.floor(t)),f=t-j,c='#';for(k=1;k<7;k+=2){var u=parseInt(S[j].substr(k,2),16),v=parseInt(S[j+1].substr(k,2),16);c+=('0'+Math.round(u+(v-u)*f).toString(16)).slice(-2)}o.push(c)}return o})();
 /* on ⇄ off by hand (alt-click, m, the long hold): off = the plain crowns */
-function hmFlip(){thPop([12,45,20]);if(!hi.tree){setTreeC(2,true);setTree(true);showHint(hmSay(),4200)}else setTreeC(hmOn()?0:2)}
+function hmFlip(){if(!hi.tree){setTreeC(2,true);setTree(true);showHint(hmSay(),4200)}else setTreeC(hmOn()?0:2)}
 /* a condition on the mosaic shows the mosaic — once per filter; the reader's own choice after that stands. The condition goes: back to the colours of before */
 function hmAuto(){if(!HM_RX.test(flt.f||'')){if(hm.auto&&hm.prev!=null&&hmOn())setTreeC(hm.prev,true);hm.auto=0;hm.prev=null;return}if(hm.auto||hi.treeOff)return;hm.auto=1;if(hmOn()&&hi.tree)return;if(hi.tree){hm.prev=thOn()?1:0;setTreeC(2)}else{setTreeC(2,true);setTree(true);showHint(hmSay(),4200)}}
 /* far out, full resolution off: one figure per res-7 hexagon, asked for once and only in this mode */

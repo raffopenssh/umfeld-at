@@ -81,11 +81,7 @@ func neGlyphThVars(ramp *[8][3]uint8) string {
 var neGlyphThCSS = `
 .glyph-view .gv-tree{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 /* heights on: the underline is the ramp */.glyph-view .gv-tree.th[aria-pressed=true]::after{border-bottom:0;height:3px;border-radius:2px;opacity:1;background:linear-gradient(90deg,var(--thg))}
-/* a hold in progress: the ramp runs in under the icon */.glyph-view .gv-tree.hold::after{content:"";position:absolute;left:.2em;right:.2em;bottom:-.05em;border-bottom:0;height:3px;border-radius:2px;opacity:1;background:linear-gradient(90deg,var(--thg));transform-origin:0 50%;animation:thHold .38s linear both}
-@media(max-width:640px),(hover:none){.glyph-view .gv-tree.hold::after{left:.45em;right:.45em;bottom:.15em}}
-@keyframes thHold{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-.glyph-view .gv-tree.thp svg{animation:thPop .32s ease-out}@keyframes thPop{40%{transform:scale(1.22)}}
-@media(prefers-reduced-motion:reduce){.glyph-view .gv-tree.hold::after,.glyph-view .gv-tree.thp svg{animation:none}}
+
 figure.glyph{` + neGlyphThVars(&neGlyphThRampL) + `}figure.glyph.th-dk{` + neGlyphThVars(&neGlyphThRamp) + `}
 .glyph-tip .g-th0,.glyph-peek .g-th0{fill:var(--th0)}.glyph-tip .g-th1,.glyph-peek .g-th1{fill:var(--th1)}.glyph-tip .g-th2,.glyph-peek .g-th2{fill:var(--th2)}.glyph-tip .g-th3,.glyph-peek .g-th3{fill:var(--th3)}.glyph-tip .g-th4,.glyph-peek .g-th4{fill:var(--th4)}
 /* the ground steps back INTO THE PAGE (light or dark), inside Austria only */svg.glyph .thg{fill:var(--bg,#fafaf7);opacity:.8;stroke:none;pointer-events:none}/* cells are kept by their centre, so the outermost stick out over the border by up to half a cell: the veil takes them in, or they line it in full colour. Opacity on the whole path: rim and face are one tone */svg.glyph .hi .thg{stroke:var(--bg,#fafaf7);stroke-width:.7;stroke-linejoin:round}
@@ -102,9 +98,7 @@ var TH_N=16,TH_CZ=8.5/* px across from which a hexagon shows its core */,TH_MQ=w
 function thLut(){TH_S=thDk()?[` + neGlyphThStops("'") + `]:[` + neGlyphThStopsOf(&neGlyphThRampL, "'") + `];var o=[],i,k;for(i=0;i<TH_N;i++){var t=i/(TH_N-1)*(TH_S.length-1),j=Math.min(TH_S.length-2,Math.floor(t)),f=t-j,c='#';for(k=1;k<7;k+=2){var u=parseInt(TH_S[j].substr(k,2),16),v=parseInt(TH_S[j+1].substr(k,2),16);c+=('0'+Math.round(u+(v-u)*f).toString(16)).slice(-2)}o.push(c)}TH_LUT=o}
 function thInit(){th.dk=thDk();thLut();fig.classList.toggle('th-dk',th.dk)}
 function thPhoto(){thSkin();if(thOp()&&typeof troSync==='function'){troSync();apSched()}}
-function thSay(){return'tree heights \u00b7 '+(thDk()?'blue 3\u202fm \u2192 yellow 45\u202fm':'olive 3\u202fm \u2192 violet 45\u202fm')+' \u00b7 '+(coarse?'tap and hold':'hold')+' the tree again for the plain crowns'}
-/* the mosaic is told only to a reader who found the height colours, three times per device; after that the line says the way back again */
-function thSayM(){var n=0;try{n=+localStorage.getItem('neg-thm')||0;if(n<3)localStorage.setItem('neg-thm',n+1)}catch(e){n=3}return n<3?thSay().replace(/ \u00b7 [^\u00b7]*$/,'')+' \u00b7 hold the tree a little longer for the height mosaic':thSay()}
+function thSay(){return'tree heights \u00b7 '+(thDk()?'blue 3\u202fm \u2192 yellow 45\u202fm':'olive 3\u202fm \u2192 violet 45\u202fm')+' \u00b7 hold the tree for the other looks'}
 /* the device flips light ⇄ dark: new inks everywhere */if(TH_MQ){var thMq=function(){thSkin()};if(TH_MQ.addEventListener)TH_MQ.addEventListener('change',thMq);else if(TH_MQ.addListener)TH_MQ.addListener(thMq)}
 function thGd(){if(!th.gd&&cells.length){var gd=[],i;for(i=0;i<cells.length;i++)gd.push(faceD(i));th.gd=gd.join('')}return th.gd||''}
 function thOn(){return !!(th&&th.on)}
@@ -122,22 +116,11 @@ function thBd(){if(!thBdOn()||typeof flt==='undefined'||!flt)return;if(flt.bdR){
 /* bright inks on a dark page, dark inks on a light one — the page's theme alone decides, over the photo too (its veil is the page colour there as well, like the filter's) */
 function thDk(){return !!(TH_MQ&&TH_MQ.matches)}
 function thSkin(){var dk=thDk();if(dk===th.dk)return;th.dk=dk;thLut();fig.classList.toggle('th-dk',dk);if(!thOp()){if(HM_RX.test(flt.f||''))fltChips();return}if(typeof fltChips==='function')fltChips();setTimeout(function(){if(typeof tro==='object')tro.pk='';if(typeof troSync==='function')troSync();if(hi.on)hiView(true);apSched();if(typeof tsRender==='function')tsRender();hiLegend()},0)}
-function thBtn(){var b=gv.querySelector('.gv-tree');if(!b)return;b.classList.toggle('th',th.on);b.classList.toggle('hm',hmOn());if(!b.classList.contains('off'))b.title=(treeOn()?'take the trees off the map':'trees \u00b7 far out where they stand \u00b7 close up every tree as a ring of its crown')+' \u00b7 hold for '+(th.on?'the plain crowns':'the heights in colour')+(thOp()?', longer for '+(hmOn()?'the plain crowns':'the height mosaic')+' ( t \u00b7 h \u00b7 m )':' ( t \u00b7 h )')}
+function thBtn(){var b=gv.querySelector('.gv-tree');if(!b)return;b.classList.toggle('th',th.on);b.classList.toggle('hm',hmOn());if(!b.classList.contains('off'))b.title=(treeOn()?'take the trees off the map':'trees \u00b7 far out where they stand \u00b7 close up every tree as a ring of its crown')+(treeOn()?' ( t )':' \u00b7 hold for the heights in colour ( t )')}
 function setTreeH(on,quiet){on=!!on;if(on===th.on){thBtn();return}setTreeC(on?1:0,quiet)}
 /* the trees' colours: 0 plain crowns · 1 heights · 2 height mosaic (ne_glyph_hm.go) — one at a time */
-function setTreeC(c,quiet){var on=c===1,mo=c===2;if(on===th.on&&mo===hmOn()){thBtn();return}th.on=on;th.mo=mo;svg.classList.toggle('v-th',on||mo);svg.classList.toggle('v-hm',mo);thBtn();dbgLog('tree colours '+(mo?'mosaic':on?'heights':'plain'));if(typeof tro==='object'){tro.pk='';tro.bx=null}if(typeof troSync==='function')troSync();thPlace();if(rl.on&&hi.on&&rl.g)rl.g.style.opacity=relW().toFixed(2);if(typeof hot==='object'&&hot.on)hotSync(true);/* the finger is still down and may be on its way to the mosaic: the tiles are ordered when it lifts */if(th.dn)th.dq=true;else if(hi.on)hiView(true);apSched();if(typeof tsSync==='function')tsSync();if(picked&&typeof recard==='function')recard();if(quiet)return;hiLegend();setHash();if(on&&hi.tree)showHint(th.dn?'tree heights \u00b7 keep holding for the height mosaic':thSayM(),4200);else if(mo&&hi.tree)showHint(hmSay(),4200);else if(hi.tree)hint.classList.remove('on')}
-/* hold (touch, mouse), shift-click, right-click, key h: off → trees on in colour · on → the colours flip */
-function thPop(v){var b=gv.querySelector('.gv-tree');if(b){b.classList.remove('thp');void b.offsetWidth;b.classList.add('thp')}try{if(navigator.vibrate)navigator.vibrate(v)}catch(e){}}
-function thFlip(){thPop(12);if(!hi.tree){setTreeH(true,true);setTree(true);showHint(th.dn?'tree heights \u00b7 keep holding for the height mosaic':thSayM(),3600)}else setTreeH(!th.on)}
-function thHeld(){var h=Date.now()-th.held<900&&!th.used;th.used=1;return h}
-/* a first plain tap on the trees: say once (twice per device) that the icon has a second layer */
-function thTease(){if(thOp()||th.tz)return;th.tz=1;var n=0;try{n=+localStorage.getItem('neg-thh')||0;localStorage.setItem('neg-thh',n+1)}catch(e){}if(n>=2)return;setTimeout(function(){if(hi.tree&&!thOp())showHint(coarse?'tap and hold the tree \u00b7 heights in colour':'hold, right-click or shift-click the tree ( h ) \u00b7 heights in colour',3800)},1400)}
-(function(){var b=gv.querySelector('.gv-tree');if(!b)return;var end=function(){clearTimeout(th.hT);th.hT=0;b.classList.remove('hold','hold2')},
-  /* lifted: the click of a hold is swallowed however long it lasted; what the hold chose is fetched now */up=function(){end();if(!th.dn)return;th.dn=false;th.held=Date.now();th.used=0;if(th.dq){th.dq=false;if(hi.on)hiView(true)}if(th.on&&hi.tree)showHint(thSayM(),4200)};
- b.addEventListener('pointerdown',function(e){if(e.button>0)return;end();if(e.altKey||e.shiftKey)return;b.classList.add('hold');
-  /* .38 s: the heights · held on to 1.25 s: the height mosaic (out of it again: the plain crowns) */th.hT=setTimeout(function(){end();var mo=hmOn()&&hi.tree;th.held=Date.now();th.used=0;th.dn=true;thFlip();b.classList.add('hold2');th.hT=setTimeout(function(){end();th.held=Date.now();th.used=0;if(mo)setTreeC(2,true);hmFlip()},870)},380)});
- ['pointerup','pointercancel','pointerleave'].forEach(function(t){b.addEventListener(t,up)});
- /* shift-click = the hold, for a mouse (runs before the bar's own click handler) */b.addEventListener('click',function(e){if(!e.shiftKey&&!e.altKey||Date.now()-th.held<900&&!th.used)return;e.stopPropagation();e.preventDefault();end();if(e.altKey)hmFlip();else thFlip()});
- b.addEventListener('contextmenu',function(e){e.preventDefault();/* a touch hold fires this too, after the timer: one flip */if(th.dn||Date.now()-th.held<1200)return;end();th.held=Date.now();th.used=0;thFlip()})})();
+function setTreeC(c,quiet){var on=c===1,mo=c===2;if(on===th.on&&mo===hmOn()){thBtn();return}th.on=on;th.mo=mo;svg.classList.toggle('v-th',on||mo);svg.classList.toggle('v-hm',mo);thBtn();dbgLog('tree colours '+(mo?'mosaic':on?'heights':'plain'));if(typeof tro==='object'){tro.pk='';tro.bx=null}if(typeof troSync==='function')troSync();thPlace();if(rl.on&&hi.on&&rl.g)rl.g.style.opacity=relW().toFixed(2);if(typeof hot==='object'&&hot.on)hotSync(true);/* the finger is still down and may be on its way to the mosaic: the tiles are ordered when it lifts */if(th.dn)th.dq=true;else if(hi.on)hiView(true);apSched();if(typeof tsSync==='function')tsSync();if(picked&&typeof recard==='function')recard();if(quiet)return;hiLegend();setHash();if(th.dn||op.cur)return;/* the panel names them */if(on&&hi.tree)showHint(thSay(),4200);else if(mo&&hi.tree)showHint(hmSay(),4200);else if(hi.tree)hint.classList.remove('on')}
+/* key h: off \u2192 trees on in colour \u00b7 on \u2192 the colours flip. Hold, right-click and shift-click: ne_glyph_op.go */
+function thFlip(){if(!hi.tree){setTreeH(true,true);setTree(true);showHint(thSay(),3600)}else setTreeH(!th.on)}
 thInit();
 `

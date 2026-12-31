@@ -185,14 +185,14 @@ func handleNEGlyphLate(w http.ResponseWriter, r *http.Request) {
 }
 
 const neGlyphDraftCSS = `
-.glyph-draft{position:absolute;left:8px;top:8px;max-width:calc(100% - 16px);box-sizing:border-box;font-size:var(--fz2);line-height:1.4;color:var(--mut);background:var(--bg);border:1px solid var(--rule);border-radius:3px;padding:.15em .5em;pointer-events:none;transition:opacity .4s}.glyph-draft.off{opacity:0}
+.glyph-draft{position:absolute;left:8px;top:8px;max-width:calc(100% - 16px);box-sizing:border-box;font-size:var(--fz2);line-height:1.4;color:var(--mut);background:var(--bg);border:1px solid var(--rule);border-radius:3px;padding:.15em .5em;pointer-events:none;transition:opacity .4s}.glyph-draft.off{opacity:0}.glyph-draft i{display:inline-block;width:.38em;height:.38em;border-radius:50%;background:currentColor;margin-left:.6em;vertical-align:.12em;animation:latep 1.6s ease-in-out infinite}
 svg.glyph .dt.dr path.e{stroke:var(--gink);opacity:.22}
 .late-n{display:inline-block;width:10.5ch;height:.8em;border-radius:2px;background:var(--rule);vertical-align:-.05em;animation:latep 1.6s ease-in-out infinite}.late-n.sp{width:calc(3.2em + 6.5ch);max-width:40vw}
-.late-box{height:285px;border-bottom:1px solid var(--rule);background:repeating-linear-gradient(90deg,var(--rule) 0 2.1%,transparent 2.1% 3.5714%) bottom/100% 34% no-repeat;opacity:.5;animation:latep 1.6s ease-in-out infinite}
+.late-w{visibility:hidden}.late-box{aspect-ratio:4.774;border-bottom:1px solid var(--rule);box-sizing:border-box;background:repeating-linear-gradient(90deg,var(--rule) 0 1.9%,transparent 1.9% 3.333%) bottom/93% 48% no-repeat;opacity:.6;animation:latep 1.6s ease-in-out infinite}
 .late-in{animation:latei .5s ease-out}svg.glyph .dt.in{animation:latei .7s ease-out}@keyframes latep{50%{opacity:.35}}@keyframes latei{from{opacity:.25}}
-@media(prefers-reduced-motion:reduce){.late-n,.late-box,.late-in,svg.glyph .dt.in{animation:none}.glyph-draft{transition:none}}`
+@media(prefers-reduced-motion:reduce){.late-n,.late-box,.late-in,.glyph-draft i,svg.glyph .dt.in{animation:none}.glyph-draft{transition:none}}`
 
-const neGlyphDraftHTML = `<div class="glyph-draft" role="status">map ready · digest history and change are still being counted</div>`
+const neGlyphDraftHTML = `<div class="glyph-draft" role="status">counting changes<i aria-hidden="true"></i></div>`
 
 // neGlyphDraftJS — see the header. The late dot paths take the places of the draft's (dr.old); what the
 // script itself put into g.dt (subsidy, filter, time strip) stays where it is.

@@ -143,6 +143,12 @@ export async function run(o) {
         s = await go(`#kg=${kg};full;ortho;z=20`); await layers(P + 'ortho/20 (coarse level, photo under the wide tiles)', s, { view: '', lod: 2, ortho: true });
         want(P + 'ortho button live at lod 2', !document.querySelector('.gv-ortho').classList.contains('off'), document.querySelector('.gv-ortho').className);
       }
+      /* opacity: auto follows the company, a weight by hand stays and travels in the link, a link without one is auto again */
+      if (o.ortho !== false && o.trees !== false) {
+        s = await go(`#kg=${kg};full;ortho;change;trees;z=400`); want(P + 'auto weights (photo .7, trees .6)', s.op.photo === 0.7 && s.op.trees === 0.6 && !/\.op=/.test(s.hash), { op: s.op, hash: s.hash });
+        s = await go(`#kg=${kg};full;ortho;change;trees;trees.op=0.35;z=400`); want(P + 'trees weight by hand kept', s.op.trees === 0.35 && s.opHand.includes('trees') && s.op.photo === 0.7 && /;trees\.op=0\.35(;|$)/.test(s.hash), { op: s.op, hash: s.hash });
+        s = await go(`#kg=${kg};full;trees;z=400`); want(P + 'no token = auto again', s.op.trees === 1 && !s.opHand.includes('trees'), { op: s.op, hand: s.opHand });
+      }
       /* roads (OSM roads + rail, v=rd tiles, every LOD): default weight, a given weight (hash round trip of ;roads=), at lod 2 without the service ways, under observed + change + photo */
       if (o.roads !== false) {
         s = await go(`#kg=${kg};full;roads;z=400`); await layers(P + 'roads/400', s, { view: '', lod: 1, roads: true }); want(P + 'roads default weight', s.roadsOp === 0.7 && /;roads(;|$)/.test(s.hash), { op: s.roadsOp, hash: s.hash });

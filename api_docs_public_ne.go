@@ -410,7 +410,9 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
   2 Picture = one PROFILE × any OVERLAYS (same data, one picture). Profile (what fills every cell, exactly one):
     "declared" (ink depth) or "observed" (observed > 0 → teal, same depth ramp; layer {OBS_NAME} posts) — a
     radio pair under the figure, the active word takes its colour, a dot-loader trails it while its tiles load,
-    key v flips; hold a word (or Shift V) for its opacity, auto or by hand. Overlays (marks on top, each independent, any combination, on either profile): "change"
+    key v flips; hold a word (or Shift V) for its opacity.
+    Every layer has the same panel (hold its button, rest the mouse on it, right click): opacity, auto until set by hand, and
+    the looks of trees, relief and roads. Overlays (marks on top, each independent, any combination, on either profile): "change"
     (change_cells > 0 → vermilion dot, larger = more cells; candidate-only cells are hollow rings; pulse icon, key c), subsidy
     (tractor, key s), trees (key t), relief (key r), photo (lucide earth, key o) — five same-sized icons after the pair, pressed = coloured + underlined, pulsing
     while their tiles load; a toggle never changes the profile and never moves the view. Every layer holds at
@@ -437,15 +439,13 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     Photo (view-bar earth icon, ;ortho[=op] in the link, key o): basemap.at's orthophoto WMTS
     (GET https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg, CC BY 4.0 'basemap.at',
     fetched by the browser) laid UNDER the base at the near tiles (≥110×, LOD 0/1); the layer's weight is the reader's
-    (default .5): a click toggles it and shows the opacity popover for a moment, a hold / right-click / wheel on the icon
-    adjusts without toggling; the profile fills step back with the slider (to .675 at the default) so the photo reads through from the first tap. Legend adds the
+    or auto (.5, more under change, subsidy or trees); the profile fills step back with the slider (to .675 at the default) so the photo reads through from the first tap. Legend adds the
     source line with the percentage. Any profile, any overlay, no data of ours.
     Roads (view-bar route icon, ;roads[=op] in the link, key w; near tiles only, ≥110× — the icon fades below): OSM
     roads and rail (tile?v=rd above) over the fills, subsidy and change marks, under the relief and the trees — one
     quiet ink, wider = higher rank, DARKER = MORE REMOTE (far from a town, a stop, a main road — the ink weight,
     never a hue, so it reads for every kind of colour vision and in greyscale), dashed = service ways, ties = rail;
-    the whole layer weighed by the same opacity popover the photo has (default .7: click toggles + shows it, hold /
-    right-click / wheel adjust). Legend adds "roads · n km of ways and rail in view · by rank · OpenStreetMap · op %"
+    the whole layer weighed by the same panel (auto .7, .85 over the photo; looks: roads, roads + names, names). Legend adds "roads · n km of ways and rail in view · by rank · OpenStreetMap · op %"
     (km = the tiles on screen, clipped so they add up); the reading of the ink is a one-time tap hint, not a legend
     line.
     My position (view-bar locate icon after roads, phones and tablets only; key l everywhere): the browser's own
@@ -587,14 +587,14 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
                           tall on a dark page, dark = tall on a light one), the ground stepped back. Far out a
                           hexagon takes the colour of its top height (9 of 10 tree tops stand below); once a hexagon
                           is wide enough its core shows the lower storey (a quarter of the tops stand below) — one
-                          colour = even-aged, a darker/lighter core = layered. On the page: hold the trees icon
-                          (or shift-click, right-click, key h). A .qgs opened from such a link carries the ramp.
+                          colour = even-aged, a darker/lighter core = layered. On the page: hold the trees icon,
+                          "heights" (or shift-click, key h). A .qgs opened from such a link carries the ramp.
       ;trees=m            the HEIGHT MOSAIC: whether tall and short trees stand side by side (blue-green) or
                           neighbours are equally tall (orange), against what is usual for a stand of that height at
                           that altitude; stronger colour = taller stand than usual there. It describes the structure
                           of a forest, not its age. Low does not mean uniform: separate blocks of different height
                           read low too. A sharp straight edge is probably the border of two survey flights. On the
-                          page: keep holding the trees icon (or alt-click, key m). Filter fields: mix (% of usual:
+                          page: hold the trees icon, "mosaic" (or alt-click, key m). Filter fields: mix (% of usual:
                           mix<=70 neighbours alike, mix>=140 mixed), mos (the measured ratio), sth (stand height, m).
                           The cell card answers it as "mosaic"; the cell tiles carry mix, mos, sth, mos_year with
                           ?hm=1; pictures: /api/v1/ne/mvt/pic/mosaic/{z}/{x}/{y}.png (z 11-16).
@@ -607,8 +607,10 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
       ;subsidy            INVEKOS subsidy claims (any zoom, any profile; the vs-previous-year variant with ;change)
       ;dec=0–1 ;obs=0–1   opacity of the declared / observed land use by hand; without them the map sets it (steps back
                           for photo, relief, marks). Over relief=bare|traces|slope|height the land use then lies on top
-      ;ortho[=0.1–1]      basemap.at orthophoto under the near tiles (≥110×, any profile), weight .5 unless given
-      ;roads[=0.1–1]      OSM roads + rail over the near tiles (≥110×, any profile, any overlay), weight .7 unless given
+      ;ortho[=0.1–1]      basemap.at orthophoto under the near tiles (≥110×, any profile), weight auto unless given
+      ;roads[=0.1–1]      OSM roads + rail over the near tiles (≥110×, any profile, any overlay), weight auto unless given
+      ;change.op=0.1–1  ;diff.op= ;subsidy.op= ;trees.op=   opacity of that layer by hand; without it the page sets it
+                          (each steps back for what it is combined with)
       ;f=<expr>           filter: veil the cells not matching <expr> (canonical form of /api/v1/ne/filter's f=; near
                           tiles exact, farther out ≈ from the national sample; e.g. ;f=d=bau+geb,sl>=3 · ;f=steep,forest · ;f=chg=conf · ;f=d=wald|o=wald,ht>=15)
       ;screen             full screen
@@ -630,13 +632,13 @@ Landing page GET / — the third way into land-use change, next to /ne/stats (fi
     drive a browser only to look at pixels. ?dbg on the page prints the exact curl line for the pointer's spot.
   7a Scripted checks (window.neGlyph, for a browser driver): state() {hash, view ('' | 'obs' = the profile), profile,
     change, diff, diffRaw, overlays {change, diff, subsidy, trees, relief, ortho, roads}, z, vb, full, trees, relief,
-    ortho, orthoOp, orthoZ, orthoLeft, roads, roadsOp, subsidy, subsidyLoaded, reliefZ, reliefLeft, lod, left, tiles[] {k, v, on, ok, hid, n, m = X-NE-Tile meta}, sel, pinned, pin, loading,
+    ortho, orthoOp, orthoZ, orthoLeft, roads, roadsOp, subsidy, subsidyLoaded, op {opacity in use per layer}, opHand [layers set by hand], reliefZ, reliefLeft, lod, left, tiles[] {k, v, on, ok, hid, n, m = X-NE-Tile meta}, sel, pinned, pin, loading,
     mem {keep = tile budget from navigator.deviceMemory (32/56/160), tiles, images, shown = <image> painted, evicted, under = other
     LODs hidden below a complete LOD, decQ/decN = off-thread decode queue}};
     settled(ms) → promise once nothing loads; go('#kg=…;full;trees') → sets the hash and resolves with settled();
     card() / legend() / peek() = the card's, the in-view legend's and the hover peek's text; hover(lon,lat),
     pin(lon,lat), profile('declared'|'observed'), view('obs'|''), change(bool), diff(bool[,{raw}]), trees(bool[, heights]), treeHeights(bool), relief(bool[, 'shade'|'bare'|'traces'|'slope'|'height'[, op]]), ortho(bool[, op]), roads(bool[, op]), subsidy(bool),
-    set({profile, change, diff, diffRaw, subsidy, trees, relief, ortho, orthoOp, roads, roadsOp}) → settled(), lonlat(x,y), xy(lon,lat), client(lon,lat).
+    set({profile, change, diff, diffRaw, subsidy, trees, relief, ortho, orthoOp, roads, roadsOp, op: {trees: 0.5 | 'auto', …}}) → settled(), lonlat(x,y), xy(lon,lat), client(lon,lat).
     Soak: import('/api/v1/ne/glyph/soak.js').then(m=>m.run({spots:2})) on the landing page walks every profile × overlay by share
     link and returns one string (PASS|FAIL + one line per failure) — layers complete, overlays shown iff on, JSON ↔ dots ↔
     tiles ↔ cell docs consistent, share links round-trip, and fail-soft under faults (m.offline(hash): fault('offline'|'5xx'|'peer')
@@ -1419,6 +1421,9 @@ func neSourceMix(m map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
+// neContribIntro — what the daily chart shows; the same words while it is still being counted.
+const neContribIntro = `<p><strong>Declared layer digested by peers</strong> — land area whose <em>declared</em> (survey) cells a peer re-digested from the BEV tiles, per day (res-10 chunks, ~1.5 ha each). Each bar is split by how often that land had been digested up to then — first digest on top, 2nd, 3rd–4th, 5th–9th, 10th+ pass below; only land seen before can show change, and the deeper the pass, the longer its history. The <em>observed</em> layer (satellite &amp; LiDAR, {OBS_NAME}) is a separate measurement: it is not in the bars, each day's card lists it on its own line.</p>`
+
 // neContribChartHTML — the block spliced into the landing page below Coverage.
 func neContribChartHTML() string {
 	c := neCoverageStats(false)
@@ -1426,7 +1431,10 @@ func neContribChartHTML() string {
 	ever, _ := c["chunks_ever"].(map[string]int)
 	obsDaily, _ := c["obs_daily"].(map[string]neObsDay)
 	if len(daily) == 0 && !neLandingReady() {
-		return `<p><strong>Declared layer digested by peers</strong> — the daily chart is being counted after a restart and appears here by itself within a minute or two.</p><div class="late-box" aria-hidden="true"></div>` + "\n"
+		// the text stands from the start; chart and caption keep their final size (the dots wrap like the caption will)
+		return neContribIntro + `
+<figure class="contrib"><div class="late-box" aria-hidden="true"></div>
+<figcaption>the daily chart is being counted after a restart and appears here by itself, usually within a minute <span class="late-w" aria-hidden="true">` + strings.Repeat("· ", 181) + `</span></figcaption></figure>` + "\n"
 	}
 	if len(daily) == 0 {
 		return `<p><strong>Observed by peers:</strong> no observer report yet — the chart appears with the first <code>POST /contrib/api/v1/ne/{kg}/report</code>.</p>` + "\n"
@@ -1462,7 +1470,7 @@ func neContribChartHTML() string {
 		daily = append(pad, daily...)
 		cum = append(make([]int, len(pad)), cum...)
 	}
-	return `<p><strong>Declared layer digested by peers</strong> — land area whose <em>declared</em> (survey) cells a peer re-digested from the BEV tiles, per day (res-10 chunks, ~1.5 ha each). Each bar is split by how often that land had been digested up to then — first digest on top, 2nd, 3rd–4th, 5th–9th, 10th+ pass below; only land seen before can show change, and the deeper the pass, the longer its history. The <em>observed</em> layer (satellite &amp; LiDAR, {OBS_NAME}) is a separate measurement: it is not in the bars, each day's card lists it on its own line.</p>
+	return neContribIntro + `
 <figure class="contrib">` + neContribChartSVG(daily) + `
 ` + cards + `
 <figcaption>` + neContribSummaryText(daily, ever) + neChangeCaption("") + ` · <code>POST /contrib/api/v1/ne/{kg}/report</code></figcaption></figure>

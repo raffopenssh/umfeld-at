@@ -6,9 +6,7 @@
 //	slope    steepness in six fixed classes under the shade
 //	height   low to high in what the view shows, under the shade — how the Moon and Mars are mapped
 //
-// Button: a click turns the relief on and off and shows the popover (chips and
-// strength) for a moment, a hold keeps it open; Shift+R goes on to the next
-// mode. Hash ;relief[=<mode>][:<strength>] (neReliefParse reads the same).
+// Chips and opacity: the panel every layer has (ne_glyph_op.go). Hash ;relief[=<mode>][:<strength>] (neReliefParse reads the same).
 //
 // Shade and ground and traces are one set of squares, toned here (rxTone): a
 // change of mode asks for nothing. Slope and height are a second, coarser set
@@ -26,13 +24,11 @@ import (
 const neGlyphRelXCSS = `
 svg.glyph.rel-g .ov-rel,svg.glyph.rel-g .hi .ov-rel.ov-rm,svg.glyph.rel-g.rel-up .hi .ov-rel.ov-rm{mix-blend-mode:normal!important;filter:none!important}
 svg.glyph .ov-col{pointer-events:none;transition:opacity .3s}svg.glyph:not(.v-rel) .ov-col{display:none}
-.gv-op.gv-op-rl{flex-wrap:wrap;width:max-content;max-width:min(94vw,24em);padding-top:.35em}.gv-op-rl .ms{display:flex;flex:1 0 100%;gap:.15em}.gv-op-rl .ms button{flex:1 1 auto;font:inherit;line-height:1;color:var(--mut);background:none;border:0;border-radius:3px;padding:.4em .5em;cursor:pointer;touch-action:manipulation}.gv-op-rl .ms button::before{content:"";display:block;height:5px;margin:0 0 .35em;border-radius:1px;background:var(--sw);opacity:.75}.gv-op-rl .ms button:hover{color:var(--fg)}.gv-op-rl .ms button[aria-checked=true]{color:var(--fg);background:color-mix(in srgb,var(--fg) 8%,transparent)}.gv-op-rl .ms button[aria-checked=true]::before{opacity:1}.gv-op-rl .ms button:focus-visible{outline:2px solid var(--fg);outline-offset:-2px}.gv-op-rl input[type=range]{flex:1 1 8em}
-@media(pointer:coarse){.gv-op-rl .ms button{padding:.65em .55em}}.glyph-view .gv-relief{touch-action:manipulation;-webkit-touch-callout:none}
 .rl .rk{display:inline-flex;vertical-align:middle;height:.62em;border-radius:1px;overflow:hidden;margin:0 .35em}.rl .rk i{display:block;width:1.5em;height:100%}.rl .rk.hb{width:8em}
 `
 
-// neGlyphRelXHTML — the popover, beside the roads' and the photo's.
-func neGlyphRelXHTML() string {
+// neGlyphRelXLooks — the chips of the relief's panel (ne_glyph_op.go).
+func neGlyphRelXLooks() []neOpLook {
 	sw := func(c ...string) string { return "linear-gradient(90deg," + strings.Join(c, ",") + ")" }
 	var sl, ht []string
 	for _, c := range neSlopeClasses {
@@ -41,19 +37,13 @@ func neGlyphRelXHTML() string {
 	for _, c := range neHeightRamp {
 		ht = append(ht, fmt.Sprintf("rgb(%d,%d,%d)", c.R, c.G, c.B))
 	}
-	var b strings.Builder
-	b.WriteString(`<div class="gv-op gv-op-rl" role="group" aria-label="relief" hidden><span class="ms" role="radiogroup" aria-label="how the ground is shown">`)
-	for _, m := range [][4]string{
+	return []neOpLook{
 		{"", "shade", sw("#7a9a5e", "#4d6340", "#9ab27c", "#c9b36a"), "light and shadow over the land use"},
 		{"bare", "ground", sw("#555", "#b4b4b4", "#eee", "#8a8a8a"), "the bare ground alone, without trees, houses or land use"},
 		{"traces", "traces", sw("#969696 46%", "#fff 46%", "#fff 54%", "#333 54%", "#333 60%", "#969696 60%"), "small forms against their surroundings: roads, banks, ditches, old field edges"},
 		{"slope", "slope", sw(sl...), "steepness in six classes"},
 		{"height", "height", sw(ht...), "low to high in this view"},
-	} {
-		fmt.Fprintf(&b, `<button type="button" role="radio" aria-checked="%v" data-m="%s" title="%s" style="--sw:%s">%s</button>`, m[0] == "", m[0], m[3], m[2], m[1])
 	}
-	b.WriteString(`</span><span class="l">strength</span><input type="range" min="10" max="100" step="5" value="50" aria-label="relief strength"><span class="v">50 %</span></div>`)
-	return b.String()
 }
 
 // neGlyphRelXConst — classes, ramp and default strengths, one source with the server and QGIS.
@@ -71,13 +61,13 @@ func neGlyphRelXConst() string {
 	return fmt.Sprintf("var RX_SL=%s,RX_HT=%s,RX_D=%s,RX_WM=%g,RX_WC=%g,RX_W4=%g;", a, h, d, neReliefColM, neReliefCol25, neReliefFour)
 }
 
-// neGlyphRelXJS — runs inside the glyph IIFE, after the relief and mkPop.
+// neGlyphRelXJS — runs inside the glyph IIFE, after the relief.
 const neGlyphRelXJS = `
 /* ── the relief's modes (ne_glyph_relx.go) ── */
 {RELX_CONST}
 var RX_M=['','bare','traces','slope','height'],RX_N={'':'shade',bare:'ground',traces:'traces',slope:'slope',height:'height'},RX_G=[1,1.5,2,3,4,6],RX_Z1=13,RX_NT=40,RX_MAX=6,RX_KEEP=120,
  rx={m:'',ops:{},gain:1,lo:0,hi:0,g:null,z:{},tiles:{},order:[],q:[],inflight:0,wait:0,cur:-1,want:[],a:null,T:0,on:false,gn:0};
-function rxOp(m){m=m===undefined?rx.m:m;return rx.ops[m]===undefined?RX_D[m]:rx.ops[m]}
+function rxOp(m){m=m===undefined?rx.m:m;return rx.ops[m]===undefined?typeof opRule==='function'&&OP_RULES?opRule('relief',opFlags(m),RX_D[m]):RX_D[m]:rx.ops[m]}
 /* a picture of the ground itself, over the land use and under the veils */
 function rxCov(){return rl.on&&rx.m!==''}
 function rxCol(){return rl.on&&(rx.m==='slope'||rx.m==='height'||rxOwn())}
@@ -128,18 +118,14 @@ function rxRamp(){if(rxLut)return rxLut;rxLut=new Uint8Array(768);for(var i=0;i<
 function rxPaint(e){var sp=rx.lo+'/'+rx.hi;if(!e.h||e.sp===sp)return;e.sp=sp;var w=e.w,c=document.createElement('canvas');c.width=w;c.height=e.h.length/w;var x=c.getContext('2d'),d=x.createImageData(c.width,c.height),p=d.data,L=rxRamp(),k=255/(rx.hi-rx.lo);for(var i=0,j=0;i<e.h.length;i++,j+=4){if(!e.h[i])continue;var v=(e.h[i]-rx.lo)*k;v=3*(v<0?0:v>255?255:v|0);p[j]=L[v];p[j+1]=L[v+1];p[j+2]=L[v+2];p[j+3]=255}x.putImageData(d,0,0);c.toBlob(function(b){if(b&&e.sp===sp)rxPut(e,b)},'image/png')}
 function rxSettle(){if(!rx.on)return;var all=true;rx.want.forEach(function(t){var e=rx.tiles[t.k];if(!e||!e.ok)all=false});if(rx.m==='height'){if((all||!rx.hi)&&rxSpan())hiLegend();if(rx.hi)rx.want.forEach(function(t){var e=rx.tiles[t.k];if(e)rxPaint(e)})}for(var z in rx.z)rx.z[z].style.display=z===String(rx.cur)||!all?'':'none';relStatus()}
 /* ── the reader's hand ── */
-function setReliefMode(m,quiet){if(RX_D[m]===undefined)m='';if(m!==rx.m){var a=rx.m;rx.m=m;rx.gain=1;dbgLog('relief mode '+RX_N[m]);if(rl.on){if((a==='bare'||a==='traces'||m==='bare'||m==='traces'))rxAgain();relView();blend()}rxApply();relPopSync()}if(!quiet){hiLegend();setHash()}}
-function setReliefOp(v,quiet){v=Math.max(.1,Math.min(1,Math.round(v*20)/20));if(v===rxOp())return;rx.ops[rx.m]=v;rxApply();blend();relPopSync();if(!quiet){hiLegend();setHash()}}
-function rxNext(){if(!rl.on){setRelief(true);return}setReliefMode(RX_M[(RX_M.indexOf(rx.m)+1)%RX_M.length]);relPop(true,coarse?3600:2600)}
-function rxHash(){var o=rxOp(),d=o!==RX_D[rx.m];return'relief'+(rx.m||d?'='+rx.m+(d?(rx.m?':':'')+o:''):'')}
+function setReliefMode(m,quiet){if(RX_D[m]===undefined)m='';if(m!==rx.m){var a=rx.m;rx.m=m;rx.gain=1;dbgLog('relief mode '+RX_N[m]);if(rl.on){if((a==='bare'||a==='traces'||m==='bare'||m==='traces'))rxAgain();relView();blend()}rxApply();opSync();opMark(OPL.relief);opDraw()}if(!quiet){hiLegend();setHash()}}
+function setReliefOp(v,quiet){if(v===null)delete rx.ops[rx.m];else rx.ops[rx.m]=opRound(v);rxApply();blend();opMark(OPL.relief);opDraw();if(!quiet)opDone('relief')}
+function rxHash(){var o=rx.ops[rx.m],d=o!==undefined;return'relief'+(rx.m||d?'='+rx.m+(d?(rx.m?':':'')+o:''):'')}
 /* 'slope', 'slope:0.6', '0.7' */
 function rxRead(s){var p=String(s||'').toLowerCase().split(':'),m=RX_D[p[0]]!==undefined?p[0]:'',o=parseFloat(m||p[0]===''?p[1]:p[0]);if(o>=.1&&o<=1)rx.ops[m]=Math.round(o*20)/20;else delete rx.ops[m];return m}
-var relPop=mkPop({btn:'.gv-relief',panel:fig.querySelector('.gv-op-rl'),on:function(){return rl.on},turnOn:function(){setRelief(true)},get:function(){return rxOp()},set:setReliefOp,commit:function(){dbgLog('relief op '+rxOp());hiLegend();setHash()}});
-function relPopSync(){relPop.sync();fig.querySelectorAll('.gv-op-rl .ms button').forEach(function(b){b.setAttribute('aria-checked',b.dataset.m===rx.m?'true':'false')})}
-fig.querySelectorAll('.gv-op-rl .ms button').forEach(function(b){b.addEventListener('click',function(){setReliefMode(b.dataset.m);relPop(true,coarse?4200:3200)})});
 /* the legend's line: what the picture says, and its figures */
 function rxM10(h){return Math.round(h/10).toLocaleString('en').replace(/,/g,'\u202f')}
-function rxLgd(src,attr){var m=rx.m,s='',st='',o=rxOp();if(o!==RX_D[m])st=' \u00b7 '+Math.round(o*100)+'\u202f%';
+function rxLgd(src,attr){var m=rx.m,s='',st='',o=rxOp();if(rx.ops[m]!==undefined)st=' \u00b7 '+Math.round(o*100)+'\u202f%';
  if(m==='')return'relief <i>hillshade, '+src+st;if(m==='bare')return'ground <i>'+src+', no trees, houses or land use'+(rx.gain>1?' \u00b7 contrast \u00d7'+rx.gain:'')+st;
  if(m==='traces')return'traces <i>'+(rxOwn()||rm.src==='m'&&hi.on?'light or dark = breaks the run of the ground: roads, banks, ditches, old field edges':'small forms, '+src+' \u00b7 roads show with the 1\u202fm model, closer in')+st;
  if(m==='slope'){RX_SL.forEach(function(c,i){s+='<i style="background:rgb('+c[1]+','+c[2]+','+c[3]+')" title="'+(i+1<RX_SL.length?c[0]+'\u2013'+RX_SL[i+1][0]:'over '+c[0])+'\u00b0"></i>'});return'slope <i><span class="rk">'+s+'</span>'+RX_SL.map(function(c){return c[0]}).join(' \u00b7 ')+'\u00b0 and more'+(rx.src==='p'?'':', 25\u202fm model')+st}
