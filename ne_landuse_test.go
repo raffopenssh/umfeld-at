@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,12 +30,13 @@ type luTest struct {
 	t     *testing.T
 	tiles *atomic.Int64
 	plot  *atomic.Int64 // half side of the plot round the test point, metres
+	pair  *atomic.Bool  // a second one like it, 60 m to the east
 }
 
 const luLon, luLat = 14.5, 47.6
 
 func luTestEnv(t *testing.T, on bool) *luTest {
-	env := &luTest{nePublicEnv: chgTestEnv(t), t: t, tiles: &atomic.Int64{}, plot: &atomic.Int64{}}
+	env := &luTest{nePublicEnv: chgTestEnv(t), t: t, tiles: &atomic.Int64{}, plot: &atomic.Int64{}, pair: &atomic.Bool{}}
 	env.plot.Store(25)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		env.tiles.Add(1)
@@ -43,15 +45,22 @@ func luTestEnv(t *testing.T, on bool) *luTest {
 		h := float64(env.plot.Load())
 		dy := h / neChgMetresLat
 		dx := dy / math.Cos(luLat*math.Pi/180)
-		var ring orb.Ring
-		for _, c := range [][2]float64{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}} {
-			fx, fy := neLUTileXY(luLon+c[0]*dx, luLat+c[1]*dy)
-			// clipped to the tile, as the real ones are
-			ring = append(ring, orb.Point{math.Round(max(0, min(1, fx-float64(x))) * 65536), math.Round(max(0, min(1, fy-float64(y))) * 65536)})
+		var fs []*geojson.Feature
+		for i, off := range []float64{0, 60 / h * dx} {
+			if i > 0 && !env.pair.Load() {
+				break
+			}
+			var ring orb.Ring
+			for _, c := range [][2]float64{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}} {
+				fx, fy := neLUTileXY(luLon+off+c[0]*dx, luLat+c[1]*dy)
+				// clipped to the tile, as the real ones are
+				ring = append(ring, orb.Point{math.Round(max(0, min(1, fx-float64(x))) * 65536), math.Round(max(0, min(1, fy-float64(y))) * 65536)})
+			}
+			f := geojson.NewFeature(orb.Polygon{ring})
+			f.Properties = geojson.Properties{"kg": "99001", "gnr": fmt.Sprintf("1/%d", i+1)}
+			fs = append(fs, f)
 		}
-		f := geojson.NewFeature(orb.Polygon{ring})
-		f.Properties = geojson.Properties{"kg": "99001", "gnr": "1/1"}
-		b, _ := mvt.Marshal(mvt.Layers{{Name: "gst", Version: 2, Extent: 65536, Features: []*geojson.Feature{f}}})
+		b, _ := mvt.Marshal(mvt.Layers{{Name: "gst", Version: 2, Extent: 65536, Features: fs}})
 		w.Write(b)
 	}))
 	neRateMu.Lock() // the uploads of the other tests are not ours
@@ -550,8 +559,8 @@ func TestLandUseStates(t *testing.T) {
 		"paper after the change":              {[]M{{"doc_date": "2026-12-20"}}, 120, "too_early", "building_gain"},
 		"removal":                             {[]M{{"change": "remove", "doc_date": "2026-10-01"}}, -120, "arrived", "building_loss"},
 		"removal, but a gain":                 {[]M{{"change": "remove", "doc_date": "2026-10-01"}}, 120, "waiting", "building_loss"},
-		"undated":                             {[]M{{"doc_date": "", "first_seen": "2020-01-01", "date": "2020-01-01"}}, 120, "waiting", "building_gain"},
-		"dated in the future":                 {[]M{{"doc_date": "2999-01-01"}}, 120, "waiting", "building_gain"},
+		"undated":                             {[]M{{"doc_date": "", "first_seen": "2020-01-01", "date": "2020-01-01"}}, 120, "other", "building_gain"},
+		"dated in the future":                 {[]M{{"doc_date": "2999-01-01"}}, 120, "other", "building_gain"},
 		"posted_from stands in":               {[]M{{"doc_date": "2999-01-01", "posted_from": "2025-01-10"}}, 120, "arrived", "building_gain"},
 		"deadline before too early":           {[]M{with(rez("2026-02-12"), M{"deadline": "2999-01-31"})}, 120, "next_date", "building_gain"},
 		"nothing changed":                     {[]M{rez("2025-01-10")}, 3, "waiting", "building_gain"},
@@ -610,7 +619,7 @@ func TestLandUseShared(t *testing.T) {
 		said float64
 		fit  string
 		plot interface{}
-	}{50: {900, "weak", "another size than announced"}, 25: {2400, "strong", nil}, 24: {0, "strong", nil}, 12: {2500, "weak", "smaller now than announced"}, 5: {180, "strong", nil}} {
+	}{50: {900, "weak", "another size than announced"}, 25: {2400, "strong", nil}, 24: {0, "weak", "size not checked"}, 12: {2500, "weak", "smaller now than announced"}, 5: {180, "strong", nil}} {
 		e.plot.Store(half)
 		neLUPlace = &neLUPlaceT{}
 		e.post(fmt.Sprint("c", half), luItem("00001/a", map[string]interface{}{"sites": []interface{}{site(0, c.said)}}), map[string]interface{}{"id": "00001/c", "op": "retract", "reason": "removed"})
@@ -644,8 +653,8 @@ func TestLandUseNoPage(t *testing.T) {
 func TestLandUseGuide(t *testing.T) {
 	e := luTestEnv(t, true)
 	d := e.guide("/k/api/v1/docs/llm.txt")
-	for _, w := range []string{"arrived", "next_date", "too_early", "other", "waiting", "365", "120", "60"} {
-		if !strings.Contains(d.Body.String()[max(0, d.Body.Len()-1800):], w) {
+	for _, w := range []string{"arrived", "next_date", "too_early", "other", "waiting", "365", "120", "60", "plot by plot", "release"} {
+		if !strings.Contains(d.Body.String()[max(0, d.Body.Len()-4000):], w) {
 			t.Errorf("the private guide lacks %q", w)
 		}
 	}
@@ -659,5 +668,154 @@ func TestLandUseGuide(t *testing.T) {
 		if rr := e.do("GET", "/k/api/v1/ne/ahead"+q, nil); rr.Code != 400 || strings.Contains(rr.Body.String(), "adm=at") {
 			t.Errorf("%q: %d %s", q, rr.Code, rr.Body.String())
 		}
+	}
+}
+
+// Two plots side by side: what the text says of each, what is expected, what arrives where.
+func TestLandUsePlots(t *testing.T) {
+	type M = map[string]interface{}
+	e := luTestEnv(t, true)
+	area := e.area()
+	e.plot.Store(20)
+	e.pair.Store(true) // the second plot begins 60 m to the east
+	east := 60 / (neChgMetresLat * math.Cos(luLat*math.Pi/180))
+	site := func(n int, set M) M {
+		o := M{"kind": "parcel", "lon": luLon + float64(n)*east, "lat": luLat, "area_m2": 1600, "exact": true}
+		for k, v := range set {
+			if o[k] = v; v == nil {
+				delete(o, k)
+			}
+		}
+		return o
+	}
+	cls := func(from, to string) M { return M{"role": "changes", "zone_from_class": from, "zone_to_class": to} }
+	doc := func(day, from, to string, sites ...interface{}) M {
+		return M{"change": "status", "object_type": "widmung", "doc_date": day, "zone_from_class": from, "zone_to_class": to, "sites": sites}
+	}
+	up, back := cls("gruenland", "bauland"), cls("bauland_wohnen", "gruenland")
+	cell := func(n int) uint64 {
+		c, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon+float64(n)*east), 12)
+		return uint64(c)
+	}
+	for name, c := range map[string]struct {
+		docs  []M
+		on    int // the plot with the gain
+		gain  int
+		state string
+		kinds string // of the two plots, * = not stated, - = nothing
+		check func(m M) bool
+	}{
+		"opposite ways, gain where it is expected": {[]M{doc("2025-01-10", "bauland_wohnen", "gruenland", site(0, up), site(1, back))}, 0, 120, "arrived", "rezoning -", nil},
+		"opposite ways, gain on the other":         {[]M{doc("2025-01-10", "gruenland", "bauland_wohnen", site(0, up), site(1, back))}, 1, 120, "waiting", "rezoning -", nil},
+		"a role without classes":                   {[]M{doc("2025-01-10", "gruenland", "bauland_wohnen", site(0, M{"role": "changes"}))}, 0, 120, "other", "*", func(m M) bool { return m["not_checked"] == "not stated" && m["expects"] == nil }},
+		"the other one has a role":                 {[]M{doc("2025-01-10", "gruenland", "bauland_wohnen", site(0, nil), site(1, up))}, 0, 120, "waiting", "* rezoning", nil},
+		"one class only":                           {[]M{doc("2025-01-10", "gruenland", "bauland_wohnen", site(0, M{"zone_to_class": "bauland"}))}, 0, 120, "other", "*", nil},
+		"no role anywhere, as before":              {[]M{doc("2025-01-10", "gruenland", "bauland", site(0, nil), site(1, nil))}, 1, 120, "arrived", "rezoning rezoning", func(m M) bool { return m["zone_to_class"] == "bauland" && m["min_lag_days"] == 365.0 }},
+		"left open: the older pair is no answer":   {[]M{doc("2025-01-10", "gruenland", "bauland_misch", site(0, nil)), doc("2025-02-10", "", "", site(0, nil), site(1, up))}, 0, 120, "waiting", "* rezoning", nil},
+		"left open: the older plot classes are":    {[]M{doc("2025-01-10", "", "", site(0, up)), doc("2025-02-10", "", "", site(0, M{"role": "changes"}))}, 0, 120, "arrived", "rezoning", nil},
+		"a later paper of another plot":            {[]M{doc("2025-01-10", "gruenland", "bauland_misch", site(0, nil)), doc("2025-02-10", "bauland_misch", "gruenland", site(1, nil))}, 0, 120, "arrived", "rezoning -", nil},
+		"a later paper without a place":            {[]M{doc("2025-01-10", "gruenland", "bauland_misch", site(0, nil)), {"change": "new", "object_type": "photovoltaik", "sites": []interface{}{}}}, 0, 120, "other", "-", func(m M) bool { return m["not_checked"] == "nothing expected" }},
+		"contradiction on one plot":                {[]M{doc("2025-01-10", "gruenland", "bauland", site(0, up), site(0, back))}, 0, 120, "other", "*", nil},
+		"release": {[]M{doc("2025-01-10", "vorbehalt", "bauland_wohnen", site(0, nil))}, 0, 120, "arrived", "release", func(m M) bool {
+			return m["expects"] == "building_gain" && m["expected"].([]interface{})[0].(M)["label"] == "zur Bebauung freigegeben"
+		}},
+		"an address: size not checked": {[]M{doc("2025-01-10", "gruenland", "bauland", site(0, M{"kind": "address", "area_m2": nil}))}, 0, 120, "arrived", "rezoning", func(m M) bool { return m["fit"] == "weak" && m["plot"] == "size not checked" }},
+		"a part, and no more than it": {[]M{doc("2025-01-10", "gruenland", "bauland", site(0, M{"role": "changes", "zone_from_class": "gruenland", "zone_to_class": "bauland", "part_m2": 300}))}, 0, 120, "arrived", "rezoning", func(m M) bool {
+			return m["fit"] == "strong" && m["part"] == "part of a larger parcel" && m["expected"].([]interface{})[0].(M)["part_m2"] == 300.0
+		}},
+		"more than the part":            {[]M{doc("2025-01-10", "gruenland", "bauland", site(0, M{"role": "changes", "zone_from_class": "gruenland", "zone_to_class": "bauland", "part_m2": 100}))}, 0, 220, "arrived", "rezoning", func(m M) bool { return m["fit"] == "weak" && m["more_than_part"] == true }},
+		"the item's area is not used":   {[]M{func() M { d := doc("2025-01-10", "gruenland", "bauland", site(0, nil)); d["area_m2"] = 90000; return d }()}, 0, 120, "arrived", "rezoning", func(m M) bool { return m["fit"] == "strong" && m["part"] == nil }},
+		"building here, rezoning there": {[]M{doc("2025-01-10", "gruenland", "bauland", site(0, nil), site(1, nil)), {"doc_date": "2026-08-01", "sites": []interface{}{site(0, nil)}}}, 1, 120, "arrived", "building rezoning", func(m M) bool { return m["min_lag_days"] == nil }},
+		"only a draft": {[]M{func() M {
+			d := doc("2025-01-10", "gruenland", "bauland", site(0, nil))
+			d["phase"] = "plan_draft"
+			return d
+		}()}, 0, 120, "arrived", "rezoning", func(m M) bool { return m["standing"] == "announced" }},
+		"a hearing, nothing expected": {[]M{{"change": "alter", "hearing_at": "2999-01-31", "sites": []interface{}{site(0, nil)}}}, 0, 120, "next_date", "*", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e.t = t
+			neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
+			os.RemoveAll(neLUDir)
+			var its []map[string]interface{}
+			for i, d := range c.docs {
+				its = append(its, luItem(fmt.Sprintf("00001/%d", i), d))
+			}
+			if _, r := e.post("s", its...); len(r.Rejected) > 0 {
+				t.Fatalf("%v", r)
+			}
+			luGain(t, cell(c.on), c.gain, "2026-12-01T00:00:00Z", "2026-12-09T00:00:00Z")
+			l, _ := neLU.all()
+			now := neAheadDay("2026-12-31")
+			on, _ := neAheadMatters(l, now)[0].read()
+			var got []string
+			for _, x := range on {
+				switch {
+				case !x.said:
+					got = append(got, "*")
+				case x.kind == "":
+					got = append(got, "-")
+				default:
+					got = append(got, x.kind)
+				}
+			}
+			sort.Strings(got)
+			want := strings.Fields(c.kinds)
+			sort.Strings(want)
+			j := e.ahead(area)
+			m := j["matters"].([]interface{})[0].(M)
+			if m["state"] != c.state || fmt.Sprint(got) != fmt.Sprint(want) || c.check != nil && !c.check(m) {
+				t.Fatalf("plots %v, %v", got, m)
+			}
+			if bk := j["by_kind"].(M); len(bk) != 3 || bk["loss"] != nil {
+				t.Fatalf("by_kind %v", bk)
+			}
+			if name == "building here, rezoning there" && (j["by_kind"].(M)["rezoning"].(M)["arrived"] != 1.0 || j["by_kind"].(M)["building"].(M)["waiting"] != 1.0) {
+				t.Fatalf("by_kind %v", j["by_kind"])
+			}
+			if name == "release" && (j["by_kind"].(M)["release"].(M)["arrived"] != 1.0 || j["by_kind"].(M)["rezoning"].(M)["arrived"] != 0.0) {
+				t.Fatalf("by_kind %v", j["by_kind"])
+			}
+		})
+	}
+}
+
+// Fields and values nobody here knows never refuse an item; back and gone again leaves nothing.
+func TestLandUseNewFields(t *testing.T) {
+	type M = map[string]interface{}
+	e := luTestEnv(t, true)
+	area := e.area()
+	odd := luItem("00001/a", M{"invented_field": M{"b": []interface{}{1.50, "<&>"}, "a": nil}, "change": "invented-change", "phase": strings.Repeat("ü", 60), "zone_to_class": "invented",
+		"sites": []interface{}{M{"kind": strings.Repeat("k", 90), "lon": luLon, "lat": luLat, "exact": true, "area_m2": 2500, "role": "invented-role", "part_m2": "many", "zone_from_class": 7, "zone_to_class": "bauland", "invented": M{"x": 1e3}}}})
+	delete(odd, "title")
+	delete(odd, "applicant_type")
+	odd["digest"] = neLUDigest(odd)
+	if _, r := e.post("n1", odd); len(r.Stored) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	if m := e.one(area); m["state"] != "other" || m["title"] != "Invented <title> & co" {
+		t.Fatalf("%v", m)
+	}
+	changed := luItem("00001/a", M{"title_plain": "Second wording"})
+	e.post("n2", changed)
+	if b, _ := os.ReadFile(filepath.Join(neLUDir, "00001.jsonl")); strings.Contains(string(b), "Invented") || e.one(area)["title"] != "Second wording" {
+		t.Fatalf("the old wording stays: %s", b)
+	}
+	// out, back, and out again under the very same X-Idem and body
+	out := M{"id": "00001/a", "op": "retract", "reason": "withdrawn"}
+	for i := 0; i < 2; i++ {
+		if _, r := e.post("same-out", out); len(r.Retracted) != 1 || e.ahead(area)["total"] != 0.0 {
+			t.Fatalf("round %d: %+v", i, r)
+		}
+		if fs, _ := os.ReadDir(neLUDir); len(fs) != 0 {
+			t.Fatalf("round %d: files left", i)
+		}
+		if _, r := e.post("same-in", changed); len(r.Stored) != 1 || e.one(area)["documents_n"] != 1.0 {
+			t.Fatalf("round %d back: %+v", i, r)
+		}
+	}
+	e.post("same-out", M{"id": "00001/a", "op": "retract", "reason": "removed"})
+	if j := e.ahead(area); j["total"] != 0.0 || j["place_not_exact_n"] != 0.0 || neLUPlace.stats()["extents"] != 0 {
+		t.Fatalf("%v", j)
 	}
 }

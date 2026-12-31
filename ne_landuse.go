@@ -65,11 +65,17 @@ var (
 )
 
 type neLUSite struct {
-	Kind  string  `json:"kind,omitempty"`
-	Lon   float64 `json:"lon"`
-	Lat   float64 `json:"lat"`
-	Area  float64 `json:"area_m2,omitempty"`
-	Exact bool    `json:"exact,omitempty"` // the point lies in the plot meant: its extent is read from the live tiles (ne_landuse_place.go)
+	Kind string  `json:"kind,omitempty"`
+	Lon  float64 `json:"lon"`
+	Lat  float64 `json:"lat"`
+	Area float64 `json:"area_m2,omitempty"`
+	// what the text says of this plot; "" = it does not say, which is not "unaffected"
+	Role string  `json:"role,omitempty"`    // "changes"
+	Part float64 `json:"part_m2,omitempty"` // how much of it changes
+	From string  `json:"zone_from_class,omitempty"`
+	To   string  `json:"zone_to_class,omitempty"`
+
+	Exact bool `json:"exact,omitempty"` // the point lies in the plot meant: its extent is read from the live tiles (ne_landuse_place.go)
 
 	Cells []h3.Cell `json:"cells,omitempty"` // for speed, until the live extent is read
 	Share neLUU8s   `json:"share,omitempty"` // of each cell inside the plot, 1/255 (kg_share of the NE rows); absent = whole
@@ -117,9 +123,10 @@ type neLUItem struct {
 }
 
 type neLUIdem struct {
-	at  time.Time
-	ids []string
-	out []byte
+	at   time.Time
+	ids  []string
+	gone []string // of these: retracted
+	out  []byte
 }
 
 type neLUStoreT struct {
@@ -296,7 +303,7 @@ func neLUPost(w http.ResponseWriter, r *http.Request, as string) {
 	}
 	b, _ := json.Marshal(out)
 	if key != "" {
-		s.idemPut(key, &neLUIdem{at: time.Now(), ids: ids, out: b})
+		s.idemPut(key, &neLUIdem{at: time.Now(), ids: ids, gone: out.Retracted, out: b})
 	}
 	neLUWrite(w, b)
 }
@@ -417,14 +424,11 @@ func (s *neLUStoreT) apply(raw []json.RawMessage) (*neLUAnswer, []string, error)
 	if len(gone) > 0 {
 		neLUPlace.forget(gone)
 	}
-	if len(del) > 0 { // remembered answers name ids only; those of a deleted item go too
-		for k, x := range s.idem {
-			for _, id := range x.ids {
-				if del[id] {
-					delete(s.idem, k)
-					break
-				}
-			}
+	// Remembered answers name ids only; those of a deleted item go too. And an item that is
+	// back must be deletable again: the same retract may come with the same X-Idem.
+	for k, x := range s.idem {
+		if slices.ContainsFunc(x.ids, func(id string) bool { return del[id] }) || slices.ContainsFunc(x.gone, func(id string) bool { return put[id] != nil }) {
+			delete(s.idem, k)
 		}
 	}
 	s.count("stored", len(out.Stored))
@@ -572,7 +576,7 @@ func (s *neLUStoreT) all() ([]*neLUItem, error) {
 	return out, nil
 }
 
-// neLUDigest — sha256[:16] over the canonical JSON of the item with an empty digest.
+// neLUDigest — over the item AS RECEIVED, fields unknown here included: sha256[:16] over the canonical JSON of the item with an empty digest.
 func neLUDigest(m map[string]interface{}) string {
 	had := m["digest"]
 	m["digest"] = ""
@@ -652,9 +656,13 @@ func neLUParse(raw []byte) (id string, it *neLUItem, del bool, why string) {
 			return id, nil, false, "sites"
 		}
 		st := neLUSite{Lon: num(sm["lon"]), Lat: num(sm["lat"]), Area: num(sm["area_m2"])}
-		st.Kind, _ = sm["kind"].(string)
+		word := func(k string) string {
+			w, _ := sm[k].(string)
+			return strings.ToValidUTF8(w[:min(len(w), 40)], "")
+		}
+		st.Kind, st.Role, st.From, st.To, st.Part = word("kind"), word("role"), word("zone_from_class"), word("zone_to_class"), max(0, num(sm["part_m2"]))
 		st.Exact, _ = sm["exact"].(bool)
-		if len(st.Kind) > 40 || !at(st.Lon, st.Lat) {
+		if !at(st.Lon, st.Lat) {
 			return id, nil, false, "sites"
 		}
 		if st.Exact {
