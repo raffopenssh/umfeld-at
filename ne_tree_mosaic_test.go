@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"image"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"sort"
 	"testing"
@@ -31,7 +33,7 @@ func hmTestBody(res int, ids []uint64, cols map[string][]byte, types map[string]
 	for _, n := range names {
 		cs = append(cs, col{n, types[n], len(cols[n]), scale[n]})
 	}
-	hj, _ := json.Marshal(map[string]interface{}{"kind": "mosaic", "n": len(ids), "res": res, "gen": "t1", "ids": "delta_u64", "columns": cs})
+	hj, _ := json.Marshal(map[string]interface{}{"kind": "height_mosaic", "n": len(ids), "res": res, "gen": "t1", "ids": "delta_u64", "columns": cs})
 	b := binary.LittleEndian.AppendUint32([]byte("NEX1"), uint32(len(hj)))
 	b = append(b, hj...)
 	last := uint64(0)
@@ -383,5 +385,114 @@ func TestHMFarClasses(t *testing.T) {
 	var far struct{ C, W []int }
 	if err := json.Unmarshal(neHMFarBody(nat), &far); err != nil || len(far.C) != 5*len(far.W) {
 		t.Errorf("far body: %d class figures for %d hexagons, %v", len(far.C), len(far.W), err)
+	}
+}
+
+// The peer adds a column: same generation, new ETag. The tables and the blocks kept on disk are asked for again,
+// the pictures' key does not move; with the ETag unchanged the block comes from disk.
+func TestHMBlockFollowsETag(t *testing.T) {
+	const lon, lat = 14.6512, 47.5512
+	hmTestUse(t, hmTestNat(t, lon, lat, -2))
+	t.Chdir(t.TempDir()) // nat_mosaic.bin and the tile store are written here
+	neGlyphTileDiskInit()
+	on := neGlyphTileDiskOn
+	neGlyphTileDiskOn = true
+	etag, spread := `"hm-mosaic-1-t1-r10"`, false
+	tables, blocks := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cols, ty := map[string][]byte{}, map[string]string{"mosaic_log2": "i8", "mosaic": "u8", "stand_h": "u8", "share": "u8", "als_year": "u8", "spread_m": "u8"}
+		sc := map[string]float64{"mosaic_log2": 0.05, "mosaic": 0.01, "stand_h": 0.25, "share": 1. / 254, "spread_m": 0.1}
+		res, ids, names := 11, hmTestIDs(lon, lat, 11, 12), []string{"mosaic", "stand_h", "als_year"}
+		if q := r.URL.Query().Get("res"); q != "" {
+			if etag != "" && r.Header.Get("If-None-Match") == etag {
+				w.WriteHeader(304)
+				return
+			}
+			tables++
+			res = map[string]int{"10": 10, "9": 9, "8": 8}[q]
+			ids, names = hmTestIDs(lon, lat, res, map[int]int{10: 40, 9: 15, 8: 6}[res]), []string{"mosaic_log2", "stand_h", "share", "als_year"}
+			if etag != "" {
+				w.Header().Set("ETag", etag)
+			}
+		} else {
+			blocks++
+		}
+		if spread {
+			names = append(names, "spread_m")
+		}
+		for _, n := range names {
+			cols[n] = bytes.Repeat([]byte{20}, len(ids))
+		}
+		_, _ = w.Write(hmTestBody(res, ids, cols, ty, sc))
+	}))
+	base := neHMBase
+	neHMBase = func() string { return srv.URL }
+	k := neHMBlockOf(lon, lat)
+	drop := func() { neHMMu.Lock(); delete(neHMPark, k); delete(neHMLRU, k); neHMMu.Unlock() }
+	t.Cleanup(func() { drop(); srv.Close(); neHMBase = base; neGlyphTileDiskOn = on })
+	refresh := func(want int) {
+		t.Helper()
+		tables = 0
+		if err := neHMRefresh(); err != nil {
+			t.Fatal(err)
+		}
+		if tables != want {
+			t.Fatalf("%d national tables fetched, want %d", tables, want)
+		}
+	}
+	get := func(what string, want int) {
+		t.Helper()
+		drop()
+		if b := neHMBlockGet(k[0], k[1], 5*time.Second); b == nil || len(b.ids) == 0 {
+			t.Fatalf("%s: no block", what)
+		}
+		for len(neGlyphTileDiskQ) > 0 { // the writer does not run in tests
+			it := <-neGlyphTileDiskQ
+			neGlyphTileDiskWrite(it[0], it[1])
+		}
+		if blocks != want {
+			t.Fatalf("%s: %d block requests so far, want %d", what, blocks, want)
+		}
+	}
+	refresh(3)
+	key := neHMKey()
+	get("first", 1)
+	refresh(0) // 304
+	get("same ETag", 1)
+
+	etag, spread = `"hm-mosaic-1-t1-f2-r10"`, true
+	refresh(3)
+	if neHMKey() != key {
+		t.Errorf("the pictures' key moved with the ETag: %s, was %s", neHMKey(), key)
+	}
+	get("new ETag", 2)
+	get("new ETag, from disk", 2)
+
+	etag = ""
+	refresh(3) // no ETag sent: nothing to compare, fetched in full
+	if got := neHMDiskKey(k[0], k[1], neHMGet()); got != "hmblk/1/146/475/t1" {
+		t.Errorf("key without an ETag: %s", got)
+	}
+	get("no ETag", 3)
+	get("no ETag, from disk", 3)
+}
+
+// A block that came in another generation than the tables is not kept as good: after two minutes it is asked for again.
+func TestHMBlockOfOtherGen(t *testing.T) {
+	nat := &neHMNat{neHMNatHdr: neHMNatHdr{Gen: "new"}}
+	old := time.Now().Add(-3 * time.Minute)
+	for _, c := range []struct {
+		what string
+		b    *neHMBlock
+		want bool
+	}{
+		{"same generation", &neHMBlock{gen: "new", nat: nat, at: old}, true},
+		{"other generation, just in", &neHMBlock{gen: "old", nat: nat, at: time.Now()}, true},
+		{"other generation, minutes ago", &neHMBlock{gen: "old", nat: nat, at: old}, false},
+		{"read with earlier tables", &neHMBlock{gen: "new", nat: &neHMNat{}, at: old}, false},
+	} {
+		if got := c.b.fresh(nat); got != c.want {
+			t.Errorf("%s: fresh = %v, want %v", c.what, got, c.want)
+		}
 	}
 }

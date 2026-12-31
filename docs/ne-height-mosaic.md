@@ -31,9 +31,10 @@ filter plane, tiles, cards and exports all carry finished values.
   3 h with `If-None-Match`; a new generation refetches the three tables (≈ 7 MB gzip) and reuses the altitudes.
   Never fetched per tile.
 - **Res 11** in 0.1° blocks on demand (`neHMBlockGet`): 48 MB LRU, the peer's gzip body on disk, keyed by
-  generation. Missing block → the res-10 value stands in, the answer is `pend`/`late`, `no-store`, and the page asks again.
+  generation + res-10 ETag (`neHMDiskKey`: the peer may add a column to the same generation; only the ETag moves then). A block in another
+  generation than the tables is not kept on disk and is asked for again after 2 min. Missing block → the res-10 value stands in, the answer is `pend`/`late`, `no-store`, and the page asks again.
   Coarse first: the first ask waits `neHMFirstWait` (40 ms: the disk, not the peer), the page's `late=1` asks follow at once.
-- `neHMKey()` (generation + method) is part of every key that depends on the values.
+- `neHMKey()` (generation + method, not the ETag: same values, same pictures) is part of every key that depends on the values.
 - debug/inflight: `ne_height_mosaic`.
 
 ## Drawing (`ne_tree_mosaic_tile.go`, `ne_glyph_hm.go`)
