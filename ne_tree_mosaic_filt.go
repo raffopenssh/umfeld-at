@@ -59,25 +59,26 @@ func neFiltNeedsHM(e *neFiltExpr) bool {
 	return false
 }
 
-// hmKey — the part of a cache key an expression owes to the mosaic: "" when it does not read it.
+// hmKey — the part of a cache key an expression owes to the mosaic ("" when it does not read it) and to the
+// distance-class rule (bucketKey).
 func (e *neFiltExpr) hmKey() string {
 	if neFiltNeedsHM(e) {
-		return neHMKey()
+		return neHMKey() + e.bucketKey()
 	}
-	return ""
+	return e.bucketKey()
 }
 
 // hmKeyIn — hmKey for an answer over a lon/lat box that is kept: asks for the box's blocks first and waits up to
 // `wait`. One still missing = the answer rests partly on res-10 values, so it is filed apart from the final one.
 func (e *neFiltExpr) hmKeyIn(box [4]float64, wait time.Duration) string {
 	if !neFiltNeedsHM(e) {
-		return ""
+		return e.bucketKey()
 	}
 	const pad = 0.002 // a cell at the edge may have its hexagon next door
 	if neHMWarm(box[0]-pad, box[1]-pad, box[2]+pad, box[3]+pad, wait) {
-		return neHMKey()
+		return neHMKey() + e.bucketKey()
 	}
-	return "~c" + neHMKey()
+	return "~c" + neHMKey() + e.bucketKey()
 }
 
 // hmLate — the mask just read from this bin used res-10 values for want of a block (a figure must say so).

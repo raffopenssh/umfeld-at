@@ -1092,7 +1092,7 @@ func neMVTTile(z, x, y int, inline int, clip *[4]float64, expr *neFiltExpr, mask
 				if sp := neSampGet(); sp != nil {
 					st = sp.Hdr.State
 				}
-				key += "/f=" + canon + "/" + st
+				key += "/f=" + canon + expr.bucketKey() + "/" + st
 			}
 			if mask != nil {
 				key += "/u=" + mask.key

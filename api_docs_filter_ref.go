@@ -9,7 +9,6 @@ package main
 import (
 	"html"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -39,6 +38,7 @@ func neFilterRefHTML() string {
 	b.WriteString(neSearchRefHTML() + `<h3 id="filter-ref">Filter</h3>`)
 	b.WriteString(`<p>A filter is <code>field</code> <code>operator</code> <code>value</code>, joined by <code>,</code> (and) and <code>|</code> (or): <code>d=wald,sl>=20|el>=1500</code>. ` +
 		`Ranges read <code>>=a</code>, <code><=b</code>, <code>a..b</code>; sets <code>=m1+m2</code>; a flag stands bare (<code>n2k</code>); ` +
+		`distances (<code>rd</code>, <code>wat</code>) come in classes: a limit snaps to the nearest edge, <code>rd<=250</code> is under 250 m and <code>rd>=250</code> the rest; ` +
 		`<code>field=unk</code> keeps the cells without a value; <code>k>=n</code> keeps only match clusters of at least n cells. ` +
 		`Plain phrasing works too: <code>trees between 10 and 20 m</code>, <code>slope 10 to 12 %</code> (<code>to</code>, <code>and</code>, <code>-</code> and <code>..</code> all read as between; a unit on one side names both), <code>slope at least 15 %</code> (percent becomes degrees), <code>elevation under 900</code>, <code>facing southeast to southwest</code> (a clockwise arc, = <code>as=se..sw</code>), <code>aspect north and south</code>. ` +
 		`A field named without a value (<code>ht</code>, <code>d=</code>) takes its natural term (<code>ht>=20</code>), marked on the chip so it can be changed. Type a word in place of a term; the link always carries the numeric form.</p>` +
@@ -101,11 +101,7 @@ func neFiltValuesHTML(fd *neFiltField) string {
 		}
 		return "number"
 	case nfBucket:
-		p := make([]string, len(fd.Edges))
-		for i, e := range fd.Edges {
-			p[i] = strconv.Itoa(e)
-		}
-		return esc("classes " + strings.Join(p, " ") + " " + fd.Unit)
+		return esc(neFiltClasses(fd))
 	case nfFlag:
 		return "flag"
 	case nfSites:
@@ -201,11 +197,7 @@ func neFiltValuesText(fd *neFiltField) string {
 		}
 		return "number"
 	case nfBucket:
-		p := make([]string, len(fd.Edges))
-		for i, e := range fd.Edges {
-			p[i] = strconv.Itoa(e)
-		}
-		return strings.TrimSpace("classes " + strings.Join(p, " ") + " " + fd.Unit)
+		return neFiltClasses(fd)
 	case nfFlag:
 		return "flag"
 	case nfSites:

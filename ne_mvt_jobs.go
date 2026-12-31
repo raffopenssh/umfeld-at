@@ -209,7 +209,7 @@ func nePMTJobID(box [4]float64, minZ, maxZ int, canon, unit string) string {
 		if sp := neSampGet(); sp != nil {
 			st = sp.Hdr.State
 		}
-		fmt.Fprintf(h, "f=%s;%s;", canon, st)
+		fmt.Fprintf(h, "f=%s%s;%s;", canon, neFiltParse(canon).bucketKey(), st)
 	}
 	if unit != "" {
 		fmt.Fprintf(h, "u=%s;", unit)

@@ -59,8 +59,8 @@ var neFiltAbout = map[string]string{
 	"cont":   "How many touching cells share the declared use, counted up to 64.",
 	"het":    "Different declared uses among the six cells around it.",
 	"edge":   "How many of the six cells around it have another declared use. 0 = inside a patch.",
-	"rd":     "Distance classes to the nearest road.",
-	"wat":    "Distance classes to the nearest stream, river or lake.",
+	"rd":     "Distance to the nearest road, in classes. Forest roads, tracks, driveways and other service roads do not count, so a cell far from a road can still lie beside a forest road.",
+	"wat":    "Distance to the nearest stream, river or lake, in classes.",
 	"rem":    "0 = in the middle of things, 100 = far from main roads, public transport and settlements.",
 }
 

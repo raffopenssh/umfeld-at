@@ -129,6 +129,8 @@ Your own polygon (no key, no account)
   term: field>=n · field<=n · field=lo..hi · field=a+b (set) · field (flag) · field=unk (no value) · k>=n (match clusters ≥ n cells)
         hr=all (take in tree heights that are uncertain on steep terrain; without it they count as trees but match no height term)
         heights compare in 0.5 m steps: 44.75 m rounds to 45 and passes ht>=45
+        rd / wat (distance to a road / to water) are classes: under 25, 25–50, 50–100, 100–250, 250–500, 500–1000, 1000 m and more; a limit
+        snaps to the nearest edge, rd<=250 = under 250 m; forest roads, tracks, driveways, service roads do not count as roads
   words expand (forest, steep, giants = ht>=45, organic, remote, protected, changed …); unknown terms come back in ignored[], never an error.
   ht>=40 · d=wald,sl>=20,as=s+sw+se · n2k,scov>=50 · d=acker+gruen,sub=none · ver=forest_loss|loss>=2020 · hb>=12,rd>=250
   Fields (plane ext = extended; live catalogue with national histograms: GET /api/v1/ne/filter/fields):

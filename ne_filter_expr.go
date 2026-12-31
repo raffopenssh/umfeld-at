@@ -326,7 +326,7 @@ var neFiltPresets = [][2]string{
 	{"Natura 2000 land under subsidy claim", "n2k,scov>=50"},
 	{"tree giants (45 m and more)", "ht>=45"},
 	{"tall stands, tall and short side by side", "sth>=30,mix>=140"},
-	{"remote forest, no road within 500 m", "d=wald,remote,rd>=500"},
+	{"remote forest, 500 m or more from a road (forest roads not counted)", "d=wald,remote,rd>=500"},
 }
 
 // ── terms ────────────────────────────────────────────────────────────────────
@@ -410,7 +410,7 @@ func neFiltExample(fd *neFiltField) string {
 		}
 		return fd.ID + ">=" + neFiltNum(math.Round(v))
 	case nfBucket:
-		return fd.ID + "<=" + neFiltNum(float64(fd.Edges[2]))
+		return fd.ID + "<=" + neFiltNum(float64(fd.Edges[3])) // under 100 m: the finest limit the national grid can tell too
 	case nfSites:
 		return fd.ID
 	default:
@@ -436,11 +436,7 @@ func neFiltValues(fd *neFiltField) string {
 		}
 		return "≥a · ≤b · a..b" + r
 	case nfBucket:
-		p := make([]string, len(fd.Edges))
-		for i, e := range fd.Edges {
-			p[i] = strconv.Itoa(e)
-		}
-		return "≥a · ≤b · classes " + strings.Join(p, " · ") + " " + fd.Unit
+		return "≥a · ≤b · a..b · " + neFiltClasses(fd)
 	case nfFlag:
 		return "bare (" + fd.ID + ")"
 	case nfSites:
@@ -957,14 +953,17 @@ func (t neFiltTerm) Words() string {
 		}
 		return fd.Label + " " + strings.Join(ws, " / ")
 	case fd.Kind == nfBucket && !math.IsNaN(t.Hi) && math.IsNaN(t.Lo):
-		// distance classes: say the bucket's upper edge, which is what the index can tell
-		k := neFiltBucketOf(fd.Edges, t.Hi) + 1
-		if k > len(fd.Edges)-1 {
-			k = len(fd.Edges) - 1
-		}
-		return fd.Label + " < " + strconv.Itoa(fd.Edges[k]) + u
+		_, hi := neFiltBucketSpan(fd.Edges, t)
+		return fd.Label + " < " + strconv.Itoa(fd.Edges[hi+1]) + u // distance classes: the edge really used
 	case fd.Kind == nfBucket && !math.IsNaN(t.Lo) && math.IsNaN(t.Hi):
-		return fd.Label + " ≥ " + strconv.Itoa(fd.Edges[neFiltBucketOf(fd.Edges, t.Lo)]) + u
+		lo, _ := neFiltBucketSpan(fd.Edges, t)
+		return fd.Label + " ≥ " + strconv.Itoa(fd.Edges[lo]) + u
+	case fd.Kind == nfBucket && !math.IsNaN(t.Lo) && !math.IsNaN(t.Hi):
+		lo, hi := neFiltBucketSpan(fd.Edges, t)
+		if hi+1 >= len(fd.Edges) {
+			return fd.Label + " ≥ " + strconv.Itoa(fd.Edges[lo]) + u
+		}
+		return fd.Label + " " + strconv.Itoa(fd.Edges[lo]) + "–" + strconv.Itoa(fd.Edges[hi+1]) + u
 	case !math.IsNaN(t.Lo) && !math.IsNaN(t.Hi):
 		if t.Lo == t.Hi {
 			return fd.Label + " = " + neFiltNum(t.Lo) + u + neFiltSlopePct(fd, t.Lo, math.NaN())
@@ -1023,17 +1022,12 @@ func neFiltRaw(fd *neFiltField, c []byte, k int) int {
 }
 
 // neFiltBounds — the physical range of a term as closed raw bounds (the
-// quantisation rule the Worker mirrors: lo = ceil, hi = floor).
+// quantisation rule the Worker mirrors: lo = ceil, hi = floor; distance
+// classes: neFiltBucketSpan, bucketSpan there).
 func neFiltBounds(fd *neFiltField, t neFiltTerm) (lo, hi int) {
 	lo, hi = math.MinInt32, math.MaxInt32
 	if fd.Kind == nfBucket {
-		if !math.IsNaN(t.Lo) {
-			lo = neFiltBucketOf(fd.Edges, t.Lo)
-		}
-		if !math.IsNaN(t.Hi) {
-			hi = neFiltBucketOf(fd.Edges, t.Hi)
-		}
-		return
+		return neFiltBucketSpan(fd.Edges, t)
 	}
 	sc := fd.Scale
 	if sc == 0 {
@@ -1046,6 +1040,55 @@ func neFiltBounds(fd *neFiltField, t neFiltTerm) (lo, hi int) {
 		hi = int(math.Floor(math.Round((t.Hi-fd.Off)/sc*1e6) / 1e6))
 	}
 	return
+}
+
+// neFiltBucketSpan — the distance classes a term covers, lo..hi. A limit snaps to
+// the nearest edge; a lower limit starts there, an upper limit stops there
+// (`rd<=250` = under 250 m, the rest is `rd>=250`). An upper limit always
+// keeps the first class; both ends on one edge = the class that starts there.
+func neFiltBucketSpan(edges []int, t neFiltTerm) (lo, hi int) {
+	lo, hi = 0, math.MaxInt32
+	if !math.IsNaN(t.Lo) {
+		lo = neFiltBucketEdge(edges, t.Lo)
+	}
+	if !math.IsNaN(t.Hi) {
+		hi = max(neFiltBucketEdge(edges, t.Hi)-1, lo)
+	}
+	return
+}
+
+// neFiltBucketEdge — the index of the edge nearest to v (halfway = the upper one).
+func neFiltBucketEdge(edges []int, v float64) int {
+	k := 0
+	for k+1 < len(edges) && 2*v >= float64(edges[k]+edges[k+1]) {
+		k++
+	}
+	return k
+}
+
+// bucketKey — the part of a cache key an expression owes to the rule of neFiltBucketSpan: answers kept
+// from before it (2026-12-31: `rd<=250` ran to 500 m) are never served again. "" = no distance range in it.
+func (e *neFiltExpr) bucketKey() string {
+	if e == nil {
+		return ""
+	}
+	for _, g := range e.Groups {
+		for _, t := range g {
+			if fd := neFiltByID[t.F]; fd != nil && fd.Kind == nfBucket && !t.Unk {
+				return "~b2"
+			}
+		}
+	}
+	return ""
+}
+
+// neFiltClasses — the distance classes as ranges, "under 25, 25–50, … 1000 m and more".
+func neFiltClasses(fd *neFiltField) string {
+	p := []string{"under " + strconv.Itoa(fd.Edges[1])}
+	for i := 1; i+1 < len(fd.Edges); i++ {
+		p = append(p, strconv.Itoa(fd.Edges[i])+"–"+strconv.Itoa(fd.Edges[i+1]))
+	}
+	return strings.Join(p, ", ") + ", " + strconv.Itoa(fd.Edges[len(fd.Edges)-1]) + " " + fd.Unit + " and more"
 }
 
 // neFiltBucketOf — the class a distance falls in: edges[k] ≤ v < edges[k+1]; the last class is open.

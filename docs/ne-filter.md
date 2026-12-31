@@ -258,8 +258,8 @@ Every field has a plain sentence in `ne_filter_about.go` (landing page reference
 | `n2k` | flag or set of `AT…` site codes; `n2kt` set `a b c` | Natura 2000 | ours |
 | `pa` | flag or set `np ls ns` | protected area (national park · Landschafts- · Naturschutz) | ours (§6 licence) |
 | **nearby** (we hold OSM) | | | |
-| `rd` | m | distance to the nearest road (class ≥ `road`) | `osm_proximity.db` lines, bucketed 0·25·50·100·250·500·1000+ |
-| `wat` | m | distance to water (line or area) | same |
+| `rd` | m, classes | distance to the nearest road. Forest roads, tracks, driveways and other service roads do not count (`neRoadClassOf` drops service, living street, pedestrian, busway; tracks are not imported, `osmDrivableClasses`), so a cell far from a road can still lie beside a forest road | `osm_proximity.db` lines; classes under 25, 25–50, 50–100, 100–250, 250–500, 500–1000, 1000 m and more |
+| `wat` | m, classes | distance to the nearest stream, river or lake (line or area) | same classes |
 | **pattern** (derived, server) | | | |
 | `cont` | cells 1–64+ | patch size of the same declared group | §3b |
 | `het` | 0–6 | distinct declared groups among the 6 neighbours | |
@@ -268,7 +268,12 @@ Every field has a plain sentence in `ne_filter_about.go` (landing page reference
 
 Ranges are closed `a..b`; `a..` / `..b` open one side; `>=8` ≡ `8..`, `<=8` ≡ `..8`. Sets are
 `+`-joined. Flags bare. `unk` is a member of every set and every range (`h=unk` = no LiDAR here);
-otherwise an unknown value **never matches**. Units are the field's; the popover shows them.
+otherwise an unknown value **never matches**. Distance classes (`rd`, `wat`): a limit snaps to the nearest
+edge (halfway = the upper one) and the words show the edge used. A lower limit starts there, an upper limit
+stops there, so `rd<=250` (under 250 m) and `rd>=250` share no cell and together hold every known one
+(`neFiltBucketSpan`, `bucketSpan` in the Worker; before 2026-12-31 an upper limit also took the class above
+its edge). An upper limit keeps at least the first class, one above 1000 means under 1000 m, and both ends on
+one edge mean the class that starts there (`rd=50` = 50–100 m). Units are the field's; the popover shows them.
 Human-facing labels (`steep`, `south-facing`, `tall structures`, `organic`) are **named ranges** in
 one table `FT_WORDS` — `steep` ≡ `sl>=20`, `tall` ≡ `hb>=12` — used by presets, the find box (§2b)
 and the words in the legend; the hash always carries the numeric form.

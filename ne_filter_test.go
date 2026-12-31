@@ -139,7 +139,7 @@ func TestNEFiltParseCanonical(t *testing.T) {
 		{"d=nope", "", "", 1, false},
 		{"d=geb,bogus,sl>=3", "d=geb,sl>=3", "declared use buildings · slope ≥ 3° (5 %)", 1, false},
 		{"sl=abc", "", "", 1, false},
-		{"rd<=50", "rd<=50", "distance to a road < 100 m", 0, true},
+		{"rd<=50", "rd<=50", "distance to a road < 50 m", 0, true},
 		{"stor>=4,d=geb", "stor>=4,d=geb", "storeys of the tallest structure ≥ 4 · declared use buildings", 0, true},
 		{"el=1500..2000", "el=1500..2000", "elevation 1500–2000 m", 0, false},
 		{"cont>=10", "cont>=10", "patch size (same declared group) ≥ 10 cells", 0, false},
@@ -237,7 +237,7 @@ func TestNEFiltParseCanonical(t *testing.T) {
 func TestNEFiltIncomplete(t *testing.T) {
 	cases := []struct{ in, field, start, example string }{
 		{"ht", "ht", "ht>=", "ht>=20"}, {"trees", "ht", "ht>=", "ht>=20"}, {"ht<=", "ht", "ht<=", "ht>=20"}, {"sl>=", "sl", "sl>=", "sl<=3"},
-		{"d=", "d", "d=", "d=acker+gruen"}, {"declared", "d", "d=", "d=acker+gruen"}, {"n2ks=", "n2ks", "n2ks=", "n2ks"}, {"rd", "rd", "rd>=", "rd<=50"},
+		{"d=", "d", "d=", "d=acker+gruen"}, {"declared", "d", "d=", "d=acker+gruen"}, {"n2ks=", "n2ks", "n2ks=", "n2ks"}, {"rd", "rd", "rd>=", "rd<=100"},
 		{"el", "el", "el>=", "el<=400"}, {"d=nope", "d", "d=", "d=acker+gruen"}, {"sl=abc", "sl", "sl>=", "sl<=3"}, {"stor", "stor", "stor>=", "stor>=7"}, {"ndvi", "ndvi", "ndvi>=", "ndvi>=1"}, {"als", "als", "als=", "als=2020"},
 	}
 	for _, c := range cases {
@@ -384,7 +384,7 @@ func neFiltRefEval(b *neFidxBin, e *neFiltExpr) []uint8 {
 var neFiltTestExprs = []string{
 	"", "d=geb", "d=geb+bau", "d=geb+bau,sl>=3", "dsh>=50", "dsh<=10", "hb=12..30", "hb<=5|ht>=25", "n2k", "n2k=unk", "sl=unk",
 	"n2ks=AT1304000", "n2ks=AT1110137+AT1304000", "chg=conf", "chg=cand+conf", "as=s+sw", "sub=wein|bio", "el=1500..2000", "el>=3000",
-	"cont>=10", "cont<=5", "cont>=64", "rd<=50", "wat<=100,d=gruen", "stor>=4,d=geb", "oepul=bio", "nutz=unk", "loss>=1", "snar>=1",
+	"cont>=10", "cont<=5", "cont>=64", "rd<=50", "rd<=0", "rd<=24", "rd<25", "rd<=250", "rd<250", "rd>=250", "rd<=300", "rd>=300", "rd<=375", "rd>=375", "rd<=1000", "rd>=1000", "rd<=5000", "rd>=5000", "rd=50..250", "rd=250..50", "rd=50..50", "rd=0..10", "rd=260..300", "rd=1000..5000", "rd=..250", "rd=unk", "wat<=250", "wat>=250", "wat=100..500", "wat=unk", "rd<=100|wat<=50", "wat<=100,d=gruen", "stor>=4,d=geb", "oepul=bio", "nutz=unk", "loss>=1", "snar>=1",
 	"trees>=20", "giants", "rem>=60,d=wald", "remote,forest", "central", "tree=10..20,slope<=5", "tall-trees|treeless", "height>=8,buildings>=12", "dh>=2", "dh<=-2", "tpi>=10", "tri<=3", "ver=unk", "d=geb,k>=4", "sl>=10,k>=2", "steep,forest", "settlement", "protected,farmland",
 	"d=wald|o=wald,ht>=15", "osh>=80,d=acker", "bcov>=30,bn>=2", "phen=crop", "roof=flat", "hmax>=40", "sl90>=30", "scov>=50,sub=acker",
 	"h=unk,d=geb", "bogus,d=geb", "k>=3", "hb>=0", "el<=100",
