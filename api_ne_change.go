@@ -14,7 +14,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -335,16 +338,92 @@ func handleNEChunksList(w http.ResponseWriter, r *http.Request, kg string) {
 func handleNEChangeStats(w http.ResponseWriter, r *http.Request, rq *neReq) {
 	q := r.URL.Query()
 	var kgs []string
+	const accepted = "kg= gemeinde= district= state= adm= sel= (nothing = national)"
+	refuse := func(msg string, code int) {
+		w.Header().Set("Cache-Control", "no-store")
+		apiError(w, msg, code)
+	}
+	// an area that is not understood is an error, never the national figures
+	for k := range q {
+		switch k {
+		case "kg", "gemeinde", "district", "state", "adm", "sel", "format", "lt", "key", "layers", "_":
+		default:
+			refuse("unknown parameter "+strconv.Quote(neUpRedact(k))+": this route takes "+accepted, 400)
+			return
+		}
+	}
+	areas := 0
+	for _, k := range []string{"kg", "adm", "sel"} {
+		if q.Has(k) {
+			areas++
+		}
+	}
+	named := q.Has("gemeinde") || q.Has("district") || q.Has("state")
+	if named {
+		areas++
+	}
+	if areas > 1 {
+		refuse("one kind of area per call: "+accepted, 400)
+		return
+	}
 	switch {
-	case q.Get("kg") != "":
+	case q.Has("kg"):
 		for _, k := range splitCSV(q.Get("kg")) {
-			if neKGRe.MatchString(k) {
-				kgs = append(kgs, k)
+			if !neKGRe.MatchString(k) {
+				refuse("kg= takes 5-digit KG codes; this route takes "+accepted, 400)
+				return
+			}
+			kgs = append(kgs, k)
+		}
+	case named:
+		kgs, _ = ResolveKGCodes(KGCodeFilter{Gemeinde: q.Get("gemeinde"), District: q.Get("district"), State: q.Get("state")})
+		if len(kgs) == 0 {
+			refuse("no KG matches this area; this route takes "+accepted, 404)
+			return
+		}
+	case q.Has("adm") || q.Has("sel"):
+		tok, at, msg, code := neChgAreaTok(url.Values{"adm": q["adm"], "sel": q["sel"]})
+		if msg != "" {
+			refuse(msg, code)
+			return
+		}
+		if at {
+			break // adm=at says national
+		}
+		// Gemeinde, Bezirk, Land: the sums of their KGs, as gemeinde= / district= / state= give them
+		seen := map[string]bool{}
+		for _, c := range splitCSV(q.Get("adm")) {
+			f := KGCodeFilter{Gemeinde: c}
+			if c = strings.TrimSpace(c); !isNumericCode(c) {
+				kgs, seen = nil, nil
+				break
+			}
+			switch len(c) {
+			case 3:
+				f = KGCodeFilter{District: c}
+			case 1:
+				f = KGCodeFilter{State: c}
+			}
+			codes, _ := ResolveKGCodes(f)
+			if len(codes) == 0 {
+				refuse("unknown adm code "+c+"; this route takes "+accepted, 404)
+				return
+			}
+			for _, k := range codes {
+				if !seen[k] {
+					seen[k] = true
+					kgs = append(kgs, k)
+				}
 			}
 		}
-	case q.Get("gemeinde") != "" || q.Get("district") != "" || q.Get("state") != "":
-		codes, _ := ResolveKGCodes(KGCodeFilter{Gemeinde: q.Get("gemeinde"), District: q.Get("district"), State: q.Get("state")})
-		kgs = codes
+		if len(kgs) == 0 {
+			neChgAreaStats(w, r, tok)
+			return
+		}
+	}
+	if areas > 0 && len(kgs) == 0 && !strings.EqualFold(q.Get("adm"), "at") {
+		refuse("empty area; this route takes "+accepted, 400)
+		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=300")
 	if kgs == nil {

@@ -72,6 +72,10 @@ func neFilterAdm(w http.ResponseWriter, r *http.Request, code string, expr *neFi
 		apiError(w, msg, 404)
 		return
 	}
+	if match, only := neChgOnly(expr); only {
+		neFilterAdmChg(w, code, u, expr, match)
+		return
+	}
 	sp := neSampGet()
 	if sp == nil {
 		w.Header().Set("Retry-After", "120")
@@ -94,10 +98,37 @@ func neFilterAdm(w http.ResponseWriter, r *http.Request, code string, expr *neFi
 		out["match"], out["ha"], out["by_d"] = 0, 0, neFilterByD([9]int{})
 		out["note"] = "k>= alone has no national answer: clusters are a full-resolution notion (use kg= or bbox=)"
 	}
+	if neChgRare(expr) { // changed cells are too few for the sample: no figure rather than a wrong 0
+		out["match"], out["ha"], out["by_d"] = nil, nil, nil
+		out["note"] = "the national sample cannot count changed cells: ask /api/v1/ne/stats/unit?adm=" + neUpKeyOut(code) + "&f=" + url.QueryEscape(expr.Canonical()) + " (cell-exact), or chg= alone here"
+	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("X-NE-Notice", NENotice())
 	w.Header().Set("X-Data-Attribution", asciiFold(neFidxAttribution))
 	w.Header().Set("Cache-Control", "public, max-age=3600")
+	writeJSON(w, 200, out)
+}
+
+// neFilterAdmChg — the same for a filter of change states only: counted cell by cell in the
+// change table (ne_change_idx.go), exact; pending while the area's membership is read.
+func neFilterAdmChg(w http.ResponseWriter, code string, u *neStatsUnit, expr *neFiltExpr, match func(int) bool) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("X-NE-Notice", NENotice())
+	out := map[string]interface{}{"adm": code, "name": u.name, "bbox": neStatsRoundBox(u.bbox), "expr": expr.Canonical(), "words": expr.Words(),
+		"ignored": expr.Ignored, "incomplete": expr.Incomplete, "link": neStatsLink(u, expr.Canonical()), "notice": NENotice(), "attribution": neFidxAttribution}
+	c, ha, ok, prog := neChgCountFlight(u, expr, match, neAreaWait)
+	if !ok {
+		w.Header().Set("Cache-Control", "no-store")
+		out["pending"] = true
+		if prog != nil {
+			out["job"] = prog.snapshot()
+		}
+		writeJSON(w, 200, out)
+		return
+	}
+	out["match"], out["ha"], out["approx"] = c.n, math.Round(ha*100)/100, false
+	out["note"] = "counted cell by cell in the change log; the area's own cells and by_d: /api/v1/ne/stats/unit"
+	w.Header().Set("Cache-Control", "public, max-age=300")
 	writeJSON(w, 200, out)
 }
 

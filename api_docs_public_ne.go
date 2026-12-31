@@ -105,6 +105,18 @@ GET /api/v1/ne/stats[?kg=A,B|gemeinde=|district=|state=]   CHANGE over time (gem
                                             d_str_cover_m2, d_str_n, transitions_m2{"green>structure":…}}, candidate{…}, by_day{}};
                                             no filter → national. m², additive; confirmed = the new cell statistics were
                                             sighted twice (next pass or a second observer); candidate = once.
+                                            adm= (Gemeinde, Bezirk, Land, site, an upload's code) and sel= take an outline: the changed
+                                            cells whose centre lies inside. An area that is not understood is a 400 / 404, never national.
+GET /api/v1/ne/changes?adm=|sel=|kg=|gemeinde=[&near=0..15000][&since=][&status=confirmed|candidate|mixed][&min_m2=]
+                       [&limit=1..1000][&cursor=]   WHAT CHANGED in or near an area: one row per run of touching changed cells, nearest
+                                            first {id, centre, bbox, cells_n, cells[] (compacted H3, null beyond 400), cells_inside,
+                                            distance_m (0 = a cell inside, else metres from the nearest cell centre to the outline),
+                                            status, confirmed_n, candidate_n, first_seen, last_change, last_confirmed, moved_m2,
+                                            d_lu_m2{use: m²}, candidate_d_lu_m2{…}, d_str_cover_m2, d_str_n}; total, by_status, next_cursor.
+                                            since= compares last_change; min_m2= compares moved_m2 (ground whose declared use moved).
+                                            id = the cell seen changed first: it stays while the run grows. Cells excluded by quality
+                                            control are not listed. Dates say when a change was SEEN, not when anything was built.
+                                            adm=at = the whole country. pending: true + job → ask again. An upload's answer is private.
 GET /api/v1/ne/glyph                        landing-page glyph data: one row per H3 res-7 cell of Austria, fields[] =
                                             [x, y, chunks, passes_sum, reports, age_h, observed, change_cells, kg] ([x, y]
                                             only when not digested yet); kgs[] names, kg_codes[]; w/h = viewBox; 5 min cache.
@@ -374,7 +386,9 @@ GET /api/v1/ne/mvt/trees.geojson?bbox=w,s,e,n|adm=<code>[&ht=lo..hi][&f=][&u=]
 GET /api/v1/ne/mvt/spots.geojson?u=<selection>&f=<filter> | ?share=<hash>
                                             WHERE THE MATCHES ARE, the map's spike map as points: per place cells, area_ha, h_max, res,
                                             stand, rank, rel, name; every level in one file (from_scale / to_scale). Reads a finished
-                                            count, never starts one ("pending": true until the map has counted the selection × filter).
+                                            count; "pending": true while the cells are being counted (what it carries then is an estimate).
+                                            "exact": false without pending = an estimate for a selection too large to count; cells_n null =
+                                            the estimate saw none, which is no zero. A filter of change states only (chg=conf) is exact.
 GET /api/v1/ne/glyph/spots?u=at&f=<filter>  the same over ALL OF AUSTRIA as JSON, at once, from the national 1-in-49 sample
                                             ("national": true, "exact": false: counts are sample x 49, small places are missed).
 GET /api/v1/ne/glyph/area?u=at[&f=<filter>]  the FIGURES of all of Austria inside a filter (area, declared, observed, change, trees,

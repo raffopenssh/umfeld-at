@@ -1473,6 +1473,9 @@ func neCellChangeWin(id uint64, kgs map[string]uint8, win neChangeWin) map[strin
 				out["candidate_pending"] = true
 			}
 		}
+		if cu.Candidate && !cu.Unknown { // seen once: published apart, never inside d_lu_m2
+			out["candidate_d_lu_m2"] = cu.CandDLU
+		}
 		out["unknown"] = cu.Unknown
 		if cu.Pass > 0 {
 			out["pass"] = cu.Pass

@@ -319,8 +319,9 @@ func neTrsPalette(mode string) color.Palette {
 }
 
 // neTrsUncertain — the ink of trees whose height is uncertain (steep terrain): a grey no height class
-// has, thin enough to stand back behind the measured ones; the last palette entry. The page's rings use the same (ne_glyph_risk.go).
-var neTrsUncertain = color.NRGBA{140, 144, 150, 96}
+// has, a breath over the ground: the wood is there, the reader's eye stays on the measured ones until the switch for
+// uncertain heights is on; the last palette entry. The page's rings use the same grey.
+var neTrsUncertain = color.NRGBA{140, 144, 150, 34}
 
 // risk — the height rule laid over the block; cells the document names are found by their place.
 func (b *neTrsBlock) risk(bi, bj int) *neRisk {
@@ -586,7 +587,7 @@ func neTrsPaintNat(img *image.Paletted, g *neGlyphTileGeom, bi, bj int, mode str
 // neTrsKey — the tile's cache key from the manifest's block gens ("" when a block has none: not kept).
 func neTrsKey(L neGlyphLOD, lod, i, j int, mode string, ds int) (string, bool) {
 	w, s, e, n := neGlyphTileBox(L, i, j)
-	key := fmt.Sprintf("tree/x6-%s%s/%d/%d/%d/ds%d/r%g", mode, neRiskHash(), lod, i, j, ds, L.picRing())
+	key := fmt.Sprintf("tree/x7-%s%s/%d/%d/%d/ds%d/r%g", mode, neRiskHash(), lod, i, j, ds, L.picRing())
 	ok := true
 	for _, k := range neTrsBlocksOf(L, w, s, e, n) {
 		g := "-"

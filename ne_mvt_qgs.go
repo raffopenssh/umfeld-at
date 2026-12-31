@@ -412,10 +412,10 @@ func neQGSTreeRing(name string, c [3]uint8, corr string) string {
 		name, c[0], c[1], c[2], c[0], c[1], c[2], size)
 }
 
-// neQGSTreeFaint — a tree without a usable height, as faint as the page draws it (neTrsUncertain's alpha):
+// neQGSTreeFaint — a tree without a usable height, as faint as the page draws it (its rings' UA):
 // the symbol's opacity, so it holds whatever colour the user gives it.
 func neQGSTreeFaint(sym string) string {
-	return strings.Replace(sym, ` alpha="1"`, fmt.Sprintf(` alpha="%.2f"`, float64(neTrsUncertain.A)/255), 1)
+	return strings.Replace(sym, ` alpha="1"`, fmt.Sprintf(` alpha="%.2f"`, 0.22), 1)
 }
 
 const neQGSTreeCorrLat = `1 / cos(radians($y))`
@@ -1246,7 +1246,7 @@ func neQGSProject(sp neQGSSpec) (xml string, lname string) {
 		case view.ortho:
 			selLine = "255,255,255,255"
 		case sp.canon != "":
-			selLine = "40,44,40,255"
+			selLine = "125,138,134,255" // neGlyphOutlineInk
 		}
 		if sp.canon != "" {
 			words = neFiltParse(sp.canon).Words()

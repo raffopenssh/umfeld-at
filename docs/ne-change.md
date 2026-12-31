@@ -852,6 +852,35 @@ look up the windowed key. Readout = the standard `dluBar` + legend. Soak: `check
 Also fixed on the way: `;full` without `at=` now lands (`hiLand` waits for the fly), the phone's inline
 card clears when the hash leaves a KG.
 
+## 6f. The change table — runs in or near an area (`ne_change_idx.go`, `api_ne_changes.go`) {#table}
+
+All counted changed cells of the country in one sorted table in RAM, folded from `{kg}.changes.jsonl` (the log itself
+where that file is behind) by the rules of `cumulate`: QC-excluded and absent rows never enter. `neChgLoop` builds it
+60 s after a start and follows the logs every 5 min; only KGs whose log size moved are read again. Measured on the
+state of 2026-12-31: 176 517 cells, 22 282 runs, sorted and joined into runs in 0.12 s, ≈ 22 MB; bound `neChgMaxCells`
+(1.5 M, `partial` beyond), size line `ne_change_table`. Readers take the snapshot; a cold one is built in the first
+asker's flight, who gets `pending` + `job`.
+
+**Run** = touching res-12 cells with counted change, confirmed and candidate together (`status` confirmed · candidate ·
+mixed). Grouping by status and day as well splits a run that grew between two passes: on the reference outline both
+ways give the same rows within 1 km, 346 against 342 within 15 km. `id` = the cell seen changed first (smallest id on a tie): it
+survives growth; when two runs grow together the later id goes. `moved_m2` = the gains cell by cell, so a swap inside a
+run is not netted away. Border cells: the KG with the largest share speaks for the cell, counted once.
+
+**Join** by outline (`neVeilSelection`, any selection the map can draw), cell centre inside = distance 0, else metres to
+the nearest edge. `/ne/stats?adm=|sel=` sums the same cells; numeric `adm` = the KG summaries, as `gemeinde=` etc.
+Border cells may therefore differ by a few from `/ne/stats/unit`, which weighs a KG by shares.
+
+**Filters that name chg.** Changed cells are too rare for the 1-in-49 sample. `chg=cand` / `chg=conf` alone
+(`neChgOnly`) are counted in the table — `mvt/spots.geojson`, `glyph/spots`, `/ne/filter?adm=` — by the filter index's rule
+(kg_share ≥ 128, the unit's membership). Together with other fields `/ne/filter?adm=` gives `match: null`, no zero.
+
+**spots.geojson, the wrong zero (fixed).** A unit beyond the direct count is answered from the sample at once while
+the cell-exact pass runs; the route read that list and wrote `pending:false` whatever it was. Now `pending` follows the
+pass (`neSpotsCounting`), an estimate that saw nothing says `cells_n: null`.
+
+Candidates carry their m² as `candidate_d_lu_m2` in the `chg` block; `d_lu_m2` stays confirmed only.
+
 ## 7. Not doing
 
 No per-object anything; no change polygons (dissolved hex regions at most, later); no Go port

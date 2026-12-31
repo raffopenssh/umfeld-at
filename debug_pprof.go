@@ -75,6 +75,7 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"ne_manifest":           neManifestStats(),     // api_ne_manifest.go: header cache, build queue
 			"ne_store":              NEStoreStats(),        // ne_store.go: .nex index, K rows, chunk/whole LRUs
 			"ne_change":             NEChangeStats(),       // ne_change.go: parsed chunk-version logs LRU + pending wants
+			"ne_change_table":       NEChgIdxStats(),       // ne_change_idx.go: changed cells of the country + runs (≤ 1.5 M cells, ~72 B each)
 			"ne_declared_view":      NEDeclStateStats(),    // ne_change_declared.go: per-KG state of the declared view on the chunk log
 			"ne_reports":            neReportStats(),       // api_ne_reports.go: observer epoch reports
 			"ne_revisit":            NERevisitStats(),      // api_ne_revisit.go: revisit-hint memo (≤ 1000 rows per list, 10 min)
@@ -117,6 +118,9 @@ func RegisterDebugAPI(mux *http.ServeMux) {
 			"ne_tree_risk":          NERiskStats(),         // ne_tree_risk.go: the peer's height-risk rule (one snapshot)
 			"ne_als_gate":           NEAlsGateStats(),      // ne_als_gate.go: re-flown res-10 cells from the lidar peer (one snapshot)
 			"ne_glyph_dif":          NEGlyphDifStats(),     // ne_glyph_dif.go: lidar epoch per KG from the lidar peer (one table, 24 h)
+		}
+		if s := neLUStats(); s != nil { // only while switched on (ne_landuse.go)
+			out["ne_landuse"] = s
 		}
 		if globalSearchIndex != nil {
 			s := globalSearchIndex.DB().Stats()

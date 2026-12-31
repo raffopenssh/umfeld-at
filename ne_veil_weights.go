@@ -15,7 +15,7 @@ import (
 //     these only while the filter does not ask about them (neVeilSubAsked), else what fails must step back;
 //   - what is not asked for reads in steps: inside the selection it fails the filter < outside it;
 //   - the result is not carried by the white alone: the filter draws its line around the matches, and the selection
-//     gets a hairline (.veilln) as soon as a second veil or the photo would blur its edge.
+//     gets a keyline (.veilln, ne_glyph_outline.go) as soon as a second veil or the photo would blur its edge.
 //
 // In the dark theme every veil is dark (.ov-flt .fph, .thg, .veil): a white one over a dark one lit up what was NOT asked for.
 // A frame's outside (.hotfr) is a selection's outside: same weight. The spikes bring no veil of their own.
@@ -109,6 +109,5 @@ func neVeilCSS() string {
 	}
 	fmt.Fprintf(&b, "svg.glyph.v-ortho .fv9{opacity:%s}", neVeilOp(neVeilFarOrtho))
 	fmt.Fprintf(&b, "svg.glyph.sub-up .ov-sub,svg.glyph.sub-up .ov-subc{opacity:%s}svg.glyph.v-flt.v-ortho .hi .b,svg.glyph.v-flt.v-ortho .hi .ov-obs{--otf:calc(var(--otv,1)*%s)}", neVeilOp(neVeilSubUp), neVeilOp(neVeilPhotoOtf))
-	return b.String() + `svg.glyph .veilln{fill:none;stroke:var(--fg);stroke-width:1.3px;stroke-linejoin:round;vector-effect:non-scaling-stroke;opacity:0;pointer-events:none;transition:opacity .4s}svg.glyph.v-flt .veilln.on{opacity:.55}svg.glyph.v-ortho .veilln.on{stroke:#fff;opacity:.85}@media(prefers-color-scheme:dark){svg.glyph .veil,svg.glyph .veil.vg path{fill:#14161a}}@media(prefers-reduced-motion:reduce){svg.glyph .veilln{transition:none}}
-`
+	return b.String() + `@media(prefers-color-scheme:dark){svg.glyph .veil,svg.glyph .veil.vg path{fill:#14161a}}` + neGlyphOutlineCSS()
 }

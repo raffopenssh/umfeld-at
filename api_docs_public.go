@@ -797,6 +797,7 @@ func servePublicDocs(w http.ResponseWriter, r *http.Request) {
 		return // the page's build check (pgCheck): the header is the answer
 	}
 	_, _ = w.Write([]byte(seoText(r, publicDocsHTMLText())))
+	_, _ = w.Write([]byte(neLUCard(r))) // private tier, switched on: else empty (ne_landuse_card.go)
 }
 
 // handlePublicRoot — "/" on the public tier: landing page; anything else

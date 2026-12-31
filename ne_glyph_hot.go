@@ -335,7 +335,18 @@ func handleNEGlyphSpots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := units[0]
-	c, exact := neHotCells(u, expr)
+	var c *neStatsCells
+	exact := false
+	if match, only := neChgOnly(expr); only { // from the change table (ne_change_idx.go)
+		c, _, exact, _ = neChgCountFlight(u, expr, match, neAreaWait)
+		if c == nil {
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, 200, map[string]interface{}{"pending": true})
+			return
+		}
+	} else {
+		c, exact = neHotCells(u, expr)
+	}
 	if c == nil {
 		w.Header().Set("Cache-Control", "no-store")
 		// nothing held. A giant is counted with a key only — say so; a held result is shown to

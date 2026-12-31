@@ -329,7 +329,7 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   `.thg`, .50 over the photo; selection .50 alone, .44 over photo or fields, .36 over a filter, .30 over a filter with
   any of the three. Order: filter veil < subsidy fields (`.sub-up`, .60; at home under the tree sheet when the filter
   asks about subsidy data, `neVeilSubAsked`) < roads, relief < selection veil. Photo × filter thins the land-use fills
-  (`neVeilPhotoOtf`). Over a filter or the photo the selection gets a hairline (`.veilln`), so its edge does not hang
+  (`neVeilPhotoOtf`). Over a filter or the photo the selection gets a line (`.veilln`, below), so its edge does not hang
   on the white alone. The 25 m relief is hard light over a veil in both (overlay does nothing to white). In the project: opaque veil symbols, the weight is the layer's opacity (a
   translucent fill + outline drew a honeycomb); since 2026-12-04 the project's veils ARE the page's
   (`ne_mvt_veil.go`): *Filter veil* = `mvt/pic/flt` (`neGlyphFltImage` on the XYZ frame, z 10–16, supersampled below z 12;
@@ -408,6 +408,16 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   key is removed on load. `mem.coarse` / `DEVMEM` size the tile budget (`HI_KEEP`), they never gate the switch.
 - **Keys** (`main` keydown): arrows pan/step, `v` cycles views, `c` change, `d` diff, `s` subsidy, `t` trees, `r` relief (`Shift+R` its next mode), `o` photo, `w` roads, `+ - 0`, `Esc`
   unwinds (pin → full → selection → zoom → full screen).
+- **The selection's line** (`ne_glyph_outline.go`): the server's outlines are unions of res-12 cells, a staircase of
+  20 m sides. Below `OL_NEAR` = 32 css px per frame unit the page draws a generalised copy (cell steps averaged out, then
+  thinned; surveyed long edges keep their ends; rings under 10 px get no line, under 2 px nothing), and a single
+  selection's veil is cut to the same copy, so line and veil never part. Closer in both are the cells' edges. Counting,
+  picking and exports read the exact outline only. Drawn as a mid tone (`neGlyphOutlineInk`) on a casing of the page
+  colour (`.veilcs`); over the photo white on a soft dark casing.
+- **Hover card** (`hiPeekHTML`): each fact once. Observed and declared alike = one line; where they differ the second line is
+  in ink, not muted. Then trees (with crown cover; without a tree the height of the growth, unless a building or a slope
+  p90 ≥ 35° makes that figure mean something else), then the ground: height a.s.l., slope, facing. All from the cell
+  document already loaded, no request of its own.
 - **Hook** `window.neGlyph`: `state() card() legend() peek() hover(lon,lat) pin(lon,lat) view(v)
   trees(b) relief(b) ortho(b[,op]) roads(b[,op]) subsidy(b) go(hash) settled(ms) lonlat xy client log() logReset()` — scripted
   browser checks (`log()` = JS errors + fetch counts + dbg trace, §soak).

@@ -122,7 +122,7 @@ func isPublicPath(p string) bool {
 	// NE: the reference-package share and the peer write paths stay private
 	// (docs/ne-public-api.md §7). The handler enforces the same split.
 	if strings.HasPrefix(p, "/api/v1/ne/") &&
-		(p == "/api/v1/ne/reports" || p == "/api/v1/ne/revisit" || strings.HasSuffix(p, "/obs") || strings.HasSuffix(p, "/report") || strings.HasSuffix(p, "/chunks") || strings.HasSuffix(p, "/declared")) {
+		(p == "/api/v1/ne/reports" || p == "/api/v1/ne/revisit" || p == neAheadPath || strings.HasSuffix(p, "/obs") || strings.HasSuffix(p, "/report") || strings.HasSuffix(p, "/chunks") || strings.HasSuffix(p, "/declared")) {
 		return false
 	}
 	for _, pre := range publicPrefixPaths {
@@ -232,6 +232,9 @@ func tierMiddleware(next http.Handler) http.Handler {
 		p := r.URL.Path
 		if p == contribTierPrefix || strings.HasPrefix(p, contribTierPrefix+"/") {
 			inner := strings.TrimPrefix(p, contribTierPrefix)
+			if neLUServe(w, r, inner) { // announced land use change, off by default (ne_landuse.go)
+				return
+			}
 			tok := requestToken(r)
 			if !contributorPathAllowed(inner) || (contributorIndex(tok) < 0 && !(privateTierOpen() && tokenValid(tok))) {
 				tierNotFound(w)
