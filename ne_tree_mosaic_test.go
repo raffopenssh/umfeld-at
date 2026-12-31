@@ -496,3 +496,49 @@ func TestHMBlockOfOtherGen(t *testing.T) {
 		}
 	}
 }
+
+// While the peer changes over: values of an old block are shown, but no picture, filter column or figure made from
+// them counts as finished, or they would be kept under the new generation's key.
+func TestHMOldGenIsNotFinal(t *testing.T) {
+	const lon, lat = 14.6512, 47.5512
+	nat := hmTestNat(t, lon, lat, -2)
+	hmTestUse(t, nat)
+	k := neHMBlockOf(lon, lat)
+	ids := hmTestIDs(lon, lat, 11, 12)
+	n := len(ids)
+	b, err := neHMBuild(hmTestBody(11, ids, map[string][]byte{"mosaic": bytes.Repeat([]byte{20}, n), "stand_h": bytes.Repeat([]byte{120}, n), "als_year": bytes.Repeat([]byte{21}, n)},
+		map[string]string{"mosaic": "u8", "stand_h": "u8", "als_year": "u8"}, map[string]float64{"mosaic": 0.01, "stand_h": 0.25}), nat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wood := make([]bool, n)
+	for q := range wood {
+		wood[q] = true
+	}
+	b.wood.Store(&wood)
+	neHMMu.Lock()
+	neHMPutLocked(k, b)
+	neHMMu.Unlock()
+	defer func() { neHMMu.Lock(); delete(neHMLRU, k); neHMMu.Unlock() }()
+	L := neGlyphLODs[0]
+	i, j := int(math.Floor(lon/L.deg)), int(math.Floor(lat/L.deg))
+	for _, gen := range []string{"t1", "earlier"} {
+		b.gen = gen
+		final := gen == nat.Gen
+		if r, coarse := neHMCell(ids[n/2], 0); !r.ok || coarse == final {
+			t.Errorf("gen %s: cell ok %v, unfinished %v", gen, r.ok, coarse)
+		}
+		if got := neHMWarm(lon-0.001, lat-0.001, lon+0.001, lat+0.001, 0); got != final {
+			t.Errorf("gen %s: warm = %v", gen, got)
+		}
+		g, w, s, e, nn, ok := neGlyphTileGeomBleed(L, i, j, L.picRing())
+		if !ok {
+			t.Fatal("geometry")
+		}
+		var m neHMMeta
+		neHMRender(nat, &g, w, s, e, nn, 0, 11, true, &m)
+		if (m.pend == 0) != final {
+			t.Errorf("gen %s: %d blocks pending in the picture", gen, m.pend)
+		}
+	}
+}

@@ -231,7 +231,7 @@ func neHMRender(t *neHMNat, g *neGlyphTileGeom, w, s, e, n float64, dark, res in
 			continue
 		}
 		wood := b.wooded(k[0], k[1])
-		if wood == nil && len(b.ids) > 0 {
+		if wood == nil && len(b.ids) > 0 || !b.current(t) {
 			m.pend++
 		}
 		for q := range b.ids {
