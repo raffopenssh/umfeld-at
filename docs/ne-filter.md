@@ -962,7 +962,7 @@ the sample stay as they are, a new rule needs no rebuild and no download.
 - **Border trees**: once the peer's `/trees/stats` says `border_trees: true` its national sums (hexagons, stands, mosaic) hold
   some 0.06 % trees that no cell and no unit figure has. Take each figure as given: a national sum above the sum of its cells
   is right. Never test the two for equality, never scale one to the other.
-- Page: one grey (`AP_UNC`, `neTrsUncertain`), thin and faint: rings are hairlines, cells 40 % ink. Switch on = height
+- Page: one grey (`AP_UNC`, `neTrsUncertain`), thin and faint: rings are hairlines at 22 %, cells 13 % ink: they say *something is there*, no more. Switch on = height
   colours (sheet tiles `x=pu|lu|du`, `neTrsMode`); the card says *height uncertain (steep
   terrain)*, shows the LiDAR figure as a measurement, and *height is right* reports to the peer (`trHiOk`).
 
