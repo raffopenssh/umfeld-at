@@ -389,10 +389,17 @@ func neSpotsFor(tok, fs string, count bool) (set *neSpotSet, msg string, code in
 	if err := neGlyphLoadFrame(); err != nil {
 		return nil, "frame unavailable", 503
 	}
-	c, exact := neHotCells(u, expr)
-	if c == nil && count && u.win == nil {
-		neStatsOwn(u, expr)
+	var c *neStatsCells
+	exact := false
+	if match, only := neChgOnly(expr); only && count {
+		// a few cells in a hundred thousand: from the change table, never from the sample
+		c, _, exact, _ = neChgCountFlight(u, expr, match, neAreaWait)
+	} else {
 		c, exact = neHotCells(u, expr)
+		if !exact && count && u.win == nil { // (asks for the cell-exact pass where there is only an estimate)
+			neStatsOwn(u, expr)
+			c, exact = neHotCells(u, expr)
+		}
 	}
 	if c == nil {
 		return nil, "", 0
@@ -596,6 +603,18 @@ func neSpotsTile(z, x, y int, tok, fs string) (gz []byte, held bool, msg string,
 	return gz, true, "", 0
 }
 
+// neSpotsCounting — is the cell-exact pass of this selection × filter queued or running?
+func neSpotsCounting(tok, fs string) bool {
+	us, msg, _ := neStatsUnitsG(url.Values{"share": {strings.TrimPrefix(tok, "#")}}, true)
+	if msg != "" || len(us) != 1 {
+		return false
+	}
+	key := neStatsOwnKey(us[0], neFiltParse(fs))
+	neStatsExactMu.Lock()
+	defer neStatsExactMu.Unlock()
+	return neStatsExactWait[key] != nil
+}
+
 // handleNELayerSpotsGeoJSON — GET /api/v1/ne/mvt/spots.geojson?u=<selection>&f=<expr> | ?share=<hash>
 func handleNELayerSpotsGeoJSON(w http.ResponseWriter, r *http.Request) {
 	q := neQuery(r)
@@ -619,6 +638,12 @@ func handleNELayerSpotsGeoJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set, msg, code := neSpotsFor(tok, fs, true)
+	pending := false
+	if set != nil && !set.exact {
+		if pending = neSpotsCounting(tok, fs); !pending { // the pass may have landed between the two looks
+			set, msg, code = neSpotsFor(tok, fs, true)
+		}
+	}
 	if msg != "" {
 		apiError(w, msg, code)
 		return
@@ -628,11 +653,26 @@ func handleNELayerSpotsGeoJSON(w http.ResponseWriter, r *http.Request) {
 		// nothing held and nothing this route may count: an empty, valid layer that says so
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/geo+json")
-		w.Write([]byte(`{"type":"FeatureCollection","name":"spots","pending":true,"hint":"no count is held for this selection × filter — open it on the map (or ask /api/v1/ne/stats/unit) and reload the layer","features":[]}` + "\n"))
+		w.Write([]byte(`{"type":"FeatureCollection","name":"spots","pending":true,"hint":"no finished count is held yet for this selection × filter — ask again shortly; if it stays pending, open it on the map (or ask /api/v1/ne/stats/unit) and reload the layer","features":[]}` + "\n"))
 		return
 	}
-	fmt.Fprintf(&b, `{"type":"FeatureCollection","name":"spots","pending":false,"exact":%v,"scale":%d,"cells_n":%d,"filter":%s,"words":%s,"selection":%s,"attribution":%s,"features":[`,
-		set.exact, set.scale, set.cells, jsonStr(set.canon), jsonStr(set.words), jsonStr(set.unit), jsonStr(BEVNotice()+" · "+peers().ObsName))
+	// a finished count, or pending. An estimate that found nothing is no zero: cells_n null.
+	cellsN, note := strconv.Itoa(set.cells), ""
+	if !set.exact {
+		note = fmt.Sprintf("estimated from the national 1-in-%d sample", neSampK)
+		if set.cells == 0 {
+			cellsN = "null"
+			note += ", which holds no match here: too rare for the sample, or none"
+		}
+		if pending {
+			note += "; the cells are being counted — ask again in a minute"
+		} else {
+			note += "; no cell-exact count for a selection of this size — ask for smaller areas"
+		}
+		note = `"note":` + jsonStr(note) + `,`
+	}
+	fmt.Fprintf(&b, `{"type":"FeatureCollection","name":"spots","pending":%v,"exact":%v,%s"scale":%d,"cells_n":%s,"filter":%s,"words":%s,"selection":%s,"attribution":%s,"features":[`,
+		pending, set.exact, note, set.scale, cellsN, jsonStr(set.canon), jsonStr(set.words), jsonStr(set.unit), jsonStr(BEVNotice()+" · "+peers().ObsName))
 	first := true
 	for li := range set.levels {
 		lv := &set.levels[li]

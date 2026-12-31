@@ -148,14 +148,17 @@ Your own polygon (no key, no account)
             GET /api/v1/ne/mvt/cells.geojson?bbox=&f=[&u=<area>]     hexagons with EVERY field per cell (≤ 16 km²; &res=11 ≤ 110, &res=10 ≤ 700 km²)
             GET /api/v1/ne/mvt/veil.geojson?bbox=&f=[&u=<area>]      area × filter as ONE polygon (a mask; ≤ 700 km²; &inverse=1 = the rest; u= alone = the area's outline)
             GET /api/v1/ne/cell/{h3} · /api/v1/ne/cells?bbox=|ids=|lon=&lat=    the stored declared / observed rows
-  spots     GET /api/v1/ne/mvt/spots.geojson?u=<area>&f=            where the matches are: a point per place {cells, area_ha, h_max, name, rank} (a finished count; else pending)
+  spots     GET /api/v1/ne/mvt/spots.geojson?u=<area>&f=            where the matches are: a point per place {cells, area_ha, h_max, name, rank} (a finished count; else pending:true. exact:false = estimate, cells_n null = too rare for it)
   Austria   GET /api/v1/ne/glyph/area?u=at&f=                      the figures of the whole country inside a filter, at once (1-in-49 sample, approx)
   names     GET /api/v1/ne/mvt/places.geojson?bbox=                 the place names a map of the view prints {name, kind, class, rank, elev}
   trees     GET /api/v1/ne/mvt/trees.geojson?bbox=|adm=[&ht=lo..hi][&f=][&u=<area>]   points {h, crown_d, crown_m2, species, vitality, frame}
             box ≤ 40 km² (413 above): cut unit.bbox into boxes and pass u=<area> with each, or page
             GET /api/v1/ne/mvt/ogc/collections/trees/items?bbox=&ht=&u=&limit=&offset=      (OGC API Features, next links)
   one spot  GET /api/v1/ne/where?pt=lon,lat[&f=]&format=txt          every value of that cell, and term by term why f does or does not match
-  change    GET /api/v1/ne/stats?kg=|gemeinde=|district=|state=      confirmed change of the declared use over time (by day, by pass)
+  change    GET /api/v1/ne/changes?adm=|sel=|kg=|gemeinde=[&near=0..15000][&since=2026-10-01][&status=confirmed|candidate][&min_m2=]
+            what changed in or near an area, nearest first: one row per run of touching cells {id, centre, cells, status, first_seen, distance_m,
+            d_lu_m2 by use}; next_cursor → &cursor=. Dates = first SEEN by us, not built. adm=at = the country. pending:true → ask again
+            GET /api/v1/ne/stats?kg=|gemeinde=|district=|state=|adm=|sel=      the sums of an area (by day); an unknown area is a 400 / 404
   for GIS   GET /api/v1/ne/mvt.qgs?<area>[&f=]  a QGIS project · /api/v1/ne/pmtiles?<area>[&f=]  offline archive (202 + progress until built)
             tiles /api/v1/ne/mvt/{z}/{x}/{y}.pbf[?f=&u=] · TileJSON /api/v1/ne/mvt.json[?f=] — /api/v1/docs/qgis-layer.md
   <area> = kg= | adm= | sel= | h3= | bbox= | share= (§2).   u=<area> = the same text as ONE url-encoded value: u=sel%3DPG555597879B.61253

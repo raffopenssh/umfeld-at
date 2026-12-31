@@ -212,6 +212,7 @@ func startBackground() {
 	go func() { neFidxPurgeEmpty(); neFidxWarmLoop() }() // filter index: prebuild the bins behind recent near tiles (ne_glyph_fidx.go)
 	go neFidxBlocksLoop()                                // the observed-layer peer's block manifest: a rebuilt 0.1° block moves its 16 bins' state + refresh builds (ne_glyph_fidx_blocks.go)
 	go neFidxPendLoop()                                  // blocks the peer serves in their previous generation while it rebuilds them: ask again after Retry-After (ne_glyph_fidx_blocks.go)
+	go neChgLoop()                                       // the changed cells of the country and their runs, folded from the change logs, refreshed every 5 min (ne_change_idx.go)
 	go neWarmLoop()                                      // opened share links replayed 30 min after start (ne_glyph_warm.go)
 	acctLedgerEnable()                                   // accounts.go: day ledger of issued keys on disk (read lazily, written ≤ 1/min)
 	go treeMailLoop()                                    // trees by email: one stat of the mailbox per 20 s, off unless TREE_MAIL_KEYS is set (tree_mail.go)
