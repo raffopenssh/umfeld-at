@@ -1417,6 +1417,7 @@ func NEStoreStart(n int) {
 	chunks := len(neStore.refs)
 	neStore.mu.RUnlock()
 	log.Printf("🧩 NE store: kgs=%d chunks=%d nex_bytes=%d dicts=%v k_rows_bytes=%d", n, chunks, nexBytes, neDictIDs(), neStore.kBytes)
+	neDraftOn.Store(true)    // before the first request can come in
 	go neCoverageKeepFresh() // landing page / llm.txt coverage line never stale
 	go func() {
 		for {

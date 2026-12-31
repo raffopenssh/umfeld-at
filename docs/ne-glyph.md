@@ -1681,6 +1681,22 @@ What keeps it so (all but the last two undone by `?kx=stq`):
 Left: on a device without GPU raster each batch of landing pictures is one 0.3–0.4 s frame on the
 national full-resolution view (paint, not script) — fewer batches is the only lever there.
 
+## Draft page — the first minute after a restart (`ne_glyph_draft.go`, 2026-12-31)
+
+The declared ink, the change marks and the daily chart need the walk over every report file (~1 GB, 40–60 s cold).
+Everything else is in memory once the store is loaded, so the page does not wait (it did: 59 s for the first reader).
+
+- Keeper (`neCoverageKeepFresh`): `neDraftPrime` (frame, observed layer, KG of a cell from `neStore.refs`, coverage
+  figures; no report file) → the walk → `neDraftDone` drops the draft. `neLandingReady()` = the coverage memo exists.
+- Page: `data-draft` on the figure, a one-line note over the map (`.glyph-draft`), outline dots in ink. Cards say *still being
+  counted*, never *not digested yet* (`drTxt`). Full-resolution tiles, search, trees, photo work as always.
+- `GET /ne/glyph?part=late` → `{ready:false, retry_ms}`, later `{ready, dt, label, picks, cs, coverage, contrib}`. The page polls
+  it (2.5 s; back-off on errors; not while hidden) and `drTake` swaps dots, cells, card, coverage line and chart in
+  one step: no reload, view · selection · pinned card stay. Cells keep the frame's order, so indexes stay valid.
+- `/ne/glyph?draft=1` = the page's own request for draft rows (`"draft":true`, `no-store`); without it other clients still
+  get `503 glyph_not_built`, never a row whose chunks = 0 means "not counted yet".
+- A new part of the page that needs the walk → into the late answer and `drTake`, never into a wait.
+
 ## The ground far out (`ne_glyph_far.go`, 2026-12-30)
 
 Relief, photo and roads work at every zoom. Below full resolution they live in two groups of their own (`gfHost`): `.fgp`

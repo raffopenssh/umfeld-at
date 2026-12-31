@@ -210,7 +210,8 @@ var neGlyphCsGroupsJS = func() string { b, _ := json.Marshal(neGroupNames); retu
 var neGlyphCsJS = `
 /* ── change spikes (;spikes, ne_glyph_chgspike.go): a spike over every large contiguous change to a man-made use (building land, structures, roads, other = pits and the like) — the dots say how much per cell, the spike says "one piece". Opt-in from the strip's line (the spots' own switch and labels switch), screen-constant at every zoom (close in it stands on the piece it names), counted inside the strip's window (so it rises with the play); CS_OUT px = the width of a piece from which a tap on its spike no longer zooms */
 var cs={on:false,nm:true,d:[],g:null,gl:null,el:[],h:[],k:'',bx:[]},CS_MIN=50,CS_TOP=600/* cells of a full-height spike */,CS_H0=12,CS_H1=46/* px */,CS_B=2.6/* px, half the foot of the tallest */,CS_OUT=120;
-var CS_G=` + neGlyphCsGroupsJS + `;try{(function(o){var i,j,c,p;for(i=0;i<o.c.length;i++){c=o.c[i];p=[];for(j=3;j+3<c.length;j+=4)p.push([c[j],o.d[c[j+1]],c[j+2],c[j+3]]);cs.d.push([c[0],c[1],p,CS_G[c[2]]||'other'])}})(JSON.parse(fig.dataset.cs||'{"c":[]}'))}catch(e){}
+var CS_G=` + neGlyphCsGroupsJS + `;function csLoad(s){var o=JSON.parse(s||'{"c":[]}'),i,j,c,p;cs.d=[];for(i=0;i<o.c.length;i++){c=o.c[i];p=[];for(j=3;j+3<c.length;j+=4)p.push([c[j],o.d[c[j+1]],c[j+2],c[j+3]]);cs.d.push([c[0],c[1],p,CS_G[c[2]]||'other'])}}
+try{csLoad(fig.dataset.cs)}catch(e){}
 function csN(c){var p=c[2],n=0,i;for(i=0;i<p.length;i++)if(tlHas(tl.win,p[i][0],p[i][1]))n+=p[i][2];return n}
 /* the area that changed use inside the window, m² — the cards' figure, not cells × cell size */function csA(c){var p=c[2],a=0,i;for(i=0;i<p.length;i++)if(tlHas(tl.win,p[i][0],p[i][1]))a+=p[i][3];return a*100}
 function csH(n){return n<CS_MIN?0:CS_H0+(CS_H1-CS_H0)*Math.pow(Math.min(1,(n-CS_MIN)/(CS_TOP-CS_MIN)),.6)}

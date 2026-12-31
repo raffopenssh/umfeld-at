@@ -23,6 +23,10 @@ t0=$(date +%s.%N)
 if sudo systemctl restart "$UNIT" && check; then
   printf '[3/3] ok — restart took %.1f s\n' "$(echo "$(date +%s.%N) - $t0" | bc)"
   journalctl -u "$UNIT" --no-pager -n 400 --since "@${t0%.*}" | grep -E 'startup:|ready in|drained' | sed 's/^.*\]: /  /' || true
+  # the landing page must not wait for the reports walk (docs/ne-glyph.md §Draft page)
+  page=$(curl -sS -o /dev/null --max-time 100 -w '%{http_code} %{time_total}' "http://localhost:$PORT/" || true)
+  echo "  first /: $page s"
+  awk -v p="$page" 'BEGIN{split(p,a," "); exit !(a[1]!=200 || a[2]>5)}' && echo "  WARNING: the landing page is slow or broken after a restart" >&2
   exit 0
 fi
 

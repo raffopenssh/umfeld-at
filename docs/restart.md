@@ -40,6 +40,10 @@ journalctl -u umfeld-at -n 300 | grep -E 'startup:|ready in|drained|watchdog'
 - `🛑 terminated: drained in …` — how long the old process took to finish its requests.
 - Client-visible stall of a restart = drain + ready. Nothing is refused in between.
 
+- `ne landing: draft ready in …` — from then on `/` is served at once (measured: see `docs/ne-glyph.md`
+  §Draft page). `ne coverage: recompute took …` — the reports walk landed, open pages swap the late parts in.
+  `scripts/deploy.sh` prints how long the first `/` took and warns above 5 s.
+
 Rules for new code:
 
 - Nothing slow in `main` before `startupServe`. A new load that requests need → a step in
@@ -47,6 +51,8 @@ Rules for new code:
   else (warmers, loops, peer calls) → `startBackground`.
 - No network I/O before ready — a slow peer must never hold a restart.
 - No start-up caches on disk to buy speed: the loads are parallel, not persisted twice.
+- No request waits for the reports walk (~1 GB, 40–60 s cold): show what memory holds, mark what is
+  missing, swap it in when it lands (`ne_glyph_draft.go`).
 - Do not bind a second listener or call `http.ListenAndServe`; the socket is `startupListen`'s.
 
 ## Measurements

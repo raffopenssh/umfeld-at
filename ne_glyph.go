@@ -359,6 +359,7 @@ type neGlyphRow struct {
 }
 
 type neGlyph struct {
+	Draft   bool // ne_glyph_draft.go
 	AsOf    string
 	Rows    []neGlyphRow // index-aligned with neGlyphFrame.cells
 	KGs     []string     // tooltip names
@@ -384,11 +385,30 @@ var neGlyphSlot struct {
 // the manifest's observed KGs, the derived change files of the KGs with
 // confirmed change.
 func neGlyphBuild(agg *neGlyphAgg, obsKGs []string, now time.Time) *neGlyph {
-	if neGlyphLoadFrame() != nil || agg == nil {
+	if agg == nil {
 		return nil
 	}
+	g := neGlyphMake(agg, nil, obsKGs, now)
+	if g != nil {
+		neGlyphSlot.Lock()
+		neGlyphSlot.g = g
+		neGlyphSlot.Unlock()
+	}
+	return g
+}
+
+// neGlyphMake — the build itself. agg nil = the draft of the first minute after a restart
+// (ne_glyph_draft.go): no digest figures, no change, a cell's KG from the store (held).
+func neGlyphMake(agg *neGlyphAgg, held map[uint64]map[string]int, obsKGs []string, now time.Time) *neGlyph {
+	if neGlyphLoadFrame() != nil {
+		return nil
+	}
+	draft := agg == nil
+	if draft {
+		agg = newNEGlyphAgg()
+	}
 	fr := &neGlyphFrame
-	g := &neGlyph{AsOf: now.UTC().Format("2006-01-02 15:04 UTC"), Rows: make([]neGlyphRow, len(fr.cells))}
+	g := &neGlyph{Draft: draft, AsOf: now.UTC().Format("2006-01-02 15:04 UTC"), Rows: make([]neGlyphRow, len(fr.cells))}
 	obs := make(map[string]bool, len(obsKGs))
 	for _, kg := range obsKGs {
 		obs[kg] = true
@@ -397,7 +417,11 @@ func neGlyphBuild(agg *neGlyphAgg, obsKGs []string, now time.Time) *neGlyph {
 	// that have any; a cell with a confirmed row counts as confirmed only)
 	chg, cand := map[uint64]int{}, map[uint64]int{}
 	bigCells := map[h3.Cell]neGlyphBigCell{} // confirmed, to man-made use: the clusters' spikes (ne_glyph_chgspike.go)
-	for _, kg := range neChangeKGs() {
+	var chgKGs []string
+	if !draft {
+		chgKGs = neChangeKGs()
+	}
+	for _, kg := range chgKGs {
 		if s, ok := neChangeSummaryOf(kg); !ok || (s.Confirmed.Cells == 0 && s.Candidate.Cells == 0) {
 			continue
 		}
@@ -507,6 +531,17 @@ func neGlyphBuild(agg *neGlyphAgg, obsKGs []string, now time.Time) *neGlyph {
 			passes := math.Max(1, math.Round(float64(a.Passes)/float64(a.Chunks)))
 			r.Alpha = float32(1 - math.Pow(1-neGlyphAlpha*cov, passes))
 			g.Held++
+		} else if draft {
+			best, bn := "", 0
+			for kg, n := range held[c.id] {
+				if n > bn || (n == bn && kg < best) {
+					best, bn = kg, n
+				}
+				r.Obs = r.Obs || obs[kg]
+			}
+			if best != "" {
+				r.KG = kgOf(best)
+			}
 		}
 		if !r.Obs {
 			if kg := neGlyphObsAt(obsBoxes, c.lon, c.lat); kg != "" {
@@ -528,14 +563,13 @@ func neGlyphBuild(agg *neGlyphAgg, obsKGs []string, now time.Time) *neGlyph {
 		g.Rows[i] = r
 	}
 	g.Big = neGlyphBigJSON(neGlyphBigOf(bigCells, neGlyphBigMin))
-	g.Picks = neGlyphPicks(g, 14)
+	if !draft {
+		g.Picks = neGlyphPicks(g, 14)
+	}
 	g.SVG = neGlyphSVG(g)
 	g.JSON = neGlyphJSON(g)
 	g.KGIndex = neGlyphKGIndex(names)
 	g.Bytes = len(g.Big) + len(g.SVG) + len(g.JSON) + len(g.KGIndex) + len(g.Rows)*40
-	neGlyphSlot.Lock()
-	neGlyphSlot.g = g
-	neGlyphSlot.Unlock()
 	return g
 }
 
@@ -546,22 +580,28 @@ func neGlyphCurrent() *neGlyph {
 }
 
 // neGlyphFirstWait — how long a landing request waits for the FIRST glyph
-// build after a start. The coverage memo (neCoverageStats) builds the glyph
-// in the keeper's goroutine; a request landing inside that window used to get
-// a page without the figure (2026-11-09: the phone's first load after a deploy
-// showed the prose only). The glyph must always show, so the page waits for
-// the build (tens of seconds cold at worst) instead of shipping without it.
-const neGlyphFirstWait = 90 * time.Second
+// build after a start: the draft (ne_glyph_draft.go), a moment after ready. A
+// page without the figure must not ship (2026-11-09), one that waits for the
+// reports walk must not either (59 s, 2026-12-31).
+const neGlyphFirstWait = 20 * time.Second
 
-// neGlyphWait — the current glyph, or wait up to max for the first one.
+// neGlyphShown — the glyph a page can show now: the real one, else the draft.
+func neGlyphShown() *neGlyph {
+	if g := neDraftGlyph.Load(); g != nil && neGlyphCurrent() == nil {
+		return g
+	}
+	return neGlyphCurrent()
+}
+
+// neGlyphWait — the glyph to show, or wait up to max for the first one.
 func neGlyphWait(max time.Duration) *neGlyph {
-	if g := neGlyphCurrent(); g != nil {
+	if g := neGlyphShown(); g != nil || neLandingReady() {
 		return g
 	}
 	deadline := time.Now().Add(max)
 	for time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
-		if g := neGlyphCurrent(); g != nil {
+		time.Sleep(50 * time.Millisecond)
+		if g := neGlyphShown(); g != nil {
 			return g
 		}
 	}
@@ -625,9 +665,17 @@ func neGlyphSVG(g *neGlyph) string {
 
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="glyph" viewBox="0 0 %d %d" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Austria, one dot per H3 res-7 cell: %s of %s cells hold a declared layer digested by peers; darker = digested more often; blue = reported in the last 6 hours">`,
-		neGlyphW, neGlyphFrame.h, neFmtInt(g.Held), neFmtInt(len(g.Rows)))
-	fmt.Fprintf(&b, `<g class="dt" fill="none" stroke-linecap="round" stroke-width="%d">`, neGlyphDot)
+	label := fmt.Sprintf("Austria, one dot per H3 res-7 cell: %s of %s cells hold a declared layer digested by peers; darker = digested more often; blue = reported in the last 6 hours", neFmtInt(g.Held), neFmtInt(len(g.Rows)))
+	if g.Draft {
+		label = "Austria, one dot per H3 res-7 cell; how often each was digested by peers is still being counted"
+	}
+	fmt.Fprintf(&b, `<svg class="glyph" viewBox="0 0 %d %d" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="%s">`,
+		neGlyphW, neGlyphFrame.h, label)
+	cls := "dt"
+	if g.Draft {
+		cls = "dt dr"
+	}
+	fmt.Fprintf(&b, `<g class="`+cls+`" fill="none" stroke-linecap="round" stroke-width="%d">`, neGlyphDot)
 	if empty.Len() > 0 {
 		fmt.Fprintf(&b, `<path class="e" d="%s"/>`, empty.String())
 	}
@@ -733,7 +781,11 @@ func neGlyphRing(b *strings.Builder, x, y, r int) {
 func neGlyphJSON(g *neGlyph) []byte {
 	var b bytes.Buffer
 	fr := &neGlyphFrame
-	fmt.Fprintf(&b, `{"as_of":%q,"res":%d,"w":%d,"h":%d,"chunks_per_cell":%d,"fresh_hours":%d,"alpha":%g,"held":%d,"observed":%d,"change":%d,"candidate":%d,"hex":{"rot":[%.5g,%.5g,%.5g],"r":[%.5g,%.5g,%.5g]},"proj":%s,"fields":["x","y","chunks","passes_sum","reports","age_h","observed","change_cells","kg","bands","candidate_cells"],"bands":["1st","2nd","3rd–4th","5th–9th","10th+"],"kgs":`,
+	b.WriteByte('{')
+	if g.Draft {
+		b.WriteString(`"draft":true,`)
+	}
+	fmt.Fprintf(&b, `"as_of":%q,"res":%d,"w":%d,"h":%d,"chunks_per_cell":%d,"fresh_hours":%d,"alpha":%g,"held":%d,"observed":%d,"change":%d,"candidate":%d,"hex":{"rot":[%.5g,%.5g,%.5g],"r":[%.5g,%.5g,%.5g]},"proj":%s,"fields":["x","y","chunks","passes_sum","reports","age_h","observed","change_cells","kg","bands","candidate_cells"],"bands":["1st","2nd","3rd–4th","5th–9th","10th+"],"kgs":`,
 		g.AsOf, neGlyphRes, neGlyphW, fr.h, neGlyphChunksPer, int(neGlyphFreshH), neGlyphAlpha, g.Held, g.Obs, g.Chg, g.Cand,
 		fr.hexRot[0], fr.hexRot[1], fr.hexRot[2], fr.hexR[0], fr.hexR[1], fr.hexR[2], neGlyphProjJSON())
 	kj, _ := json.Marshal(g.KGs)
@@ -747,7 +799,7 @@ func neGlyphJSON(g *neGlyph) []byte {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		if r.Chunks == 0 && !r.Obs && r.Chg == 0 && r.Cand == 0 { // not digested, nothing observed: position only (the card says so)
+		if r.Chunks == 0 && !r.Obs && r.Chg == 0 && r.Cand == 0 && !(g.Draft && r.KG >= 0) { // not digested, nothing observed: position only (the card says so)
 			fmt.Fprintf(&b, "[%d,%d]", r.X, r.Y)
 			continue
 		}
@@ -800,7 +852,11 @@ func neGlyphBandsJSON(b [nePassBandN]int) string {
 func NEGlyphStats() map[string]interface{} {
 	g := neGlyphCurrent()
 	if g == nil {
-		return map[string]interface{}{"built": false}
+		out := map[string]interface{}{"built": false}
+		if d := neDraftGlyph.Load(); d != nil {
+			out["draft_bytes"] = len(d.SVG) + len(d.JSON)
+		}
+		return out
 	}
 	return map[string]interface{}{"built": true, "as_of": g.AsOf, "cells": len(g.Rows), "held": g.Held, "observed": g.Obs, "change": g.Chg, "candidate": g.Cand,
 		"svg_bytes": len(g.SVG), "json_bytes": len(g.JSON), "kg_index_bytes": len(g.KGIndex), "bytes": g.Bytes, "slots": 1}
@@ -808,8 +864,20 @@ func NEGlyphStats() map[string]interface{} {
 
 // handleNEGlyph — GET /api/v1/ne/glyph: the tooltip data (JSON, 5 min).
 func handleNEGlyph(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("part") == "late" {
+		handleNEGlyphLate(w, r)
+		return
+	}
 	neCoverageStats(false)
 	g := neGlyphCurrent()
+	if g == nil && r.URL.Query().Get("draft") == "1" { // the page itself: it knows what a draft row lacks
+		if g = neDraftGlyph.Load(); g != nil {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write(g.JSON)
+			return
+		}
+	}
 	if g == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{"error": "glyph_not_built", "retry_after_s": 30})
 		return
@@ -859,7 +927,7 @@ func neGlyphKGIndex(names []kgNameRow) []byte {
 // handleNEGlyphKGs — GET /api/v1/ne/glyph/kgs: the search index (JSON, 1 h).
 func handleNEGlyphKGs(w http.ResponseWriter, r *http.Request) {
 	neCoverageStats(false)
-	g := neGlyphCurrent()
+	g := neGlyphShown() // the index needs no report: the draft's is complete
 	if g == nil || len(g.KGIndex) == 0 {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{"error": "glyph_not_built", "retry_after_s": 30})
 		return
@@ -878,16 +946,23 @@ func handleNEGlyphKGs(w http.ResponseWriter, r *http.Request) {
 // /api/v1/ne/glyph on first touch only. The view control (declared · observed
 // · change) switches overlays inside the one figure; without script the
 // declared view shows.
-func neGlyphHTML() string {
+func neGlyphHTML() string { return neGlyphHTMLOf(!neLandingReady()) }
+
+// neGlyphHTMLOf — late: parts of this page are still being counted (ne_glyph_draft.go).
+func neGlyphHTMLOf(late bool) string {
 	g := neGlyphWait(neGlyphFirstWait)
 	if g == nil {
 		return ""
 	}
 	var b strings.Builder
 	fr := &neGlyphFrame
-	b.WriteString(`<figure class="glyph"` + neRiskFigAttr() + ` data-w="` + strconv.Itoa(neGlyphW) + `" data-h="` + strconv.Itoa(int(fr.h)) + `" data-per="` + strconv.Itoa(neGlyphChunksPer) + `" data-fresh="` + strconv.Itoa(int(neGlyphFreshH)) + `" data-alpha="` + strconv.FormatFloat(neGlyphAlpha, 'g', -1, 64) +
+	lateAttr, lateNote := "", ""
+	if late {
+		lateAttr, lateNote = ` data-draft="1"`, neGlyphDraftHTML
+	}
+	b.WriteString(`<figure class="glyph"` + lateAttr + neRiskFigAttr() + ` data-w="` + strconv.Itoa(neGlyphW) + `" data-h="` + strconv.Itoa(int(fr.h)) + `" data-per="` + strconv.Itoa(neGlyphChunksPer) + `" data-fresh="` + strconv.Itoa(int(neGlyphFreshH)) + `" data-alpha="` + strconv.FormatFloat(neGlyphAlpha, 'g', -1, 64) +
 		fmt.Sprintf(`" data-hex="%.5g,%.5g,%.5g,%.5g,%.5g,%.5g" data-picks='`, fr.hexRot[0], fr.hexRot[1], fr.hexRot[2], fr.hexR[0], fr.hexR[1], fr.hexR[2]) + strings.ReplaceAll(neGlyphPicksJSON(g), "'", "&#39;") + `' data-cs='` + g.Big + `' data-proj='` + neGlyphProjJSON() + `'>
-<div class="glyph-row"><div class="glyph-main" tabindex="0" aria-label="Austria as one dot per H3 res-7 cell; arrow keys move the map (between cells when zoomed out), + and − zoom, Escape resets">` + g.SVG + `
+<div class="glyph-row"><div class="glyph-main" tabindex="0" aria-label="Austria as one dot per H3 res-7 cell; arrow keys move the map (between cells when zoomed out), + and − zoom, Escape resets">` + g.SVG + lateNote + `
 <div class="glyph-hint" hidden></div><div class="glyph-lim" role="status" hidden></div><div class="glyph-peek" aria-hidden="true"></div></div><div class="glyph-tt" role="tooltip" hidden></div>
 <div class="glyph-side"><span class="gt-dt" aria-live="polite" hidden></span><div class="glyph-tools"><div class="gt-s"><button type="button" class="gt-b gt-q" aria-label="find a KG, place or address" title="find a KG, Gemeinde, Bezirk, address or name ( / )"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.3"/><path d="M10 10l4 4"/></svg><span class="gt-t">find</span></button><span class="gt-ch" role="list" aria-label="selected" hidden></span><button type="button" class="gt-j" aria-haspopup="menu" tabindex="-1"></button><span class="gt-g" aria-hidden="true"></span><input type="search" class="gt-in" placeholder="KG, place, address or code" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="find a KG, place or address" aria-autocomplete="list" aria-expanded="false" tabindex="-1">` + neGlyphUploadBtn + `<button type="button" class="gt-b gt-a" aria-label="combine with another area" title="combine with another area · ∪ together · ∩ only where they meet · − without" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg></button><button type="button" class="gt-b gt-x" aria-label="close" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>` + neGlyphFiltBtn + `<button type="button" class="gt-b gt-h" aria-label="recent places, cells, filters and views" title="recent · places, cells, filters and views you lingered at"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.2 1.8v3.2h3.2"/><path d="M8 5v3.3l2.2 1.3"/></svg><span class="gt-t">recent</span></button>` + neGlyphExportBtn + `<button type="button" class="gt-b gt-d" hidden tabindex="-1" aria-pressed="false" aria-label="full resolution: every H3 res-12 cell coloured by its dominant land use" title="full resolution · every res-12 cell (≈300 m²) by dominant land use"><svg viewBox="0 0 24 24" aria-hidden="true" class="i-on"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="i-off"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></svg><span class="gt-t">full res</span></button><button type="button" class="gt-b gt-f" aria-pressed="false" aria-label="full screen" title="full screen ( F )"><svg viewBox="0 0 16 16" aria-hidden="true" class="i-on"><path d="M2.5 6V2.5H6"/><path d="M10 2.5h3.5V6"/><path d="M13.5 10v3.5H10"/><path d="M6 13.5H2.5V10"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" class="i-off"><path d="M6 2.5V6H2.5"/><path d="M10 2.5V6h3.5"/><path d="M13.5 10H10v3.5"/><path d="M2.5 10H6v3.5"/></svg><span class="gt-t">full screen</span></button><ul class="gt-l" role="listbox" hidden></ul></div>` + neGlyphFiltHTML + `
 <div class="glyph-view" aria-label="picture"><span class="gv-p" role="radiogroup" aria-label="profile"><button type="button" class="gv-b" data-v="" role="radio" aria-checked="true" title="declared land use digested by peers · darker = digested more often · hold for the opacity ( v )"><span class="h">declared</span><i class="ld" aria-hidden="true"><u>·</u><u>·</u><u>·</u></i></button><span class="gt-sep">·</span><button type="button" class="gv-b" data-v="obs" role="radio" aria-checked="false" title="observed land use · LiDAR &amp; satellite, posted by {OBS_NAME} · hold for the opacity ( v )"><span class="o">observed</span><i class="ld" aria-hidden="true"><u>·</u><u>·</u><u>·</u></i></button></span><span class="gv-o" role="group" aria-label="overlays"><button type="button" class="gv-t gv-chg" aria-pressed="false" aria-label="change" title="change · cells whose declared use moved between digests · darker = more cells confirmed · pale = candidate, seen once ( c )"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg><span class="gt-t">change</span></button><button type="button" class="gv-t gv-dif" aria-pressed="false" aria-label="diff" title="diff · where the register and the LiDAR disagree about the same cell · solid = structures declared, none in the LiDAR · dots = structures in the LiDAR, none declared · ring = declared forest, currently no trees · at the coarse level every mark grows to a dot (full resolution) ( d )"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg><span class="gt-t">diff</span></button><button type="button" class="gv-t gv-sub" aria-pressed="false" aria-label="subsidy claims" title="subsidy claims · INVEKOS Schläge 2025 as drawn · with change on: new / redrawn / gone vs 2024 ( s )"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 11 11 .9a1 1 0 0 1 .8 1.1l-.665 4.158a1 1 0 0 1-.988.842H20"/><path d="M16 18h-5"/><path d="M18 5a1 1 0 0 0-1 1v5.573"/><path d="M3 4h8.129a1 1 0 0 1 .99.863L13 11.246"/><path d="M4 11V4"/><path d="M7 15h.01"/><path d="M8 10.1V4"/><circle cx="18" cy="18" r="2"/><circle cx="7" cy="15" r="5"/></svg></button><button type="button" class="gv-t gv-tree" aria-pressed="false" aria-label="tree heights" title="trees · every tree as a ring of its crown, greener = taller · at the coarse level the wooded cells tinted by their tallest tree (full resolution) ( t )"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7H17Z"/><path d="M12 22v-3"/></svg></button><button type="button" class="gv-t gv-relief" aria-pressed="false" aria-label="relief" title="relief · hillshade from the 25 m terrain model ( r )"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19l6.5-11 4.2 7 2.6-3.6L22 19Z"/><path d="M7.2 13.4l1.3-1.8 1.3 1.8"/></svg></button><button type="button" class="gv-t gv-ortho" aria-pressed="false" aria-label="orthophoto" title="photo · basemap.at orthophoto beneath the cells · hold for the opacity ( o )"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.54 15H17a2 2 0 0 0-2 2v4.54"/><path d="M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17"/><path d="M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05"/><circle cx="12" cy="12" r="10"/></svg></button><button type="button" class="gv-t gv-rd" aria-pressed="false" aria-label="roads" title="roads · OSM roads and rail in one quiet ink, darker the more remote · hold for the opacity ( w )"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></button><span class="gv-l" role="group" aria-label="position"><button type="button" class="gv-t gv-loc" aria-pressed="false" aria-label="my position" title="my position · a pulsing dot where you are, from your browser alone · tap again: zoom in fully and pin it · again: off ( l )"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle class="fx" cx="12" cy="12" r="3"/><path class="hb" d="M8.6 5.2 12 0l3.4 5.2z"/></svg></button></span></span></div>` + neGlyphLUHTML + neGlyphRelXHTML() + `<div class="gv-op gv-op-rd" role="group" aria-label="roads opacity" hidden><span class="l">opacity</span><input type="range" min="10" max="100" step="5" value="70" aria-label="roads opacity"><span class="v">70 %</span></div><div class="gv-op gv-op-ot" role="group" aria-label="photo opacity" hidden><span class="l">opacity</span><input type="range" min="10" max="100" step="5" value="50" aria-label="photo opacity"><span class="v">50 %</span></div><span class="gt-n" translate="no" aria-live="polite"></span></div></div>
@@ -1163,7 +1238,7 @@ svg.glyph .dt path.tl,svg.glyph .hx path.tl{--age:1;transition:opacity .6s ease,
 /* ── touch targets (phones, coarse pointers; the same query the filter row uses): the side bars step up to 13 px, every button stands at least 2.6em (≈ 34 px) tall with hit room around it — iOS Safari lays the 10.9 px desktop bar out exactly as told, which left the overlay icons at 16 × 15 px; touch-action:manipulation on every control so a quick double tap toggles twice instead of zooming the page (Safari) ── */
 @media(max-width:640px),(hover:none) and (pointer:coarse){figure.glyph{--fz1:13px;--fz2:12px;--fz3:10.5px}figure.glyph button,figure.glyph input,figure.glyph .gt-l li,figure.glyph .gf-l li,figure.glyph .tl-b{touch-action:manipulation}.glyph-side{font-size:var(--fz1);gap:.35em .4em}.glyph-tools{gap:.2em}.glyph-tools .gt-b{flex-shrink:0}/* phones: one rule for every tier — controls flow from the LEFT in the desktop order (find · filter · recent · link · full screen · declared/observed · overlays), live readouts (.gt-n status, .gt-dt head date, the filter readout) sit RIGHT. The profile pair follows the tools on their row so the picture needs two rows, not three; the overlay toggles take a full row of their own (it is the @container for the change/diff words); the time head date, when set, is a thin right-bound line of its own just above the strip */.glyph-side{justify-content:flex-start}.glyph-view{display:contents}.glyph-view .gv-p{order:0;flex:0 1 auto;min-width:0;margin:0 0 0 .3em;white-space:nowrap;gap:.15em}.glyph-view .gv-p .gv-b{padding-left:.25em;padding-right:.25em}.glyph-view .gv-p .gt-sep{width:1.4ch}.glyph-view .gv-p .gv-b .ld{left:calc(100% + .1em);width:1.4ch;font-size:.8em}.glyph-view .gv-o{flex:1 1 100%;max-width:100%;flex-wrap:wrap;row-gap:.15em;white-space:normal;margin-left:0;gap:.15em}.glyph-view .gv-l{margin-left:.3ch}.gt-dt{order:6;flex:1 1 100%;margin:0;text-align:right;font-size:var(--fz2);line-height:1.3}.glyph-tools{flex:0 1 auto}.glyph-view .gv-t:not(:has(.gt-t)){min-width:2.3em;padding:.15em .3em}/* 2.3em tall rows (≈30 px) read compact; the ::before pad extends every target to ≈38 px of touch, overlapping the row gap */.gt-b,.gv-b,.glyph-view .gv-t{min-height:2.3em;min-width:2.5em;padding:.15em .4em;justify-content:center;position:relative}.gt-b::before,.gv-b::before,.glyph-view .gv-t::before{content:"";position:absolute;inset:-4px -3px;border-radius:inherit}.gt-b.gt-kx{min-width:2em;padding:.2em .25em}.gt-b svg{width:1.3em;height:1.3em}.glyph-view .gv-t svg{width:1.4em;height:1.4em}.gt-flt svg{width:1.3em;height:1.3em}.glyph-view .gv-t[aria-pressed=true]::after{left:.45em;right:.45em;bottom:.15em}/* thumb-sized pair in one box size on one top line: × at the corner, the minimiser right beside it */.glyph-tip .glyph-x,.glyph-tip .glyph-mn{width:2.6em;height:2.6em;top:0;right:0;font-size:1.05em;align-items:center}.glyph-tip.x .glyph-x,.glyph-tip.x .glyph-mn{opacity:.7;display:inline-flex;align-items:center;justify-content:center;line-height:1}.glyph-tip .glyph-mn{right:2.5em}.glyph-tip .glyph-mn svg{width:1.05em;height:1.05em;stroke-width:1.7}.glyph-tip .glyph-more{min-height:2.4em;padding:.4em 0}.glyph-tip .lg-m{min-height:2.2em;min-width:2.2em;padding:0 .5em}.glyph-time{--tlh:2.4em}.gv-op{padding:.4em .7em;font-size:1em}.gv-op input[type=range]{width:11em;height:2.6em}.gv-op input[type=range]::-webkit-slider-thumb{width:4px;height:17px;margin-top:-8px}.gv-op input[type=range]::-moz-range-thumb{width:4px;height:17px}.glyph-fsx{width:2.75rem;height:2.75rem}.gt-n .gt-ivb{min-height:2.3em;padding-left:.6em;padding-right:.7em}.gt-l li{padding:.55em .8em;min-height:2.4em}.gf-l li{min-height:2.4em}/* a folded card keeps its × and its chevron where they were: nothing that stays moves */.glyph-tip:not(.x):has(.lg12) .glyph-mn{display:inline-flex;right:0}.glyph-tip.min:not(.x)>div>.lg12>.sh:first-child,.glyph-tip.min:not(.x)>div>.lg12>.rsb:first-child{padding-right:2.6em}figure.glyph.fs .glyph-tip.x .hd{padding-right:3.2em}.glyph-tip.iv .lg12>.sh:first-child,.glyph-tip.iv .lg12>.rsb:first-child{padding-right:2.4em}}
 /* one row of picture buttons on phones: the word next to diff, then the one next to change, give way before the row wraps (.cq1 / .cq2 set by gvFit from the row's width in its own em; ~26.5em holds all eight with both words, ~23.5em without "diff"). NOT a container query: container-type on .gv-o crashes WebKit's mobile layout (Playwright webkit-2070, isMobile) before the first paint */.glyph-view.cq1 .gv-dif .gt-t,.glyph-view.cq2 .gv-dif .gt-t{display:none}.glyph-view.cq1 .gv-dif,.glyph-view.cq2 .gv-dif{min-width:2.3em;padding:.2em .3em}.glyph-view.cq2 .gv-chg .gt-t{display:none}.glyph-view.cq2 .gv-chg{min-width:2.3em;padding:.2em .3em}
-` + neGlyphFiltCSS + neVeilCSS() + neGlyphThCSS + neGlyphHMCSS + neGlyphSightCSS + neGlyphFViewCSS + neGlyphOfflineCSS + neGlyphTroCSS + neGlyphFarCSS + neGlyphRelMCSS + neGlyphRelXCSS + neGlyphLUCSS + neGlyphFineCSS + neGlyphHotCSS + neGlyphCsCSS + neGlyphExportCSS + neGlyphPACSS + neGlyphUploadCSS + neGlyphTreeRepCSS + neGlyphTreeMergedCSS + neGlyphPlaceCSS
+` + neGlyphFiltCSS + neVeilCSS() + neGlyphThCSS + neGlyphHMCSS + neGlyphSightCSS + neGlyphFViewCSS + neGlyphOfflineCSS + neGlyphTroCSS + neGlyphFarCSS + neGlyphRelMCSS + neGlyphRelXCSS + neGlyphLUCSS + neGlyphFineCSS + neGlyphHotCSS + neGlyphCsCSS + neGlyphExportCSS + neGlyphPACSS + neGlyphUploadCSS + neGlyphTreeRepCSS + neGlyphTreeMergedCSS + neGlyphPlaceCSS + neGlyphDraftCSS
 
 // neGlyphPageBuild — the page script's fingerprint: in the script ({PAGE_BUILD}) and on the page's X-NE-Page header,
 // so a tab that outlived a deploy can tell (pgCheck).
@@ -1244,7 +1319,7 @@ function faceD(i){if(cellD[i])return cellD[i];var c=cells[i],h=hexAt(c[0],c[1]),
  var d='';for(k=0;k<poly.length;k++)d+=(k?'L':'M')+poly[k][0].toFixed(1)+' '+poly[k][1].toFixed(1);cellP[i]=poly;return cellD[i]=d+'Z'}
 function inHex(x,y,c){if(!hex)return true;var h=hexAt(c[0],c[1]),dx=x-c[0],dy=y-c[1],ir=h[1]*HR*0.8660254;for(var i=0;i<3;i++){var a=h[0]+0.5235987756+i*1.0471975512;if(Math.abs(dx*Math.cos(a)+dy*Math.sin(a))>ir)return false}return true}
 /* ── data (only on first touch; the tour runs on the inlined picks) ── */
-function get(){if(load)return load;load=fetch('/api/v1/ne/glyph',{credentials:'omit'}).then(jsonOf).then(function(d){data=d;cells=d.cells;kgs=d.kgs;fresh=d.fresh_hours;per=d.chunks_per_cell;if(d.alpha)ALPHA=d.alpha;if(d.hex&&d.hex.rot&&d.hex.r)hex=d.hex.rot.concat(d.hex.r);
+function get(){if(load)return load;load=fetch('/api/v1/ne/glyph'+(fig.hasAttribute('data-draft')?'?draft=1':''),{credentials:'omit'}).then(jsonOf).then(function(d){data=d;cells=d.cells;kgs=d.kgs;fresh=d.fresh_hours;per=d.chunks_per_cell;if(d.alpha)ALPHA=d.alpha;if(d.hex&&d.hex.rot&&d.hex.r)hex=d.hex.rot.concat(d.hex.r);
  cells.forEach(function(c,i){var k=((c[0]/G)|0)+'_'+((c[1]/G)|0);(grid[k]=grid[k]||[]).push(i)});if(W/vb.w>HEX0)buildHex();else if(window.requestIdleCallback)requestIdleCallback(buildHex,{timeout:4000});if(sb.d){subBuild();hiLegend()}if(tl.d){tlMap();tlPaint(true)}gvBusy();return d}).catch(function(e){load=null;gvBusy();dbgLog('glyph load failed: '+(e&&e.message||e));throw e});gvBusy();return load}
 /* exact pick: nearest centre, then the point must lie inside that hexagon (a regular hex tiling's Voronoi cell is the hex itself) */
 function near(x,y){var gx=(x/G)|0,gy=(y/G)|0,best=-1,bd=hex?26*26:44*44;for(var i=-1;i<=1;i++)for(var j=-1;j<=1;j++){var b=grid[(gx+i)+'_'+(gy+j)];if(!b)continue;
@@ -1387,17 +1462,17 @@ function figObsDt(F){var s=obsBar(figMapS(F,'observed_ha.',''),'cov','observed l
  if(t){var ks=Object.keys(h).sort(function(a,b){return(a==='consistent'?-1:b==='consistent'?1:h[b]-h[a])}),li=[];s+='<div class="pb con" role="img" aria-label="observed versus declared, per cell">';for(k=0;k<ks.length;k++){s+=seg('g-'+ks[k],h[ks[k]]/t);li.push(item('g-'+ks[k],null,CL[ks[k]]||ks[k],pct(h[ks[k]],t)))}s+='</div>'+legend(li,4,'<span class="it lead">vs declared</span>')}
  f.push(fmt(F.cells_observed_n||0)+' cells');if(F.structures_n)f.push(fmt(F.structures_n)+' structure'+(F.structures_n==1?'':'s'));if(F.trees_n)f.push(fmt(F.trees_n)+' trees');if(F['canopy.cover_pct']!=null)f.push('canopy '+Math.round(F['canopy.cover_pct'])+'\u202f%');if(F['height.p90_mean_m']!=null)f.push('h\u2089\u2080 '+F['height.p90_mean_m']+'\u202fm');
  if(F['terrain.elev_mean_m']!=null)f.push(Math.round(F['terrain.elev_mean_m'])+'\u202fm a.s.l.');if(F['terrain.slope_mean_deg']!=null)f.push(Math.round(F['terrain.slope_mean_deg'])+'\u00b0 slope');return s+'<div class="nt mut">'+f.join('<span class="sep"></span>')+'</div>'}
-function figChg(F){var n=F['change_n.confirmed']||0,c=F['change_n.candidate']||0,o=[];if(n)o.push('<span class="c">\u25cf</span> <b>'+fmt(n)+'</b> confirmed cell'+(n==1?'':'s')+' <span class="mut">'+areaU((F['change_ha.confirmed']||0)*1e4)+'</span>');if(c)o.push('<span class="c ca">\u25cb</span> '+fmt(c)+' candidate cell'+(c==1?'':'s'));if(!o.length)o.push('<span class="mut">'+(F.cells_declared_n?'nothing moved between the digests':'not digested yet')+'</span>');return o.join('<span class="sep"></span>')}
+function figChg(F){var n=F['change_n.confirmed']||0,c=F['change_n.candidate']||0,o=[];if(n)o.push('<span class="c">\u25cf</span> <b>'+fmt(n)+'</b> confirmed cell'+(n==1?'':'s')+' <span class="mut">'+areaU((F['change_ha.confirmed']||0)*1e4)+'</span>');if(c)o.push('<span class="c ca">\u25cb</span> '+fmt(c)+' candidate cell'+(c==1?'':'s'));if(!o.length)o.push('<span class="mut">'+(F.cells_declared_n?'nothing moved between the digests':drTxt())+'</span>');return o.join('<span class="sep"></span>')}
 function figWait(){return'<span class="mut">measuring'+ldots()+'</span>'}
 /* a drawn tick, not U+2713: the glyph comes from a fallback font, and Safari's two line layouts disagree about its line's height — the rows under it stepped 2 px now and then */var CKI='<svg class="cki" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';function figObsLine(F){var t=figSum(F,'observed_ha.',''),dt=figSum(F,'diff_ha.',''),o=[];if(!t)return'<span class="mut">not processed yet</span>';if(dt-(F['diff_ha.unknown']||0)>0)o.push('<b>'+(F._ap?'\u2248 ':'')+pctV(100*(F['diff_ha.consistent']||0)/dt)+'</b> consistent');return o.concat(figTop(F,'observed_ha.',t,GL,2)).join('<span class="sep"></span>')}
-function decLine(n,b,F,cmb){if(cmb&&F===undefined)return figWait();if(!n&&!F)return'<span class="mut">not digested yet</span>';var re=n-((b||[])[0]||0),o=['<b>'+(F?(F._ap?'\u2248 ':'')+areaU(figSum(F,'declared_ha.','undeclared')*1e4):km2(n))+'</b>',re>0?'<b>'+pct(re,n)+'</b> seen before':n?'<span class="mut">first sight</span>':''];return o.filter(Boolean).join('<span class="sep"></span>')}
+function decLine(n,b,F,cmb){if(cmb&&F===undefined)return figWait();if(!n&&!F)return'<span class="mut">'+drTxt()+'</span>';var re=n-((b||[])[0]||0),o=['<b>'+(F?(F._ap?'\u2248 ':'')+areaU(figSum(F,'declared_ha.','undeclared')*1e4):km2(n))+'</b>',re>0?'<b>'+pct(re,n)+'</b> seen before':n?'<span class="mut">first sight</span>':''];return o.filter(Boolean).join('<span class="sep"></span>')}
 /* KG code of a row: data cells index kg_codes, area rows carry .kg, tour picks carry the code at [11] (names at [8]) */function codeOf(c){return typeof c[8]==='number'&&data?data.kg_codes[c[8]]:(c.kg||(typeof c[11]==='string'?c[11]:'')||'')}
 function card(c){var n=c[2]||0,nm=(n||c[8]>=0)?(typeof c[8]==='string'?c[8]:(kgs[c[8]]||'')):'',i=nm.indexOf(' \u00b7 '),kg=i>0?nm.slice(0,i):nm,gm=i>0?nm.slice(i+3):'',s='';
- if(nm){var code=codeOf(c),e=ixBy[code];if(code&&!e&&!ix)ixGet().then(function(){if(pk&&pk.t==='cell')recard()});s+='<div class="hd"><b>'+kgLink(kg,code)+'</b><span class="age'+(n&&c[5]<fresh?' n':'')+'">'+(n?(c[5]<fresh?'\u25cf ':'')+ago(c[5]):'<span class="mut">no report yet</span>')+'</span></div>';var sub=e?placeOf(e,code):(gm&&norm(gm)!==norm(kg)?'Gemeinde '+gm:'');if(sub)s+='<div class="sub">'+esc(sub)+'</div>';if(typeof nbCard==='function')s+=nbCard(function(x,y){return cells[near(x,y)]===c},false)}
+ if(nm){var code=codeOf(c),e=ixBy[code];if(code&&!e&&!ix)ixGet().then(function(){if(pk&&pk.t==='cell')recard()});s+='<div class="hd"><b>'+kgLink(kg,code)+'</b><span class="age'+(n&&c[5]<fresh?' n':'')+'">'+(n?(c[5]<fresh?'\u25cf ':'')+ago(c[5]):'<span class="mut">'+(data&&data.draft?'':'no report yet')+'</span>')+'</span></div>';var sub=e?placeOf(e,code):(gm&&norm(gm)!==norm(kg)?'Gemeinde '+gm:'');if(sub)s+='<div class="sub">'+esc(sub)+'</div>';if(typeof nbCard==='function')s+=nbCard(function(x,y){return cells[near(x,y)]===c},false)}
  else s+='<div class="hd"><b class="mut">empty cell</b></div>';
  var dec='<div class="rw"><span class="lb">declared</span><span class="vl">'+decLine(n,c[9])+'</span></div>';
  dec+='<div class="dt"><div class="sh"><span>declared <i>survey land use \u00b7 BEV tiles via bevdirect</i></span></div>';
- dec+=(n?'<div class="nt kv"><b>'+km2(n)+'</b> digested<span class="sep"></span>'+fmt(n)+'\u2009/\u2009'+per+' chunks<span class="sep"></span>'+fmt(c[4])+' report'+(c[4]==1?'':'s')+'<span class="sep"></span>'+(c[3]/n).toFixed(1)+'\u00d7 per chunk</div>'+bands(c):'<div class="nt mut">not digested yet</div>')+'</div>';
+ dec+=(n?'<div class="nt kv"><b>'+km2(n)+'</b> digested<span class="sep"></span>'+fmt(n)+'\u2009/\u2009'+per+' chunks<span class="sep"></span>'+fmt(c[4])+' report'+(c[4]==1?'':'s')+'<span class="sep"></span>'+(c[3]/n).toFixed(1)+'\u00d7 per chunk</div>'+bands(c):'<div class="nt mut">'+drTxt()+'</div>')+'</div>';
  var code=codeOf(c);c.kgc=code;
  s+=srcs(dec,obsHTML(c),chgHTML(c));if(subVis()||hi.tree||(typeof fvOn==='function'&&fvOn())){var ix=c.ix!==undefined?c.ix:(c.ix=cells.indexOf(c));if(ix>=0){if(subVis())s+=subDotLine(ix);if(typeof troDotLine==='function')s+=troDotLine(ix)+hmDotLine(ix);if(typeof fvDotLine==='function')s+=fvDotLine(ix)}}obsFetch(c);chgFetch(c);return s+hiLegendHTML()}
 /* the three sources in the order the view asks for: the one on the map reads first */
@@ -1418,8 +1493,8 @@ function chgHTML(c){var n=c[7]||0,nc=c[10]||0,kg=chgDKey(c),st=kg?chgC[kg]:false
  if(n)line.push('<span class="c">\u25cf</span> <b>'+fmt(n)+'</b> confirmed cell'+(n==1?'':'s'));if(nc)line.push('<span class="c ca">\u25cb</span> '+fmt(nc)+' candidate cell'+(nc==1?'':'s'));
  if(st===undefined)line.push('<span class="mut">asking for \u0394'+ldots()+'</span>');
  else if(st){var cf=st.confirmed||{},ca=st.candidate||{},d=cf.d_lu_m2||[],top=[],i;for(i=0;i<9;i++)if(d[i])top.push([i,Math.abs(d[i])]);top.sort(function(a,b){return b[1]-a[1]});for(i=0;i<Math.min(2,top.length);i++)line.push(sw('g-'+GO[top[i][0]])+GL[GO[top[i][0]]]+' <span class="mut">'+ha(d[top[i][0]])+'</span>');
-  if(ca.cells&&!nc)line.push('<span class="mut">'+fmt(ca.cells)+' candidate'+(ca.cells==1?'':'s')+' in the '+area+'</span>');if(!line.length)line.push('<span class="mut">'+(st.versions>st.chunks?'digests agree \u2014 nothing moved':'one digest so far \u2014 nothing to compare')+'</span>')}
- else if(!line.length)line.push(c.cmb&&c.fig&&c.fig.cells_n?figChg(c.fig):'<span class="mut">'+(c[2]?'nothing comparable yet':'not digested yet')+'</span>');
+  if(ca.cells&&!nc)line.push('<span class="mut">'+fmt(ca.cells)+' candidate'+(ca.cells==1?'':'s')+' in the '+area+'</span>');if(!line.length)line.push('<span class="mut">'+(data&&data.draft?drTxt():st.versions>st.chunks?'digests agree \u2014 nothing moved':'one digest so far \u2014 nothing to compare')+'</span>')}
+ else if(!line.length)line.push(c.cmb&&c.fig&&c.fig.cells_n?figChg(c.fig):'<span class="mut">'+(c[2]?'nothing comparable yet':drTxt())+'</span>');
  s+='<div class="rw"><span class="lb">change</span><span class="vl">'+line.join('<span class="sep"></span>')+'</span></div>';
  s+='<div class="dt"><div class="sh"><span>change <i>between digests \u00b7 confirmed = seen twice</i></span>'+(n||nc?'<em class="c">'+(n?'\u25cf '+fmt(n)+' confirmed':'')+(n&&nc?' \u00b7 ':'')+(nc?'<span class="ca">\u25cb</span> '+fmt(nc)+' candidate':'')+'</em>':'')+'</div>';
  if(st===undefined)s+='<div class="nt mut ld">asking for the '+area+'\u2019s \u0394'+ldots()+'</div>';
@@ -1428,7 +1503,7 @@ function chgHTML(c){var n=c[7]||0,nc=c[10]||0,kg=chgDKey(c),st=kg?chgC[kg]:false
   var lead=c.filt||c.kgs?(c.kgn?fmt(c.kgn)+' KGs':'area'):'KG '+esc(kg);s+=(cf.cells?dluBar(cf.d_lu_m2||[],'confirmed \u0394 declared use by group, '+lead):'')+'<div class="nt mut"><span class="it lead">'+lead+'</span> '+(f.length?f.join('<span class="sep"></span>'):'nothing moved between the digests')+'</div>';
   var q=st.qc;if(q&&(q.cells_pipeline||q.cells_jitter||q.cells_coverage||q.cells_source||q.cells_clustered||q.cells_isolated)){var qf=[];if(q.cells_pipeline)qf.push(fmt(q.cells_pipeline)+' pipeline');if(q.cells_jitter)qf.push(fmt(q.cells_jitter)+' jitter');if(q.cells_coverage)qf.push(fmt(q.cells_coverage)+' coverage');if(q.cells_source)qf.push(fmt(q.cells_source)+' source');var ex=qf.length?qf.join(' + ')+' excluded':'';var cl=[];if(q.cells_clustered)cl.push(fmt(q.cells_clustered)+' clustered');if(q.cells_isolated)cl.push(fmt(q.cells_isolated)+' isolated');
    s+='<div class="nt mut" title="qc: a delta whose input tile hash did not move is pipeline, one below the quantisation floor is jitter, one between two digests holding different cell sets or land shares is coverage, one between two assembler classes is source \u2014 none is counted; clustered = counted cells with a counted neighbour"><span class="it lead">qc</span> '+[ex,cl.join(' \u00b7 ')].filter(Boolean).join('<span class="sep"></span>')+(q.versions_with_tile_hash!=null&&q.versions?'<span class="sep"></span>'+pct(q.versions_with_tile_hash,q.versions)+' of digests carry a tile hash':'')+'</div>'}}
- else s+=c.cmb&&c.fig&&c.fig.cells_n?'<div class="nt"><span class="it lead mut">selection</span> '+figChg(c.fig)+'</div>':'<div class="nt mut">'+(c[2]?'no second digest yet \u2014 nothing to compare':'not digested yet')+'</div>';
+ else s+=c.cmb&&c.fig&&c.fig.cells_n?'<div class="nt"><span class="it lead mut">selection</span> '+figChg(c.fig)+'</div>':'<div class="nt mut">'+(c[2]?'no second digest yet \u2014 nothing to compare':drTxt())+'</div>';
  return s+'</div>'}
 var curAt=null;
 var curI=-1;
@@ -1782,9 +1857,9 @@ function ixGet(){if(ixLoad)return ixLoad;ixLoad=fetch('/api/v1/ne/glyph/kgs',{cr
 /* per-KG roll-up of the cells (dominant KG per cell), once, after the big JSON is in */
 /* one accumulator for every area: a KG (kgAgg), an admin unit, a Natura 2000 site, later any filtered cell set — aggNew() + aggAdd(a, i) per res-7 cell; a.idx is the cell set */
 function aggNew(){return{idx:[],chunks:0,passes:0,reports:0,age:1e9,obs:0,chg:0,cand:0,bands:[0,0,0,0,0]}}
-function aggAdd(a,i){var c=cells[i];a.idx.push(i);if(!c[2])return;a.chunks+=c[2];a.passes+=c[3];a.reports+=c[4];if(c[5]<a.age)a.age=c[5];if(c[6])a.obs=1;a.chg+=c[7]||0;a.cand+=c[10]||0;var b=c[9]||[];for(var j=0;j<b.length;j++)a.bands[j]+=b[j]}
+function aggAdd(a,i){var c=cells[i];a.idx.push(i);if(!c[2]){if(c[6])a.obs=1;return}a.chunks+=c[2];a.passes+=c[3];a.reports+=c[4];if(c[5]<a.age)a.age=c[5];if(c[6])a.obs=1;a.chg+=c[7]||0;a.cand+=c[10]||0;var b=c[9]||[];for(var j=0;j<b.length;j++)a.bands[j]+=b[j]}
 function aggOf(idx){var a=aggNew();for(var i=0;i<idx.length;i++)aggAdd(a,idx[i]);if(!a.chunks)a.age=-1;return a}
-function kgAgg(){if(agg||!data)return agg;agg={};var codes=data.kg_codes||[];for(var i=0;i<cells.length;i++){var c=cells[i];if(!c[2]||c[8]==null)continue;var k=codes[c[8]];if(!k)continue;aggAdd(agg[k]||(agg[k]=aggNew()),i)}return agg}
+function kgAgg(){if(agg||!data)return agg;agg={};var codes=data.kg_codes||[];for(var i=0;i<cells.length;i++){var c=cells[i];if(!c[2]&&!data.draft||c[8]==null)continue;var k=codes[c[8]];if(!k)continue;aggAdd(agg[k]||(agg[k]=aggNew()),i)}if(data.draft)for(k in agg)agg[k].age=-1;return agg}
 /* the KG codes of a cell set (dominant KG per res-7 cell) */
 function kgsOf(idx){var o={},r=[],codes=data&&data.kg_codes||[];for(var i=0;i<idx.length;i++){var c=cells[idx[i]];if(c[8]==null)continue;var k=codes[c[8]];if(k&&!o[k]){o[k]=1;r.push(k)}}return r}
 /* rings of an outline path ("M x y L x y … Z", frame units) → evenodd point-in-polygon; parsed once per path */
@@ -1845,15 +1920,15 @@ function admCard(){var s=asel,a=s.a&&s.a.chunks?s.a:null,n=s.idx.length,u=admBy[
  var dec='<div class="rw"><span class="lb">declared</span><span class="vl">'+decLine(a?a.chunks:0,a&&a.bands,s.row&&s.row.fig,s.row&&s.row.cmb)+'</span></div>';
  dec+='<div class="dt"><div class="sh"><span>declared <i>survey land use \u00b7 BEV tiles via bevdirect</i></span></div>';
  if(a){dec+='<div class="nt kv"><b>'+km2(a.chunks)+'</b> digested<span class="sep"></span>'+fmt(a.chunks)+' chunks<span class="sep"></span>'+fmt(a.reports)+' report'+(a.reports==1?'':'s')+'<span class="sep"></span>'+(a.passes/a.chunks).toFixed(1)+'\u00d7 per chunk</div>'+bands(s.row)}
- else if(s.row&&s.row.fig&&s.row.fig.cells_n)dec+=figDecDt(s.row.fig);else dec+='<div class="nt mut">not digested yet</div>';
+ else if(s.row&&s.row.fig&&s.row.fig.cells_n)dec+=figDecDt(s.row.fig);else dec+='<div class="nt mut">'+drTxt()+'</div>';
  dec+='<div class="nt mut">'+(!n&&s.row&&s.row.fig&&s.row.fig.cells_n?'smaller than a dot of the overview':fmt(n)+' cell'+(n==1?'':'s')+' lit')+'<span class="sep"></span>'+(s.set?(s.ex?'cells by their KG':'cells by their KG or centre'):s.kgs&&!s.filt?'cells by their centre':'cells by their KG')+'</div></div>';
  /* under a filter the rows are the result's (ivRes, first block of the legend): the unit's own unfiltered rows step aside — one set of figures, the selection and the filter together */if(!resOn()){h+=srcs(dec,obsHTML(s.row),chgHTML(s.row));if(typeof troUnitRow==='function')h+=troUnitRow(s)+hmUnitRow(s);if(subVis())h+=subAreaLine(s.idx,s.row&&s.row.fig)}obsFetch(s.row);chgFetch(s.row);return h+hiLegendHTML()}
-function kgCard(){var s=sel,e=s.e,a=s.a,n=s.idx.length;
+function kgCard(){var s=sel,e=s.e,a=s.a&&s.a.chunks?s.a:null,n=s.idx.length;
  var h='<div class="hd"><b>'+e[1]+'</b>'+(a?'<span class="age'+(a.age<fresh?' n':'')+'">'+(a.age<fresh?'\u25cf ':'')+ago(a.age)+'</span>':'')+'</div><div class="sub">'+esc(placeOf(e,e[0]))+'</div>';
  var dec='<div class="rw"><span class="lb">declared</span><span class="vl">'+decLine(a?a.chunks:0,a&&a.bands,s.row&&s.row.fig,s.row&&s.row.cmb)+'</span></div>';
  dec+='<div class="dt"><div class="sh"><span>declared <i>survey land use \u00b7 BEV tiles via bevdirect</i></span></div>';
  if(a){dec+='<div class="nt kv"><b>'+km2(a.chunks)+'</b> digested<span class="sep"></span>'+fmt(a.chunks)+' chunks<span class="sep"></span>'+fmt(a.reports)+' report'+(a.reports==1?'':'s')+'<span class="sep"></span>'+(a.passes/a.chunks).toFixed(1)+'\u00d7 per chunk</div>'+bands(selRow())}
- else dec+='<div class="nt mut">not digested yet</div>';
+ else dec+='<div class="nt mut">'+drTxt()+'</div>';
  dec+='<div class="nt mut">'+n+' cell'+(n==1?'':'s')+' lit<span class="sep"></span>'+(coarse?'tap one for detail':'hover a cell to peek \u00b7 click to pin \u00b7 esc clears')+'</div></div>';
  /* under a filter the rows are the result's (ivRes, first block of the legend): the unit's own unfiltered rows step aside — one set of figures, the selection and the filter together */if(!resOn()){h+=srcs(dec,obsHTML(s.row),chgHTML(s.row));if(typeof troUnitRow==='function')h+=troUnitRow(s)+hmUnitRow(s);if(subVis())h+=subAreaLine(s.idx,s.row&&s.row.fig)}obsFetch(s.row);chgFetch(s.row);return h+hiLegendHTML()}
 function showSel(){var s=sel||asel;if(!s)return;var r=s.row;tip.classList.remove('follow');svg.classList.remove('on');reveal(r,picked===r?null:areaCard(),false);shown=-1;picked=r;pk={t:sel?'kg':'adm'}}
@@ -3009,7 +3084,7 @@ function hiShow(d,pin){apUnpin(true);var r=hiRow(d),same=picked&&picked.k===r.k;
 function hiPick(p){var n=hi.pkN=(hi.pkN||0)+1;hi.want=null;/* the reader chose something else: a link's tree still loading no longer pops up over it */hiAt(p,function(d){if(!hi.on||n!==hi.pkN)return;/* a slow cell answer never replaces what was picked after it (a tree, another cell) */if(d&&d.off){offCard(p);return}if(!d||(hi.pin&&hi.pin.cell===d.cell)){apUnpin(true);hi.pin=null;hi.hov=null;hide();setHash();return}hiShow(d,true)},true)}
 function hiUnpin(){apUnpin(true);hi.pin=null;hi.hov=null;cur.classList.remove('c12');picked=null;shown=-1;hide();setHash()}
 function hiGoto(cell,fly){return hiFetch('/api/v1/ne/glyph/cell?cell='+cell+tlQ()).then(function(d){if(!d)return;if(fly!==false){var w=W/Math.max(HI_LOD1,W/vb.w);zoomTo(d.x+w*sheetX()-w/2,d.y+w*AR*sheetY()-w*AR/2,w,0)}hiOn();hiShow(d,true)}).catch(function(){})}
-` + neVeilJS() + neGlyphFiltJS + neGlyphJobJS + neGlyphThJS + neGlyphHMJS + neGlyphSightJS + neGlyphFViewJS + neGlyphOfflineJS + neGlyphTroJS + neGlyphFarJS + neGlyphRelMJS + strings.Replace(neGlyphRelXJS, "{RELX_CONST}", neGlyphRelXConst(), 1) + neGlyphLUPage() + neGlyphFineJS + neGlyphHotJS + neGlyphCsJS + neGlyphExportJS + neGlyphPAJS + neGlyphUploadJS + neGlyphTreeRepJS + neGlyphPlaceJS + neGlyphDbgJS + `
+` + neVeilJS() + neGlyphFiltJS + neGlyphJobJS + neGlyphThJS + neGlyphHMJS + neGlyphSightJS + neGlyphFViewJS + neGlyphOfflineJS + neGlyphTroJS + neGlyphFarJS + neGlyphRelMJS + strings.Replace(neGlyphRelXJS, "{RELX_CONST}", neGlyphRelXConst(), 1) + neGlyphLUPage() + neGlyphFineJS + neGlyphHotJS + neGlyphCsJS + neGlyphExportJS + neGlyphPAJS + neGlyphUploadJS + neGlyphTreeRepJS + neGlyphPlaceJS + neGlyphDbgJS + neGlyphDraftJS + `
 main.classList.add('js');
 /* the status note (.gt-n, lower right of the map) steps over the card when the card is a bottom sheet over the map (full screen on a phone): --tip-h = the sheet's height while it is on, 0 otherwise — a folded card never hides "loading 12 of 250" */
 (function(){var h=-1;function lift(){if(gLater('lift',lift))return;var v=0;if(tip.classList.contains('on')&&fsOn&&(getComputedStyle(tip).getPropertyValue('--sheet')||'').trim()==='b'){var r=tip.getBoundingClientRect(),m=main.getBoundingClientRect();if(r.bottom>m.top&&r.top<m.bottom)v=Math.round(Math.max(0,m.bottom-r.top))}if(v===h)return;h=v;if(v)fig.style.setProperty('--tip-h',v+'px');else fig.style.removeProperty('--tip-h')}if(window.ResizeObserver)new ResizeObserver(function(){requestAnimationFrame(lift)}).observe(tip);if(window.MutationObserver)new MutationObserver(function(){requestAnimationFrame(lift);setTimeout(lift,420)}).observe(tip,{attributes:true,attributeFilter:['class','style']});if(window.MutationObserver)new MutationObserver(function(){requestAnimationFrame(lift)}).observe(fig,{attributes:true,attributeFilter:['class']})})();

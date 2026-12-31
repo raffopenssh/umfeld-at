@@ -108,6 +108,8 @@ GET /api/v1/ne/stats[?kg=A,B|gemeinde=|district=|state=]   CHANGE over time (gem
 GET /api/v1/ne/glyph                        landing-page glyph data: one row per H3 res-7 cell of Austria, fields[] =
                                             [x, y, chunks, passes_sum, reports, age_h, observed, change_cells, kg] ([x, y]
                                             only when not digested yet); kgs[] names, kg_codes[]; w/h = viewBox; 5 min cache.
+                                            First minute after a restart: 503 glyph_not_built + retry_after (the digest history is
+                                            still being counted; draft=1 and part=late are the landing page's own, no contract).
 GET /api/v1/ne/glyph/kgs                    the glyph's search index: every KG of the universe as
                                             [code, name, gemeinde, district, x0, y0, x1, y1, gkz] (bbox in viewBox units; gkz = Statistik
                                             Austria Gemeindekennzahl, Bezirk = gkz[0:3], Land = gkz[0]); 1 h cache.
@@ -746,12 +748,12 @@ GET /api/v1/ne/filter?kg=63330&amp;f=h>=8,n2k
     # cells matching an expression (count | cells | geojson)
 GET /api/v1/ne/mvt/{z}/{x}/{y}.pbf
     # the cells as vector tiles for QGIS / MapLibre</pre>
-<p><strong>Coverage:</strong> {COVERAGE} A KG appears the moment its cells land in the store — declared layer from
+<p><strong>Coverage:</strong> <span id="ne-coverage">{COVERAGE}</span> A KG appears the moment its cells land in the store — declared layer from
 peers' reports, observed layer from {OBS_NAME} (<code>/api/v1/ne/manifest</code> → status per KG; an unbuilt KG answers
 404 + <code>Retry-After</code>, a bbox touching one is <em>partial</em>). Record layouts, decode snippets and the
 playbook: <a href="/api/v1/docs/llm.txt">llm.txt</a> § NE cells · contract: <a href="/api/v1/docs/ne.md">/api/v1/docs/ne.md</a>.
 Attribution: © BEV (CC BY 4.0), bearbeitet · observed layer © {OBS_NAME} (CC BY 4.0).</p>
-{CONTRIB}`
+<div id="ne-contrib">{CONTRIB}</div>`
 
 // nePublicDocText — docs/ne-cells.md in the public vocabulary.
 func nePublicDocText() string {
@@ -823,8 +825,8 @@ func serveNEChangeDoc(w http.ResponseWriter, r *http.Request) {
 // The compute is NOT cheap: it walks every {kg}.reports.jsonl (7 850 files,
 // ~1 GB) and rebuilds the landing glyph — 30 s on a 2-core box while a peer
 // posts obs. So request handlers never recompute synchronously: they serve the
-// memo stale-while-revalidate (one refresh at a time); the synchronous path is
-// only taken when there is no value at all (first call after start). The
+// memo stale-while-revalidate (one refresh at a time), and the draft while
+// there is no value at all (first minute after a start, ne_glyph_draft.go). The
 // landing page once blocked 30 s on it (2026-11-06) when a reload fell into
 // the window between "memo ≥ TTL" and the ticker's own recompute.
 //
@@ -870,6 +872,9 @@ type neObsDay struct {
 func neCoverageStats(force bool) map[string]interface{} {
 	if !force {
 		neCoverageReadAt.Store(time.Now().Unix()) // only requests read unforced; the keeper forces
+		if !neLandingReady() {
+			return neDraftStats() // first walk still running: a request never computes, never waits
+		}
 	}
 	return StatsMemo("ne_coverage", neCoverageTTL, force, func() map[string]interface{} {
 		t0 := time.Now()
@@ -878,59 +883,66 @@ func neCoverageStats(force bool) map[string]interface{} {
 				log.Printf("ne coverage: recompute took %s (reports walk + glyph build)", d.Round(time.Millisecond))
 			}
 		}()
-		neManifest.refresh(false)
-		neManifest.mu.Lock()
-		total, built, obs, cells := len(neManifest.kgs), 0, 0, 0
-		obsKGs := make([]string, 0, 2048)
-		obsDaily := map[string]neObsDay{}
-		for kg, e := range neManifest.entries {
-			if e.LU != nil {
-				built++
-				cells += e.LU.CellsN
-			}
-			if e.Obs != nil {
-				obs++
-				obsKGs = append(obsKGs, kg)
-				if len(e.Obs.BuiltAt) >= 10 {
-					od := obsDaily[e.Obs.BuiltAt[:10]]
-					od.KGs++
-					od.Cells += e.Obs.CellsN
-					obsDaily[e.Obs.BuiltAt[:10]] = od
-				}
-			}
-		}
-		scanned := neManifest.scannedAt
-		neManifest.mu.Unlock()
-		st := NEStoreStats()
-		chunks, _ := st["chunk_refs"].(int)
+		out, obsKGs := neCoverageHeld()
 		// Peer observations (reports on disk, memo 60 s) → weekly tracker.
 		rs := neScanReportFilesFresh() // the keeper's background recompute: the exact value
 		daily, _ := rs["daily"].([]neDayStat)
 		ever, _ := rs["chunks_ever"].(map[string]int)
-		// Observed layer: "posted here" ≠ "served by the peer" (peer_ne_ready.go).
-		// The public counter must say how many a reader can fetch from srtm NOW.
-		served, pending, pst, peerOK := peerNEServedSplit(obsKGs)
 		// Landing-page glyph (ne_glyph.go): the scan's per-cell aggregate +
 		// the observed KGs of the manifest loop above, rendered once per memo.
 		if ga, _ := rs["glyph"].(*neGlyphAgg); ga != nil {
 			neGlyphBuild(ga, obsKGs, time.Now())
 		}
-		// Public state only: what is in the store here and on the observed (lidar) side.
-		// Build queue, ETA and failure counts are operator information (/k manifest), not public.
-		out := map[string]interface{}{
-			"kgs_total": total, "built": built, "obs_posted": obs, "chunks": chunks, "cells": cells,
-			"as_of": scanned.UTC().Format("2006-01-02 15:04 UTC"),
-			"daily": daily, "chunks_ever": ever, "obs_daily": obsDaily,
-			"obs_peer_verified": peerOK,
-		}
-		if peerOK {
-			out["obs_served"], out["obs_pending"] = served, pending
-			out["obs_peer_as_of"] = pst.CheckedAt.Format("15:04 UTC")
-			out["obs_peer_served_reported"] = pst.ServedReported
-			out["obs_peer_cells_generation"] = pst.CellsGen
-		}
+		out["daily"], out["chunks_ever"] = daily, ever
 		return out
 	})
+}
+
+// neCoverageHeld — the coverage figures that need no report file: what the manifest, the store and
+// the observed-layer peer's state say. Also the observed KGs, for the glyph.
+func neCoverageHeld() (map[string]interface{}, []string) {
+	neManifest.refresh(false)
+	neManifest.mu.Lock()
+	total, built, obs, cells := len(neManifest.kgs), 0, 0, 0
+	obsKGs := make([]string, 0, 2048)
+	obsDaily := map[string]neObsDay{}
+	for kg, e := range neManifest.entries {
+		if e.LU != nil {
+			built++
+			cells += e.LU.CellsN
+		}
+		if e.Obs != nil {
+			obs++
+			obsKGs = append(obsKGs, kg)
+			if len(e.Obs.BuiltAt) >= 10 {
+				od := obsDaily[e.Obs.BuiltAt[:10]]
+				od.KGs++
+				od.Cells += e.Obs.CellsN
+				obsDaily[e.Obs.BuiltAt[:10]] = od
+			}
+		}
+	}
+	scanned := neManifest.scannedAt
+	neManifest.mu.Unlock()
+	st := NEStoreStats()
+	chunks, _ := st["chunk_refs"].(int)
+	// Observed layer: "posted here" ≠ "served by the peer" (peer_ne_ready.go).
+	// The public counter must say how many a reader can fetch from the peer NOW.
+	served, pending, pst, peerOK := peerNEServedSplit(obsKGs)
+	// Public state only: what is in the store here and on the observed (lidar) side.
+	// Build queue, ETA and failure counts are operator information (the private manifest), not public.
+	out := map[string]interface{}{
+		"kgs_total": total, "built": built, "obs_posted": obs, "chunks": chunks, "cells": cells,
+		"as_of":     scanned.UTC().Format("2006-01-02 15:04 UTC"),
+		"obs_daily": obsDaily, "obs_peer_verified": peerOK,
+	}
+	if peerOK {
+		out["obs_served"], out["obs_pending"] = served, pending
+		out["obs_peer_as_of"] = pst.CheckedAt.Format("15:04 UTC")
+		out["obs_peer_served_reported"] = pst.ServedReported
+		out["obs_peer_cells_generation"] = pst.CellsGen
+	}
+	return out, obsKGs
 }
 
 // neCoverageChangeKey — the cheap markers the coverage memo depends on:
@@ -956,10 +968,11 @@ func neCoverageChangeKey() string {
 // something did. Started once from main (server mode only). StatsMemo skips
 // the force while another refresh is already running.
 func neCoverageKeepFresh() {
-	// prime right after start: the first visitor must not pay the first walk
-	// (glyph handlers answer 503 glyph_not_built + retry_after until then,
-	// never block).
+	// right after start: the draft page first (ne_glyph_draft.go), then the
+	// first walk — no visitor pays for it.
+	neDraftPrime()
 	neCoverageStats(true)
+	neDraftDone()
 	lastKey, lastFull := neCoverageChangeKey(), time.Now()
 	for {
 		time.Sleep(neCoverageKeepEvery)
@@ -1007,9 +1020,10 @@ func neCoverageText() string {
 
 // neSpliceCoverage — fills {COVERAGE} and {CONTRIB} in a docs template.
 func neSpliceCoverage(s string) string {
+	late := !neLandingReady() // asked once, first: a walk landing mid-render still leaves a page that fetches the late parts
 	s = strings.ReplaceAll(s, "{COVERAGE}", neCoverageText())
 	s = strings.ReplaceAll(s, "{CONTRIB}", neContribChartHTML())
-	return peerText(strings.ReplaceAll(s, "{GLYPH}", neGlyphHTML())) // after {CONTRIB}: its coverage memo builds the glyph
+	return peerText(strings.ReplaceAll(s, "{GLYPH}", neGlyphHTMLOf(late))) // after {CONTRIB}: its coverage memo builds the glyph
 }
 
 // ── observed-by-peers tracker (daily chart on the landing page) ──────────────
@@ -1389,6 +1403,9 @@ func neContribChartHTML() string {
 	daily, _ := c["daily"].([]neDayStat)
 	ever, _ := c["chunks_ever"].(map[string]int)
 	obsDaily, _ := c["obs_daily"].(map[string]neObsDay)
+	if len(daily) == 0 && !neLandingReady() {
+		return `<p><strong>Declared layer digested by peers</strong> — the daily chart is being counted after a restart and appears here by itself within a minute or two.</p>` + "\n"
+	}
 	if len(daily) == 0 {
 		return `<p><strong>Observed by peers:</strong> no observer report yet — the chart appears with the first <code>POST /contrib/api/v1/ne/{kg}/report</code>.</p>` + "\n"
 	}
