@@ -744,9 +744,19 @@ status still "loading…". Three things made the paint heavy and unbounded; each
   no word = shade, no number = the mode's own strength (`neReliefModes`, one table for page, link and QGIS). Above one half the
   land use steps back (`neReliefFill`, page `rxFade`); veils, marks, roads and trees stay above every mode.
   - *shade*: as before. *ground*: the bare model in grey, contrast set by the view (`rxGain`), so flat land shows its forms.
-  - *traces*: small forms (tracks, banks, ditches, old field edges) = shade minus its mean over 9 m, divided by the spread over
-    36 m (50 / 200 m on the 25 m model, whose tiles stop at z 13 here: smaller ones show their edges). `rxTraces` on the page and `neTraces` on the server are one sum (`TestTracesPage`).
-    A sign, not a finding: it stays grey and names nothing — a colour for "man-made" also lit up ledges in rock.
+  - *traces*: small forms as a **lit surface**, a sheet of its own under the shade (`.ov-col`), made on the page from the peer's numbers in a
+    worker (`rxDo`; without one on the page, one square at a time). To z 13 from `height` (`rxFar`: each form against the ground within 3 px, divided by the roughness
+    within 14 px, plus the same once more at 20 / 40 px so ridges and valleys stand behind it), from z 14 (`RX_TN`) from `traces-1m` (`rxNear`).
+    Light from the north-west, cool hollows, warm light (`rxInk`). Heights carry a 64 px margin from the eight neighbours — without it every square has an
+    edge; a square is painted again when a neighbour arrives. The zoom follows the **screen's** pixels, not CSS pixels (`rxSrc`), within `RM_N` squares.
+    Never make them from the finished shade far out: that gave grey worms without mountains. That older sum (`rxTraces` = `neTraces`, `TestTracesPage`)
+    remains the stand-in without the peer's sets, and is what packs and the QGIS project draw.
+    A sign, not a finding: it names nothing — a colour for "man-made" also lit up ledges in rock.
+  - **A covering mode (`rxCov`, `svg.rel-c`) is ground**: right after `.ov-obs`, under marks, trees, roads, names (`relLift`), from weight .8 (`RX_FULL`, `rel-f`) the
+    land use is hidden, not just covered: a square on its way is page, never a hole with cells in it (far out `rxFade` = 0; a filter's answer stays). Trees multiply over the grey modes only
+    (`rel-n`); over slope / height two colour scales would mix into a third. The tree heights' ground veil is off there.
+  - A new zoom's sheet appears as a whole (`rxSettle`, `RX_HOLD`): going in the old one stays, going out the new one fills in beneath it.
+  - The looks' pictures in the panel: `scripts/ne_relief_looks.py` → `data/ne_relief_looks.webp`.
   - *slope*: six fixed classes (`neSlopeClasses`), *height*: colours stretched to the view, metres in the legend. Both from the
     peer's 25 m heights (`/api/v1/heightfield`; its first and last values stand **on** the box's edges), up to z 10 and when the
     peer is silent from the national grid `data/ground_at.bin.gz` (BEV ALS DTM, CC BY 4.0).

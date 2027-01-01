@@ -428,7 +428,7 @@ function gfVeil(){return hi.on?1:gfFade0()*(typeof rx==='object'&&rx?rxFade():1)
 function gfBack(){return typeof op==='object'&&op&&(view==='obs'||svg.classList.contains('lu-l'))?op.lu:1}
 /* the marks above the profile (claims, change) let a photo or a covering relief through, and stay readable at any weight of it */
 function gfMark(){return hi.on?1:(typeof ot==='object'&&ot&&ot.on?1-ot.op*.4:1)*(typeof rx==='object'&&rx&&rxCov()?1-rxOp()*.35:1)}
-function gfFade0(){return typeof ot==='object'&&ot&&ot.on&&!hi.on?Math.max(.08,1-ot.op*(typeof flt==='object'&&flt&&flt.f?1.1/* a filter's answer stays readable */:1.65)):1}
+function gfFade0(){if(!(typeof ot==='object'&&ot&&ot.on&&!hi.on))return 1;var f=typeof flt==='object'&&flt&&flt.f;return Math.max(f?.08:0,1-ot.op*(f?1.1/* a filter's answer stays readable */:1.65))}
 /* the photo itself: with nothing but a pale page under it half a photo is a washed one, so the same slider runs fuller here */
 function gfPhOp(){return hi.on?ot.op:1-Math.pow(1-ot.op,1.5)}/* the first blend and setVB run while the page's script is still being read */
 function gfOn(){return typeof gf==='object'&&gf&&(rl.on||ot.on||rd.on)}

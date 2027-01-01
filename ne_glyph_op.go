@@ -33,8 +33,8 @@ type neOpRule struct {
 var neOpAuto = map[string][]neOpRule{
 	"photo":   {{"lu>", 0.35}, {"change>|diff>|subsidy>", 0.65}, {"plain+trees>", 0.6}, {"change|diff|subsidy", 0.8}, {"plain", 0.7}, {"", 0.5}},
 	"roads":   {{"cover", 0.55}, {"photo", 0.85}, {"", 0.7}},
-	"relief":  {{"cover+photo>", 0.45}, {"cover+photo", 0.7}, {"cover+change>|cover+diff>|cover+subsidy>|cover+trees>|cover+lu>", 0.6}, {"cover", 0}, {"photo", 0.35}, {"", 0.5}},
-	"trees":   {{"change>|diff>", 0.6}, {"subsidy>", 0.7}, {"photo>", 0.85}, {"", 1}},
+	"relief":  {{"cover+photo>", 0.45}, {"cover+photo", 0.7}, {"cover+lu>", 0.6}, {"cover", 0}, {"photo", 0.35}, {"", 0.5}},
+	"trees":   {{"change>|diff>", 0.6}, {"subsidy>", 0.7}, {"photo>", 0.85}, {"cover+relief>", 0.75}, {"", 1}},
 	"change":  {{"near+photo>", 0.6}, {"near+photo", 0.85}, {"trees>|subsidy>|lu>", 0.8}, {"", 1}},
 	"diff":    {{"photo>|trees>|change>|subsidy>|lu>", 0.75}, {"", 1}},
 	"subsidy": {{"diff>", 0.5}, {"lu>", 0.35}, {"photo>", 0.55}, {"change>|trees>", 0.7}, {"diff", 0.8}, {"", 1}},

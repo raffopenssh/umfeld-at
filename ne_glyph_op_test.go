@@ -26,6 +26,8 @@ func TestGlyphOpAuto(t *testing.T) {
 		"#subsidy;ortho=0":               {0.8, 0.7, 0.5, 0.7, 1},
 		"#relief=slope;ortho=0.8":        {0.8, 0.55, 0.45, 0.85, 0.55},
 		"#ortho=0.8;relief=slope":        {0.8, 0.55, 0.7, 0.85, 0.55},
+		"#trees;relief=slope":            {0.5, 0.55, 0.85, 0.75, 0.55},
+		"#relief=slope;trees;change":     {0.8, 0.55, 0.85, 0.6, 0.7},
 		"#relief=slope:0.4;roads=0.9":    {0.5, 0.9, 0.4, 1, 1},
 		"#trees;trees.op=0.35;subsidy":   {0.8, 0.7, 0.5, 0.35, 1},
 		"#subsidy;subsidy.op=0.45;roads": {0.8, 0.7, 0.5, 0.7, 0.45},
