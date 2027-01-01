@@ -207,6 +207,14 @@ func TestPlaceSubmitterSlips(t *testing.T) {
 	if strings.Contains(fmt.Sprint(x["flags"]), "bracket inside") {
 		t.Errorf("%v", x)
 	}
+	x = send(`{"id":"` + pnA + `","text":"The hut stands at 1,350 m [AZ]. Next to it is a well [BI].",` + src + `}`) // a unit; short names without a digit
+	if f := fmt.Sprint(x["flags"], x["hint"]); strings.Contains(f, "inside") || strings.Contains(f, "no source") {
+		t.Errorf("%v", x)
+	}
+	x = send(`{"id":"` + pnA + `","text":"The hut stands next to a well [sic].",` + src + `}`)
+	if !strings.Contains(fmt.Sprint(x["flags"]), "no source") {
+		t.Errorf("%v", x)
+	}
 	x = send(`{"id":"` + pnA + `","text":"An elm is protected [AZ 7].","evidence":[{"key":"AZ","at":"7","quote":"Ulme auf Parzelle 104"}],` + src + `}`)
 	if x["state"] != "refused" || !strings.Contains(fmt.Sprint(x["error"]), "Parzelle 104") {
 		t.Errorf("%v", x)
