@@ -223,7 +223,7 @@ Every field has a plain sentence in `ne_filter_about.go` (landing page reference
 | `htmax` | m | tallest tree (the `ht` rule before 2026-11-04) | obs `tree_h_max` (virtual field over the `ht` column) |
 | `hrel` / `grow` | % / years | height for the site · typical growing time, not an age (`ne_tree_site.go`) | derived from `ht el sl sl90` |
 | `mix` / `mos` / `sth` | % of usual / ratio / m | height mosaic, its measured ratio, stand height (`docs/ne-height-mosaic.md`) | obs peer, plane `hm` |
-| `bench` / `ditch` / `hollow` / `micro` | % of the cell / % / % / cm | level strips, long narrow hollows, closed hollows, ground roughness (§10) | obs peer, plane `gnd`, only once served |
+| `bench` / `ditch` / `hollow` / `micro` | % of the cell / % / % / cm | level strips, long narrow hollows, low ground without outflow, ground roughness (§10) | obs peer, plane `gnd`, only once served |
 | `tn` | count | tree apices in the cell | obs `tree_n` |
 | `canopy` | % | crown cover | obs `crown_frac` |
 | `hc` ★ | m | canopy p90 | obs peer `canopy_h_p90` |
@@ -865,6 +865,10 @@ look (old ways, terraces, ditches, pits), never proof.
 - **Cache key** `~g<hash>` is a hash of the sampled values, not of the peer's tag: a build that changes nothing
   turns no picture over. A block missing or of the peer's previous generation = `hmLate`, key prefix `~c`, never kept
   as final.
+- **`hollow` is not "pit".** Peer's figures (2027-01-01): 14.9 % of the Marchfeld cells are above 0, 8.4 % above 50,
+  but 0.5 % / 0.0 % in the Graz hills and at Johnsbach. In three 3 × 3 km windows 48–73 % of the area goes away when
+  narrow banks are removed: old river arms and fields behind roads. A higher limit does not help (87 % of the area lies
+  in cells above 50). Hence the label; never offer it as a finder of pits in plains.
 - **Open:** presets, plain words and default limits wait until real values were looked at (Marchfeld, Graz,
   Johnsbach); then the line in the cell card and the QGIS column.
 

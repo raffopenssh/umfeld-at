@@ -2,7 +2,7 @@
 //
 //	bench   % of the cell on level strips in steep ground (tracks, terraces)
 //	ditch   % of the cell in long narrow hollows (ditches, sunken ways)
-//	hollow  % of the cell in closed hollows
+//	hollow  % of the cell in low ground without outflow (closed hollows; in plains mostly NOT pits)
 //	micro   roughness of the ground within 9 m, cm
 //
 // The observed-layer peer measures them from the 1 m terrain model, per res-12 cell. Like the height
@@ -51,7 +51,7 @@ const (
 var neGndFields = []neFiltField{
 	{ID: "bench", Label: "level strips in steep ground", Kind: nfNum, Unit: "%", Plane: "gnd", Dtype: "u16", Scale: 0.1, Nodata: neGndUnk, Min: 0, Max: 100, Source: neGndSrc + "strips 2.5–12 m wide under 10° where the surroundings are over 15°", Group: "terrain"},
 	{ID: "ditch", Label: "long narrow hollows", Kind: nfNum, Unit: "%", Plane: "gnd", Dtype: "u16", Scale: 0.1, Nodata: neGndUnk, Min: 0, Max: 100, Source: neGndSrc + "at least 0.3 m deep and 25 m long, at most 8 m wide", Group: "terrain"},
-	{ID: "hollow", Label: "closed hollows", Kind: nfNum, Unit: "%", Plane: "gnd", Dtype: "u16", Scale: 0.1, Nodata: neGndUnk, Min: 0, Max: 100, Source: neGndSrc + "the part of a closed hollow that is at least 0.3 m deep", Group: "terrain"},
+	{ID: "hollow", Label: "low ground without outflow", Kind: nfNum, Unit: "%", Plane: "gnd", Dtype: "u16", Scale: 0.1, Nodata: neGndUnk, Min: 0, Max: 100, Source: neGndSrc + "the part of a closed hollow that is at least 0.3 m deep", Group: "terrain"},
 	{ID: "micro", Label: "ground roughness", Kind: nfNum, Unit: "cm", Plane: "gnd", Dtype: "u16", Scale: 0.1, Nodata: neGndUnk, Min: 0, Max: 500, Source: neGndSrc + "RMS of the height against its mean within 9 m", Group: "terrain"},
 }
 

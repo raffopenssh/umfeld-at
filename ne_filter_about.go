@@ -27,7 +27,7 @@ var neFiltAbout = map[string]string{
 	"grow":   "Years an ordinary stand needs for this height at this altitude and slope. Not the age of the trees.",
 	"bench":  "Share of the cell on level strips in steep ground: tracks, terraces, old ways. A hint where to look, not proof.",
 	"ditch":  "Share of the cell in long narrow hollows: ditches, sunken ways, gullies. A hint where to look, not proof.",
-	"hollow": "Share of the cell in closed hollows at least 0.3 m deep: pits, sinkholes, but also fields behind a road bank.",
+	"hollow": "Share of the cell in low ground without outflow, at least 0.3 m deep. In plains mostly old river arms and fields cut off by a road bank, also gravel pits and ponds; rare in hills and mountains. Not a sign of a pit by itself.",
 	"micro":  "How rough the bare ground is within 9 m: low = smoothed or ploughed, high = boulders, root plates, old diggings.",
 	"mix":    "Do tall and short trees stand side by side? 100 = usual for that altitude and stand height, below = neighbours alike, above = neighbours mixed. Structure, not age.",
 	"mos":    "The measured figure behind mix: near 0 neighbours are equally tall, near 1 as different as any two trees of the stand.",
