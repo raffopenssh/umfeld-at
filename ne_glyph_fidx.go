@@ -3,7 +3,7 @@
 // a client (or /api/v1/ne/filter) evaluates any AND/OR expression locally.
 // docs/ne-filter.md §3.
 //
-//	GET /api/v1/ne/glyph/fidx?i=&j=[&p=core|ext|all][&e=<state>]   application/vnd.ne-fidx
+//	GET /api/v1/ne/glyph/fidx?i=&j=[&p=core|ext|th|hm|gnd|all][&e=<state>]   application/vnd.ne-fidx
 //
 // Layout (NFX1, little endian):
 //
@@ -183,6 +183,7 @@ type neFidxBin struct {
 	rk    atomic.Pointer[neRisk] // risk(): the height rule laid over this bin
 	samp  *neSamp                // a view of the national sample (asBin): its height rule applies
 	hm    *neHMCols              // the height mosaic's columns, laid on first use
+	gnd   *neGndCols             // ground columns laid over the bin (ne_ground.go); hmNow applies to them too
 	hmNow bool                   // a map tile: take the mosaic cells at hand, never wait for the peer under the render gate
 	noTH  bool                   // built from the prebuilt peer set while the lists are owed (never encoded; neFidxGet files it under the list-less state)
 	idx   map[uint32]int32       // (i<<16|j) → k, built lazily
@@ -197,6 +198,15 @@ func (b *neFidxBin) col(id string) []byte {
 			return b.hmLay(0).col(i)
 		}
 		return b.hmLay(neHMCellWait).col(i)
+	}
+	if i := neGndIdx(id); i >= 0 {
+		if b.samp != nil {
+			return b.samp.gndLay().col(i)
+		}
+		if b.hmNow {
+			return b.gndLay(0).col(i)
+		}
+		return b.gndLay(neHMCellWait).col(i)
 	}
 	return b.Cols[id]
 }
@@ -2173,6 +2183,15 @@ func neFidxBlockParse(body []byte, ep string, bi, bj int) (map[string]*neFidxSrt
 // neFidxSrtmParse — one NEX1 body (header JSON with columns[], ids as u64
 // deltas, then planar columns) → rows sorted by id. nil when malformed.
 func neFidxSrtmParse(body []byte, ep string) *neFidxSrtm {
+	return neFidxSrtmParse2(body, ep, neFidxSrtmEpochStore)
+}
+
+// neFidxSrtmParseQuiet — the same without touching the index's epoch (columns that are no part of the index).
+func neFidxSrtmParseQuiet(body []byte) *neFidxSrtm {
+	return neFidxSrtmParse2(body, "", func(string) {})
+}
+
+func neFidxSrtmParse2(body []byte, ep string, epoch func(string)) *neFidxSrtm {
 	if len(body) < 8 || string(body[:4]) != "NEX1" {
 		return nil
 	}
@@ -2198,7 +2217,7 @@ func neFidxSrtmParse(body []byte, ep string) *neFidxSrtm {
 	if ep == "" {
 		ep = hdr.Epoch
 	}
-	neFidxSrtmEpochStore(ep)
+	epoch(ep)
 	out := &neFidxSrtm{epoch: ep, cols: map[string][]byte{}}
 	o := 8 + hl
 	for _, c := range hdr.Columns {
@@ -2288,7 +2307,7 @@ func neFidxSrtmParse(body []byte, ep string) *neFidxSrtm {
 
 // ── handler ──────────────────────────────────────────────────────────────────
 
-// handleNEGlyphFidx — GET /api/v1/ne/glyph/fidx?i=&j=[&p=core|ext|all][&e=]
+// handleNEGlyphFidx — GET /api/v1/ne/glyph/fidx?i=&j=[&p=core|ext|th|hm|gnd|all][&e=]
 func handleNEGlyphFidx(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	i, e1 := strconv.Atoi(q.Get("i"))
@@ -2301,8 +2320,8 @@ func handleNEGlyphFidx(w http.ResponseWriter, r *http.Request) {
 	if plane == "" {
 		plane = "core"
 	}
-	if plane != "core" && plane != "ext" && plane != "th" && plane != "hm" && plane != "all" {
-		apiError(w, "p=core|ext|th|hm|all", 400)
+	if plane != "core" && plane != "ext" && plane != "th" && plane != "hm" && plane != "gnd" && plane != "all" {
+		apiError(w, "p=core|ext|th|hm|gnd|all", 400)
 		return
 	}
 	if bw, bs, be, bn := neFidxBox(i, j); be < 9.4 || bw > 17.3 || bn < 46.3 || bs > 49.1 {
@@ -2317,6 +2336,10 @@ func handleNEGlyphFidx(w http.ResponseWriter, r *http.Request) {
 	}
 	if plane == "hm" {
 		neHMServePlane(w, r, full, st)
+		return
+	}
+	if plane == "gnd" {
+		neGndServePlane(w, r, full, st)
 		return
 	}
 	etag := `"` + st + "-" + plane + `"`

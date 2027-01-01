@@ -105,8 +105,8 @@ func neLayerPicFlt(z, x, y int, expr *neFiltExpr) (body []byte, keep bool, err e
 	}
 	mg := 12 * k // a rim so holes and feather of the neighbour tile's cells reach in: no seam
 	g := neGlyphTileGeom{lod: neGlyphLOD{deg: 0.1, px: px}, x0: x0 - float64(mg)/px, y0: y0 - float64(mg)/px, pw: pw + 2*mg, ph: ph + 2*mg}
-	if neFiltNeedsHM(expr) {
-		neHMWarm(w, s, e, n, 8*time.Second)
+	if neFiltNeedsLay(expr) {
+		neLayWarm(expr, w, s, e, n, 8*time.Second)
 	}
 	select {
 	case neLayerSem <- struct{}{}:

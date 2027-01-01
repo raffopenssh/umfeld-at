@@ -1269,9 +1269,9 @@ func handleNEGlyphTile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if view == "flt" && neFiltNeedsHM(fltExpr) { // the mosaic cells of the box, asked for before the gate — never under it
+	if view == "flt" && neFiltNeedsLay(fltExpr) { // the mosaic cells of the box, asked for before the gate — never under it
 		tw, ts, te, tn := neGlyphTileBox(L, i, j)
-		neHMWarm(tw, ts, te, tn, neTrsFirstWait)
+		neLayWarm(fltExpr, tw, ts, te, tn, neTrsFirstWait)
 	}
 	// render gate: at most NumCPU tiles render at once, the rest wait in request
 	// order (channel waiters are FIFO). The page asks centre-first, so the

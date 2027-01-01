@@ -146,6 +146,11 @@ func neFiltCatalogue() []neFiltField {
 	for _, f := range neFiltVirtual {
 		out = append(out, *neFiltByID[f.ID])
 	}
+	for _, f := range neGndFields { // named only once the peer serves them (ne_ground.go)
+		if neGndLive(f.ID) {
+			out = append(out, *neFiltByID[f.ID])
+		}
+	}
 	return out
 }
 
@@ -175,6 +180,10 @@ var neFiltByID = func() map[string]*neFiltField {
 		neFiltVirtual[i].About = neFiltAbout[neFiltVirtual[i].ID]
 		m[neFiltVirtual[i].ID] = &neFiltVirtual[i]
 	}
+	for i := range neGndFields {
+		neGndFields[i].About = neFiltAbout[neGndFields[i].ID]
+		m[neGndFields[i].ID] = &neGndFields[i]
+	}
 	return m
 }()
 
@@ -198,9 +207,9 @@ var neFiltAspectAlias = map[string]string{
 }
 
 // neFiltUnits — unit suffixes a value may carry (`20 m`, `15°`, `15 %`), mapped to the catalogue's unit strings.
-var neFiltUnits = map[string]string{"m": "m", "meter": "m", "meters": "m", "metres": "m", "°": "°", "deg": "°", "degree": "°", "degrees": "°", "%": "%", "percent": "%", "pct": "%", "cell": "cells", "cells": "cells", "year": "year", "years": "year", "yr": "year"}
+var neFiltUnits = map[string]string{"m": "m", "meter": "m", "meters": "m", "metres": "m", "°": "°", "deg": "°", "degree": "°", "degrees": "°", "cm": "cm", "%": "%", "percent": "%", "pct": "%", "cell": "cells", "cells": "cells", "year": "year", "years": "year", "yr": "year"}
 
-const neFiltValRe = `(-?\d+(?:\.\d+)?)\s*((?:m|meters?|metres?|deg|degrees?|percent|pct|cells?|years?|yr)\b|°|%)?`
+const neFiltValRe = `(-?\d+(?:\.\d+)?)\s*((?:cm|m|meters?|metres?|deg|degrees?|percent|pct|cells?|years?|yr)\b|°|%)?`
 
 var (
 	neFiltReHead    = regexp.MustCompile(`^([a-z][a-z0-9]*)(.*)$`)
@@ -231,7 +240,7 @@ func neFiltNorm(t string) string {
 	if a, ok := neFiltAlias[f]; ok {
 		f = a
 	}
-	fd := neFiltByID[f]
+	fd := neFiltFieldOf(f)
 	if fd == nil || f == "k" || rest == "" {
 		return t
 	}
@@ -373,7 +382,7 @@ func neFiltIncompleteOf(t string) *neFiltIncomplete {
 	if a, ok := neFiltAlias[f]; ok {
 		f = a
 	}
-	fd := neFiltByID[f]
+	fd := neFiltFieldOf(f)
 	if fd == nil || f == "k" {
 		return nil
 	}
@@ -620,7 +629,7 @@ func neFiltParseTerm(t string) (neFiltTerm, bool) {
 		term.Lo = v
 		return term, true
 	}
-	fd := neFiltByID[f]
+	fd := neFiltFieldOf(f)
 	if fd == nil {
 		return term, false
 	}

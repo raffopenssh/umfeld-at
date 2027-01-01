@@ -321,6 +321,15 @@ func neWhereVals(b *neFidxBin, k int, only map[string]bool) map[string]interface
 		}
 		out[fd.ID] = map[string]interface{}{"v": v, "raw": raw, "unit": fd.Unit, "src": fd.Source}
 	}
+	for i := range neGndFields {
+		fd := &neGndFields[i]
+		if !neGndLive(fd.ID) || (only != nil && !only[fd.ID]) {
+			continue
+		}
+		if v, raw, held := neWhereFieldVal(fd, b, k); held {
+			out[fd.ID] = map[string]interface{}{"v": v, "raw": raw, "unit": fd.Unit, "src": fd.Source}
+		}
+	}
 	if b.TH != nil && len(b.TH.Off) == b.N+1 && (only == nil || only["ht"]) {
 		a, e := b.TH.Off[k], b.TH.Off[k+1]
 		l := make([]float64, 0, e-a)

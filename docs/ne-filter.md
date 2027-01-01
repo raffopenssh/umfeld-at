@@ -223,6 +223,7 @@ Every field has a plain sentence in `ne_filter_about.go` (landing page reference
 | `htmax` | m | tallest tree (the `ht` rule before 2026-11-04) | obs `tree_h_max` (virtual field over the `ht` column) |
 | `hrel` / `grow` | % / years | height for the site · typical growing time, not an age (`ne_tree_site.go`) | derived from `ht el sl sl90` |
 | `mix` / `mos` / `sth` | % of usual / ratio / m | height mosaic, its measured ratio, stand height (`docs/ne-height-mosaic.md`) | obs peer, plane `hm` |
+| `bench` / `ditch` / `hollow` / `micro` | % of the cell / % / % / cm | level strips, long narrow hollows, closed hollows, ground roughness (§10) | obs peer, plane `gnd`, only once served |
 | `tn` | count | tree apices in the cell | obs `tree_n` |
 | `canopy` | % | crown cover | obs `crown_frac` |
 | `hc` ★ | m | canopy p90 | obs peer `canopy_h_p90` |
@@ -841,6 +842,31 @@ in-window apices sat on a veiled cell with the matching one 9–16 m away, and v
 The Worker's point test (`evalPts`) now answers **3** = own cell veiled, a matching cell centre within 1.6
 circumradii (`matchNear`); `apKeep` keeps a 3 when a height window is active (the tree's own height is in it) and
 drops it otherwise. Counts and the veil are untouched (they read the lists).
+
+## 10. What the ground shows — `bench` `ditch` `hollow` `micro` (`ne_ground.go`, 2027-01-01)
+
+Four columns the observed-layer peer measures per res-12 cell from the 1 m terrain model. They are hints where to
+look (old ways, terraces, ditches, pits), never proof.
+
+| field | peer column | measured |
+|---|---|---|
+| `bench` | `bench_pct` | % of the cell on level strips 2.5–12 m wide, own slope < 10°, surroundings > 15° |
+| `ditch` | `ditch_pct` | % in hollows ≥ 0.3 m deep, ≤ 8 m wide, ≥ 25 m long |
+| `hollow` | `hollow_pct` | % in closed hollows, only the part ≥ 0.3 m deep |
+| `micro` | `micro_cm` | RMS of the height against its mean within 9 m, cm |
+
+- **They switch themselves on.** `neGndLoop` reads the peer's `/cells/dict` every hour. Once a column is listed, its
+  unit string can be read (`neGndCodeOf`) and the national sample carries it with sane values, the field enters
+  `/filter/fields` and the parser. Until then the name is unknown, like any typo. Why a field is off:
+  `debug/inflight` → `ne_ground.fields` / `.state`. The catalogue is cached for an hour by browsers.
+- **Laid over, never stored** in the index bins or `samp.bin` (like the height mosaic): `neFidxBin.gndLay` reads the
+  peer's 0.1° blocks (RAM 48 MB, disk in `data/ne_tiles/`), `neSamp.gndLay` joins `data/ne_mvt/samp_gnd.src` by id.
+  Our own coding is u16 × 0.1. The page's Worker fetches plane `p=gnd` (503 + Retry-After while a block is coming).
+- **Cache key** `~g<hash>` is a hash of the sampled values, not of the peer's tag: a build that changes nothing
+  turns no picture over. A block missing or of the peer's previous generation = `hmLate`, key prefix `~c`, never kept
+  as final.
+- **Open:** presets, plain words and default limits wait until real values were looked at (Marchfeld, Graz,
+  Johnsbach); then the line in the cell card and the QGIS column.
 
 ## 12. The veil near full zoom — vector tile, supersampled picture, two-layer ring (2026-11-04)
 

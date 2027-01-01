@@ -127,6 +127,9 @@ func (s *neSamp) col(id string) []byte {
 	if i := neHMFieldIdx(id); i >= 0 {
 		return s.hmLay().col(i)
 	}
+	if i := neGndIdx(id); i >= 0 {
+		return s.gndLay().col(i)
+	}
 	return s.cols[id]
 }
 func (s *neSamp) n() int          { return s.Hdr.N }

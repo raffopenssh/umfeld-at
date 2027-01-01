@@ -59,30 +59,40 @@ func neFiltNeedsHM(e *neFiltExpr) bool {
 	return false
 }
 
-// hmKey — the part of a cache key an expression owes to the mosaic ("" when it does not read it) and to the
-// distance-class rule (bucketKey).
-func (e *neFiltExpr) hmKey() string {
+// layKey — the generations of what is laid over the bins for this expression.
+func (e *neFiltExpr) layKey() string {
+	k := ""
 	if neFiltNeedsHM(e) {
-		return neHMKey() + e.bucketKey()
+		k = neHMKey()
 	}
-	return e.bucketKey()
+	if neFiltNeedsGnd(e) {
+		k += neGndKey()
+	}
+	return k
 }
 
+// hmKey — the part of a cache key an expression owes to the columns laid over the bins: the mosaic and the ground
+// columns ("" when it reads neither), and to the distance-class rule (bucketKey).
+func (e *neFiltExpr) hmKey() string { return e.layKey() + e.bucketKey() }
+
 // hmKeyIn — hmKey for an answer over a lon/lat box that is kept: asks for the box's blocks first and waits up to
-// `wait`. One still missing = the answer rests partly on res-10 values, so it is filed apart from the final one.
+// `wait`. One still missing = the answer is not the final one (the mosaic stands on res-10 values, the ground
+// columns read as unknown), so it is filed apart from it.
 func (e *neFiltExpr) hmKeyIn(box [4]float64, wait time.Duration) string {
-	if !neFiltNeedsHM(e) {
+	if !neFiltNeedsLay(e) {
 		return e.bucketKey()
 	}
 	const pad = 0.002 // a cell at the edge may have its hexagon next door
-	if neHMWarm(box[0]-pad, box[1]-pad, box[2]+pad, box[3]+pad, wait) {
-		return neHMKey() + e.bucketKey()
+	if neLayWarm(e, box[0]-pad, box[1]-pad, box[2]+pad, box[3]+pad, wait) {
+		return e.hmKey()
 	}
-	return "~c" + neHMKey() + e.bucketKey()
+	return "~c" + e.hmKey()
 }
 
-// hmLate — the mask just read from this bin used res-10 values for want of a block (a figure must say so).
-func (b *neFidxBin) hmLate() bool { return b != nil && b.hm != nil && b.hm.late }
+// hmLate — the mask just read from this bin did without a block of the peer (a figure must say so).
+func (b *neFidxBin) hmLate() bool {
+	return b != nil && (b.hm != nil && b.hm.late || b.gnd != nil && b.gnd.late)
+}
 
 // neHMCols — the three columns over n cells, one allocation: mix n×u16, mos n×u8, sth n×u8.
 type neHMCols struct {

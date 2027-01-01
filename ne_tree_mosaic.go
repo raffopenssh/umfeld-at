@@ -924,6 +924,10 @@ func neHMDiskKey(bi, bj int, t *neHMNat) string {
 }
 
 func neHMDiskPut(t *neHMNat, bi, bj int, body []byte) {
+	neHMDiskPutBody(neHMDiskKey(bi, bj, t), body)
+}
+
+func neHMDiskPutBody(key string, body []byte) {
 	neGlyphTileDiskInit()
 	if !neGlyphTileDiskOn {
 		return
@@ -935,17 +939,30 @@ func neHMDiskPut(t *neHMNat, bi, bj int, body []byte) {
 	_ = gw.Close()
 	neHMWire.Add(int64(z.Len()))
 	select {
-	case neGlyphTileDiskQ <- [2]string{neGlyphTileHash(neHMDiskKey(bi, bj, t)), z.String()}:
+	case neGlyphTileDiskQ <- [2]string{neGlyphTileHash(key), z.String()}:
 	default:
 	}
 }
 
 func neHMDiskGet(t *neHMNat, bi, bj int) *neHMBlock {
+	body := neHMDiskGetBody(neHMDiskKey(bi, bj, t))
+	if body == nil {
+		return nil
+	}
+	b, err := neHMBuild(body, t)
+	if err != nil {
+		return nil
+	}
+	neHMDiskHit.Add(1)
+	return b
+}
+
+func neHMDiskGetBody(key string) []byte {
 	neGlyphTileDiskInit()
 	if !neGlyphTileDiskOn {
 		return nil
 	}
-	p := neGlyphTileDiskPath(neGlyphTileHash(neHMDiskKey(bi, bj, t)))
+	p := neGlyphTileDiskPath(neGlyphTileHash(key))
 	d, err := os.ReadFile(p)
 	if err != nil || len(d) < 8 || string(d[:4]) != neGlyphTileDiskVer || string(d[4:8]) != "HMB1" {
 		return nil
@@ -954,20 +971,15 @@ func neHMDiskGet(t *neHMNat, bi, bj int) *neHMBlock {
 	if err != nil {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(gr, 16<<20))
+	body, err := io.ReadAll(io.LimitReader(gr, 64<<20))
 	if err != nil {
 		return nil
 	}
-	b, err := neHMBuild(body, t)
-	if err != nil {
-		return nil
-	}
-	neHMDiskHit.Add(1)
 	if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
 		now := time.Now()
 		_ = os.Chtimes(p, now, now) // mtime = last use, for the sweep
 	}
-	return b
+	return body
 }
 
 func neHMBlockOf(lon, lat float64) [2]int {

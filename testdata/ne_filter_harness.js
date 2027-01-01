@@ -32,6 +32,11 @@ if (job.hm) { // the height mosaic's columns arrive as a plane of their own and 
   const t = h.decode(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   for (const c in t.cols) bin.cols[c] = t.cols[c];
 }
+if (job.gnd) { // the ground columns, the same way
+  const buf = Buffer.from(job.gnd, 'base64');
+  const t = h.decode(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  for (const c in t.cols) bin.cols[c] = t.cols[c];
+}
 for (const f of job.exprs) {
   const e = h.parse(f);
   out.exprs.push({ canon: h.canonical(e), words: h.words(e), ignored: e.ignored, incomplete: e.incomplete, ext: h.needsExt(e) });

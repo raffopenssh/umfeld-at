@@ -227,8 +227,8 @@ func neGlyphFltOwed(g *neGlyphTileGeom, w, s, e, n float64, expr *neFiltExpr) (p
 	bj0, bj1 := int(math.Floor((s-ring)/neFidxBinDeg+1e-9)), int(math.Floor((n+ring)/neFidxBinDeg-1e-9))
 	stamp := time.Now().UnixNano()
 	_, _, lists := neFiltApexRange(expr)
-	if neFiltNeedsHM(expr) && !neHMWarm(w-ring, s-ring, e+ring, n+ring, neTrsFirstWait) {
-		late++ // mosaic cells still on their way: the picture stands on the res-10 values meanwhile
+	if neFiltNeedsLay(expr) && !neLayWarm(expr, w-ring, s-ring, e+ring, n+ring, neTrsFirstWait) {
+		late++ // mosaic or ground cells still on their way: the picture stands on coarser values meanwhile
 	}
 	for bi := bi0; bi <= bi1; bi++ {
 		for bj := bj0; bj <= bj1; bj++ {
