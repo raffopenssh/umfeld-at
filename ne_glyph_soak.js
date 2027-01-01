@@ -586,8 +586,8 @@ export async function pack(hash, o) {
   const base = location.hash.replace(/;at=[^;]*/, '').replace(/;to=[^;]*/, ''), xy = G.xy(lon, lat), at = z => ';at=' + xy[0].toFixed(0) + ',' + xy[1].toFixed(0) + ',' + z;
   const look = async (k) => { s = await settle(300); want(P + 'offline ' + k + ': left=0, no picture failed', s.left === 0 && stuck(s).length === 0, { left: s.left, stuck: stuck(s) }); want(P + 'offline ' + k + ': no busy button', busy().length === 0, busy());
     /* whole: no point of the view without a shown picture (declared at any level, photo and relief when on), and nothing asked that can only fail */
-    const o = G.offline(), g = o.gaps; o.missed.forEach(u => { if (/glyph\/tile\?|\.jpeg|\.png|\/trees\/bbox/.test(u)) asked[u] = k; });
-    want(P + 'offline ' + k + ': the view is whole (picture, photo, relief)', !!g && g.pic === 0 && g.photo === 0 && g.relief === 0, { gaps: g, z: s.z, lod: s.lod, underMiss: s.mem && s.mem.underMiss }); };
+    const o = G.offline(), g = o.gaps; o.missed.forEach(u => { if (/glyph\/tile\?|\.jpeg|\.png|\.avif|\.webp|\/trees\/bbox/.test(u)) asked[u] = k; });
+    want(P + 'offline ' + k + ': the view is whole (picture, photo, relief)', !!g && g.pic === 0 && g.photo === 0 && g.relief === 0 && !g.ground, { gaps: g, z: s.z, lod: s.lod, underMiss: s.mem && s.mem.underMiss }); };
   G.ortho(true); await sleep(200);
   /* from street level out to the last zoom of the near levels (112 = just inside HI_LOD0): past the area the coarser level stands in */
   for (const z of [4000, 1500, 600, 300, 150, 112]) { await cap(G.go(base + at(z)), 6000); await look('z=' + z); }
@@ -595,7 +595,9 @@ export async function pack(hash, o) {
   await cap(G.go(base + at(2500)), 6000); await settle(200);
   G.view('obs'); await look('observed'); G.view(''); await look('declared');
   G.change(true); await look('change'); G.change(false);
-  G.relief(true); await look('relief'); G.relief(false);
+  /* the relief's looks: each has its own squares at the peer */
+  if (G.offline().all) for (const m of ['shade', 'ground', 'traces', 'slope', 'height']) for (const z of [300, 2500]) { await cap(G.go(base + at(z)), 6000); G.relief(true, m); await look('relief ' + m + ' z=' + z); }
+  G.relief(true, 'shade'); await look('relief'); G.relief(false);
   G.roads(true); await look('roads'); G.roads(false);
   G.ortho(false); await look('photo off'); G.ortho(true); await look('photo on');
   /* a walk of 240 m to the north-east, turning: follow + tree in sight from the pack */
