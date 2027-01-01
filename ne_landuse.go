@@ -95,7 +95,8 @@ func (u neLUU8s) MarshalJSON() ([]byte, error) {
 type neLUItem struct {
 	ID         string     `json:"id"`
 	Digest     string     `json:"digest"`
-	Matter     string     `json:"matter"`
+	Matter     string     `json:"matter"` // may move to an older id with a new digest: nothing is kept under it
+	Gkz        string     `json:"gkz,omitempty"`
 	Phase      string     `json:"phase,omitempty"`
 	Change     string     `json:"change,omitempty"`
 	Title      string     `json:"title_plain,omitempty"` // only the plain one: `title` may name a plot or an address
@@ -122,6 +123,7 @@ type neLUItem struct {
 	Sites      []neLUSite `json:"sites,omitempty"`
 
 	live bool // not stored: asked for with this request (ne_landuse_live.go)
+	lead bool // the paper to show of its matter; told by the lookup only, so never stored
 }
 
 type neLUIdem struct {
@@ -381,7 +383,7 @@ func (s *neLUStoreT) apply(raw []json.RawMessage) (*neLUAnswer, []string, error)
 		case o.it == nil:
 			del[id] = true
 			out.Retracted = append(out.Retracted, id)
-		case have != nil && have.Digest == o.it.Digest:
+		case have != nil && have.Digest == o.it.Digest && (have.Gkz != "" || o.it.Gkz == ""): // stored before gkz was kept: once more
 			out.Unchanged = append(out.Unchanged, id)
 		default:
 			put[id] = o.it
@@ -634,12 +636,15 @@ func neLUParseItem(raw []byte, signed bool) (id string, it *neLUItem, del bool, 
 	if signed && (d == "" || neLUDigest(m) != d) {
 		return id, nil, false, "digest"
 	}
-	it = &neLUItem{ID: id, Digest: d, Matter: str("matter", 80), Phase: str("phase", 40), Change: str("change", 40), Title: str("title_plain", 600), Link: str("link", 400),
+	it = &neLUItem{ID: id, Digest: d, Matter: str("matter", 80), Gkz: str("gkz", 5), Phase: str("phase", 40), Change: str("change", 40), Title: str("title_plain", 600), Link: str("link", 400),
 		Scale: str("scale", 40), Category: str("category", 60), ObjectType: str("object_type", 60), Stage: str("stage", 60), ZoneFrom: str("zone_from", 120), ZoneTo: str("zone_to", 120),
 		FromClass: str("zone_from_class", 40), ToClass: str("zone_to_class", 40),
 		Precision: str("precision", 40), Date: str("date", 40), DocDate: str("doc_date", 40), PostedFrom: str("posted_from", 40), FirstSeen: str("first_seen", 40),
 		HearingAt: str("hearing_at", 40), Deadline: str("deadline", 40)}
 	it.Truncated, _ = m["truncated"].(bool)
+	if !signed {
+		it.lead, _ = m["lead"].(bool)
+	}
 	if it.Matter == "" {
 		it.Matter = id // version 2: every item for itself
 	}

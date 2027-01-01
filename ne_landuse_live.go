@@ -237,9 +237,7 @@ func neLULiveGet(ctx context.Context, a *neLULiveAns, u, token, door, pseud stri
 	if door != "" {
 		req.Header.Set("X-Exedev-Authorization", "Bearer "+door)
 	}
-	if pseud != "" {
-		req.Header.Set("X-Reporter-Account", pseud)
-	}
+	req.Header.Set("X-Reporter-Account", pseud) // always, empty when no account is known: without it the call is the owner's
 	resp, err := neLULiveClient.Do(req)
 	if err != nil {
 		var ue *url.Error
@@ -288,20 +286,33 @@ func neLULiveGet(ctx context.Context, a *neLULiveAns, u, token, door, pseud stri
 	return 0, nil
 }
 
-// neLULiveJoin — stored items win over a live one of the same id.
+// neLULiveJoin — stored items win over a live one of the same id, but how papers belong
+// together is told by the live one: `lead` is never pushed, and a push may be behind a merge
+// of two matters or a hearing called off. On a copy: what is stored stays as it was sent.
 func neLULiveJoin(items []*neLUItem, a *neLULiveAns) []*neLUItem {
 	if a == nil || len(a.items) == 0 {
 		return items
 	}
-	have := make(map[string]bool, len(items)+len(a.items))
-	for _, it := range items {
-		have[it.ID] = true
+	have := make(map[string]int, len(items)+len(a.items))
+	for i, it := range items {
+		have[it.ID] = i
 	}
 	for _, it := range a.items {
-		if !have[it.ID] {
-			have[it.ID] = true
+		i, ok := have[it.ID]
+		if !ok {
+			have[it.ID] = len(items)
 			items = append(items, it)
+			continue
 		}
+		if items[i].live {
+			continue // twice in the answer
+		}
+		c := *items[i]
+		c.lead, c.HearingAt = it.lead, it.HearingAt
+		if it.Matter != it.ID { // else none was given
+			c.Matter = it.Matter
+		}
+		items[i] = &c
 	}
 	a.N = 0
 	for _, it := range items {

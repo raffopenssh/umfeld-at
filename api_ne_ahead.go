@@ -6,6 +6,9 @@ package main
 // yet. PRIVATE tier, and /contrib for the named readers (neLUReader), only while
 // ne_landuse.go is switched on; else the 404 of an unknown path. One row per matter (its documents share `matter`).
 //
+//   - Which papers are one matter is the sender's word alone, across Gemeinden too: the
+//     board is never part of the key. title and link are of the paper to show (shown);
+//     phase, change and the other codes are of the latest one.
 //   - Place: a site sent as exact is a point in a plot; the plot is read from the live
 //     cadastre tiles (ne_landuse_place.go) and joined by its cells. Distance runs from them, not from the item's one point. The rest is listed as place_not_exact,
 //     with the distance of its point.
@@ -30,8 +33,9 @@ package main
 //     not_compared  the register was not read on two different days at half of the cells
 //                that count (ne_landuse_read.go): a change could not show
 //     waiting    the rest
-//   - hearing_at and deadline: of the latest document with one ahead, else the latest that
-//     has one. next = the hearing if it is ahead, else the deadline: that is mostly the day before.
+//   - hearing_at: the latest of all documents, also when the one shown has none: a hearing
+//     moved or called off comes without its date. deadline: of the latest document with one
+//     ahead, else the latest that has one. next = the hearing if it is ahead, else the deadline: that is mostly the day before.
 //   - one register change (touching cells first seen the same day), several matters: the one
 //     with the fewest plots, then the earliest paper, keeps it. The others carry
 //     same_change_as, are counted in same_change_n and not in by_state.arrived.
@@ -47,6 +51,7 @@ package main
 // of an item in it. A deleted item is gone with the next request.
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"net/http"
@@ -416,7 +421,9 @@ func neAheadMatters(items []*neLUItem, today uint32) []*neAheadMatter {
 					*was = s
 				}
 			}
-			later(&m.hear, it.HearingAt)
+			if a, b := neAheadDay(it.HearingAt), neAheadDay(m.hear); a > b || a > 0 && a == b && it.HearingAt > m.hear {
+				m.hear = it.HearingAt
+			}
 			later(&m.dead, it.Deadline)
 			m.cut = m.cut || it.Truncated
 			for i := range it.Sites {
@@ -440,6 +447,25 @@ func neAheadMatters(items []*neLUItem, today uint32) []*neAheadMatter {
 		out = append(out, m)
 	}
 	return out
+}
+
+// shown — the paper whose title and link stand for the matter: the sender's lead; without
+// one a pushed paper on the board of the Gemeinde it lies in, then the earliest posted,
+// then the smallest id. Chosen per request, so another one follows a removed paper.
+func (m *neAheadMatter) shown() *neLUItem {
+	rank := func(it *neLUItem) int {
+		switch {
+		case it.lead:
+			return 0
+		case it.Gkz != "" && it.Gkz == it.ID[:5]:
+			return 1
+		}
+		return 2
+	}
+	posted := func(it *neLUItem) uint32 { return neAheadDay(it.PostedFrom) - 1 } // none = the last
+	return slices.MinFunc(m.items, func(a, b *neLUItem) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(posted(a), posted(b)), cmp.Compare(a.ID, b.ID))
+	})
 }
 
 // neAheadReach — how far a plot may reach from its point: three times the side of a square.
@@ -865,12 +891,16 @@ func neAheadSaid(s string) interface{} {
 }
 
 func (m *neAheadMatter) head() map[string]interface{} {
-	r := m.rep
+	r, show := m.rep, m.shown()
 	docs := make([]map[string]interface{}, 0, len(m.items))
-	for _, it := range m.items[max(0, len(m.items)-20):] {
-		docs = append(docs, map[string]interface{}{"id": it.ID, "title": neAheadSaid(it.Title), "link": it.Link, "phase": it.Phase, "stage": it.Stage, "doc_date": it.DocDate})
+	for _, it := range m.items {
+		d := map[string]interface{}{"id": it.ID, "title": neAheadSaid(it.Title), "link": it.Link, "phase": it.Phase, "stage": it.Stage, "doc_date": it.DocDate, "hearing_at": neAheadSaid(it.HearingAt)}
+		if it == show {
+			d["shown"] = true
+		}
+		docs = append(docs, d)
 	}
-	out := map[string]interface{}{"matter": m.id, "title": neAheadSaid(r.Title), "link": r.Link, "phase": r.Phase, "change": r.Change, "scale": r.Scale, "category": r.Category,
+	out := map[string]interface{}{"matter": m.id, "title": neAheadSaid(show.Title), "link": show.Link, "phase": r.Phase, "change": r.Change, "scale": r.Scale, "category": r.Category,
 		"object_type": r.ObjectType, "documents_n": len(m.items), "documents": docs, "first_document": neAheadDate(m.paper), "last_document": neAheadDate(m.last), "standing": neAheadSaid(m.standing()),
 		"zone_from_class": neAheadSaid(r.FromClass), "zone_to_class": neAheadSaid(r.ToClass)}
 	m.expected(out)
@@ -1188,13 +1218,18 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		return m.buf
 	}
 	asRough := func(m *neAheadMatter) {
-		d := o.point(m.rep.Lon, m.rep.Lat, limOf(m))
+		d, at := math.Inf(1), m.rep // its papers may lie apart: the nearest counts
+		for i := len(m.items) - 1; i >= 0; i-- {
+			if x := o.point(m.items[i].Lon, m.items[i].Lat, limOf(m)); x < d {
+				d, at = x, m.items[i]
+			}
+		}
 		if math.IsInf(d, 1) {
 			return
 		}
 		if roughN++; len(rough) < neAheadRough {
 			h := m.head()
-			h["precision"], h["distance_m"], h["place"] = m.rep.Precision, d, "place not exact"
+			h["precision"], h["distance_m"], h["place"] = at.Precision, d, "place not exact"
 			rough = append(rough, h)
 		}
 	}
@@ -1366,7 +1401,7 @@ func neAheadLLM(r *http.Request) string {
 	}
 	fmt.Fprintf(&b, "min_lag_days: rezoning to building land %d, building %d, removal %d. Paper day = doc_date, else posted_from; none = never arrived.\n", neAheadLag["rezoning"], neAheadLag["building"], neAheadLag["loss"])
 	b.WriteString(neAheadRule)
-	b.WriteString("hearing_at (local time) and deadline both as announced; next = the hearing if it is ahead, else the deadline.\n")
+	b.WriteString("One matter = all papers the sender puts together, boards of several Gemeinden included: count matters, not papers, and key nothing by `matter` alone: when two turn out to be one, the older id stays. title and link are of the paper with shown:true in documents[], phase and the codes of the latest one; documents_n = papers in this answer.\nhearing_at (local time) = the latest of all papers, each has its own in documents[]; one called off is not given. deadline as announced; next = the hearing if it is ahead, else the deadline.\n")
 	for _, s := range []string{neAheadPlotAll, neAheadReadBy, neAheadAround, neAheadFrom, neLULiveNote} {
 		b.WriteString(s + "\n")
 	}

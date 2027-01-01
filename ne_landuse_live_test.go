@@ -82,6 +82,9 @@ func TestLandUseLive(t *testing.T) {
 	if h := s.last().Header; h.Get("Authorization") != "Bearer hub-token" || h.Get("X-Exedev-Authorization") != "Bearer door-token" || strings.Contains(u, "token") {
 		t.Errorf("credentials: %v", h)
 	}
+	if v, ok := s.last().Header["X-Reporter-Account"]; !ok || v[0] != "" {
+		t.Errorf("no account known: the header goes, empty: %v %v", v, ok)
+	}
 	// nothing of it is kept
 	all, _ := neLU.all()
 	files, _ := filepath.Glob(filepath.Join(neLUDir, "*"))
