@@ -81,7 +81,7 @@ func neGlyphRelXConst() string {
 const neGlyphRelXJS = `
 /* ── the relief's modes (ne_glyph_relx.go) ── */
 {RELX_CONST}
-var RX_M=['','bare','traces','slope','height'],RX_N={'':'shade',bare:'ground',traces:'traces',slope:'slope',height:'height'},RX_G=[1,1.5,2,3,4,6],RX_Z1=13,RX_NT=40,RX_MAX=6,RX_KEEP=120,RX_TN=14/* from here the 1 m traces, farther out the heights: at z 12 and 13 the 1 m set is an average of itself and pale */,RX_TM=.62,RX_TC=.6,RX_HOLD=2500,RX_FULL=.8/* from this weight the sheet is the picture: the land use is off, not just covered */,
+var RX_M=['','bare','traces','slope','height'],RX_N={'':'shade',bare:'ground',traces:'traces',slope:'slope',height:'height'},RX_G=[1,1.5,2,3,4,6],RX_Z1=13,RX_NT=40,RX_MAX=6,RX_KEEP=120,RX_TN=14/* from here the 1 m traces, farther out the heights: at z 12 and 13 the 1 m set is an average of itself and pale */,RX_TH=.72,RX_TM=.62,RX_TC=.6,RX_HOLD=2500,RX_FULL=.8/* from this weight the sheet is the picture: the land use is off, not just covered */,
  rx={m:'',ops:{},gain:1,lo:0,hi:0,g:null,z:{},tiles:{},order:[],q:[],inflight:0,wait:0,cur:-1,want:[],a:null,T:0,on:false,gn:0,tn:'',ss:null,jobs:[],job:null,wk:null,wid:0};
 function rxOp(m){m=m===undefined?rx.m:m;return rx.ops[m]===undefined?typeof opRule==='function'&&OP_RULES?opRule('relief',opFlags(m),RX_D[m]):RX_D[m]:rx.ops[m]}
 /* a picture of the ground itself, over the land use and under the veils */
@@ -90,7 +90,7 @@ function rxCol(){return rl.on&&(rx.m==='slope'||rx.m==='height'||rxOwn())}
 /* the traces made from the peer's numbers (rxNear, rxFar), a sheet under the shade like slope and height. While the first answer is out nothing else is painted in their place */
 function rxOwn(){return rl.on&&rx.m==='traces'&&(!!rxSrc()||rxAsk())}
 /* the shade's weight: its own (relW0, rmW0) under the reader's strength; alone it is the picture; over the two colour sheets it may weigh more than over a map */
-function rxW(w,m){var f=!m&&rl.four?RX_W4:1/* the coarse set lit from four sides is the softer picture */;if(rx.m==='')return Math.min(1,w*f*rxOp()/.5);if(rx.m==='bare')return rxOp();if(rx.m==='traces'){if(!rxOwn())return rxOp();return rxOp()*(m?RX_TM:Math.min(1,RX_TC*f))}return m?RX_WM:Math.min(1,RX_WC*f)}
+function rxW(w,m){var f=!m&&rl.four?RX_W4:1/* the coarse set lit from four sides is the softer picture */;if(rx.m===''){var x=rxOp(),b=w*f,t=Math.min(1,2*b);if(x>.5&&typeof th==='object'&&th&&(th.on||th.mo)&&hi.on&&hi.tree&&!thDk()){/* light page: over the trees' colours the upper half of the slider rises to RX_TH, not to black slopes: there the colour is the figure */t=Math.max(b,Math.min(t,RX_TH));return Math.min(1,b+(t-b)*(x-.5)/.5)}return Math.min(1,b*x/.5)}if(rx.m==='bare')return rxOp();if(rx.m==='traces'){if(!rxOwn())return rxOp();return rxOp()*(m?RX_TM:Math.min(1,RX_TC*f))}return m?RX_WM:Math.min(1,RX_WC*f)}
 /* the shade's own squares carry the picture: toned (rxTone), not blended */
 function rxToned(){return rx.m==='bare'||rx.m==='traces'&&!rxOwn()?rx.m:''}
 function rxTonedSync(){var t=rxToned();if(t===rx.tn)return;rx.tn=t;rxAgain()}

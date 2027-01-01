@@ -30,6 +30,9 @@ func neVeilWeight(th, ortho, sub, flt bool) (filter, selection float64) {
 	case th: // .thg lies under it already
 		filter = 0.55
 	}
+	if th { // the height colours and the mosaic are strong inks: at 0.50 the surroundings spoke as loudly as the selection
+		selection = 0.60
+	}
 	if ortho || sub {
 		selection = 0.44
 	}

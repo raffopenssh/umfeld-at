@@ -37,7 +37,7 @@ func neLUFlag(f string) (obs bool, w float64, ok bool) {
 }
 
 const neGlyphLUCSS = `
-svg.glyph.lu-m:not(.sgf) .hi .b{opacity:var(--lud,1)}svg.glyph.lu-m:not(.sgf) .hi .ov-obs{opacity:var(--luo,1)}svg.glyph.lu-m:not(.sgf) .hi .thg{opacity:0}
+svg.glyph.lu-m:not(.sgf) .hi .b{opacity:var(--lud,1)}svg.glyph.lu-m:not(.sgf) .hi .ov-obs{opacity:var(--luo,1)}svg.glyph.lu-m:not(.sgf) .hi .thg{opacity:0}/* the relief blends inside the svg: with that ground gone it met nothing behind the thin land use and painted its own grey, near black on the slopes. The page's colour stands behind it then */svg.glyph.lu-m.rel-up.v-th{background:var(--bg,#fafaf7)}
 `
 
 // neGlyphLUJS — runs inside the glyph IIFE, after the relief's modes.

@@ -326,11 +326,13 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   **Veils stack** (tree-height ground `.thg` · filter `.ov-flt` · selection `.veil.on`, page colour each): full
   weights multiply to white, and photo, fields and roads go first. `ne_veil_weights.go` holds the weights once, as CSS
   for the page (`neVeilCSS`) and as layer opacities for the project (`neVeilWeight`): filter .72 alone, .55 over
-  `.thg`, .50 over the photo; selection .50 alone, .44 over photo or fields, .36 over a filter, .30 over a filter with
+  `.thg`, .50 over the photo; selection .50 alone, .60 over the tree heights' colours or the mosaic (strong inks), .44 over photo or fields, .36 over a filter, .30 over a filter with
   any of the three. Order: filter veil < subsidy fields (`.sub-up`, .60; at home under the tree sheet when the filter
   asks about subsidy data, `neVeilSubAsked`) < roads, relief < selection veil. Photo × filter thins the land-use fills
   (`neVeilPhotoOtf`). Over a filter or the photo the selection gets a line (`.veilln`, below), so its edge does not hang
-  on the white alone. The 25 m relief is hard light over a veil in both (overlay does nothing to white). In the project: opaque veil symbols, the weight is the layer's opacity (a
+  on the white alone. With a land-use weight set by hand `.thg` is off: the page colour then stands behind the svg
+  (`.lu-m.rel-up.v-th`), or the hard-light relief has nothing to blend with and paints its own grey, near black on
+  slopes. On the light page the relief over the trees' colours tops out at `RX_TH` (.72). The 25 m relief is hard light over a veil in both (overlay does nothing to white). In the project: opaque veil symbols, the weight is the layer's opacity (a
   translucent fill + outline drew a honeycomb); since 2026-12-04 the project's veils ARE the page's
   (`ne_mvt_veil.go`): *Filter veil* = `mvt/pic/flt` (`neGlyphFltImage` on the XYZ frame, z 10–16, supersampled below z 12;
   far sheets only beyond 1:400 000 = `neQGSVeilFar`), *Selection veil* = `mvt/veil.geojson?u=` (the outline the page
