@@ -60,7 +60,7 @@ var neLULive = struct {
 	mu       sync.Mutex
 	base     string
 	token    string
-	door     string // for the proxy before the API
+	door     string    // for the proxy before the API
 	until    time.Time // not asked before: it failed, or said so
 	limited  bool
 	warned   time.Time
