@@ -202,7 +202,10 @@ func TestNEFiltParseCanonical(t *testing.T) {
 			t.Errorf("word %q itself must be accepted as a term", w)
 		}
 	}
-	for _, p := range neFiltPresets {
+	if n := len(neFiltPresetsNow()); n < len(neFiltPresets)-2 {
+		t.Errorf("only %d presets readable without the ground columns", n)
+	}
+	for _, p := range neFiltPresetsNow() {
 		if e := neFiltParse(p[1]); len(e.Ignored) > 0 || e.empty() {
 			t.Errorf("preset %q = %q does not parse", p[0], p[1])
 		}

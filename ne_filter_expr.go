@@ -328,14 +328,29 @@ var neFiltWords = map[string]string{
 	"vineyards": "sub=wein", "meadows": "sub=gruenland", "fields": "sub=acker", "alpine": "d=alpen",
 }
 
-// neFiltPresets — three rows at the top of the empty popover.
+// neFiltPresets — the rows at the top of the empty popover.
 var neFiltPresets = [][2]string{
 	{"steep south-facing farmland", "d=acker+gruen,sl>=15,as=s+sw+se"},
 	{"tall structures outside settlements", "hb>=12,d=acker+gruen+wald+sonst"},
 	{"Natura 2000 land under subsidy claim", "n2k,scov>=50"},
 	{"tree giants (45 m and more)", "ht>=45"},
 	{"tall stands, tall and short side by side", "sth>=30,mix>=140"},
+	// bench: 20 for single trees, 5 for stands — a strict limit also drops gentle ground, which a stand can spare and a lone giant cannot
+	{"single giants in mixed stands, off the roads", "mix>=140,hrel>=100,loss=unk,rd>=100,bench<=20"},
+	{"whole tall mixed stands, off the roads", "mix>=140,sth>=30,rd>=100,bench<=5"},
 	{"remote forest, 500 m or more from a road (forest roads not counted)", "d=wald,remote,rd>=500"},
+}
+
+// neFiltPresetsNow — those whose every term can be read now: the ground columns come and go with the peer (ne_ground.go),
+// and a suggestion that quietly loses a condition is a wrong one.
+func neFiltPresetsNow() [][2]string {
+	out := make([][2]string, 0, len(neFiltPresets))
+	for _, p := range neFiltPresets {
+		if len(neFiltParse(p[1]).Ignored) == 0 {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // ── terms ────────────────────────────────────────────────────────────────────
@@ -939,6 +954,8 @@ func (t neFiltTerm) Words() string {
 		return "neighbours alike (≤ " + neFiltNum(t.Hi) + " %)"
 	case fd.ID == "mix" && !t.Unk && math.IsNaN(t.Hi) && t.Lo > 100:
 		return "neighbours mixed (≥ " + neFiltNum(t.Lo) + " %)"
+	case t.Unk && fd.ID == "loss":
+		return "no forest loss recorded" // no year = none seen, not a gap in the data
 	case t.Unk:
 		return fd.Label + " unknown"
 	case t.Flag:

@@ -57,7 +57,8 @@ colour blindness, `TestHMInksApart`), strength = tall, fade = share. `glyph/tile
 
 **Marks and relief**: the spikes of `;spots` wear the side of the usual they stand on (`hmSpk`, `HM_SPK`): rust = alike,
 blue = as usual, teal = mixed; three inks of one depth, taken from the crown's own step close in, else from the res-7
-hexagon. Their headline takes the page's text colour. The spikes of `;spikes` keep the change dot's hue. The hillshade steps back (`relW`), so shade does not read as
+hexagon. A filter on `mix` overrules the hexagon (`hmSides`): the spike counts matches, the hexagon is the mean of all trees
+there, so under `mix>=140` every spike is teal, also over rust ground. Their headline takes the page's text colour. The spikes of `;spikes` keep the change dot's hue. The hillshade steps back (`relW`), so shade does not read as
 "stronger = taller".
 
 **Gesture**: hold the trees icon 380 ms = heights, keep holding to 1.25 s = mosaic (a second ramp runs in; the tiles

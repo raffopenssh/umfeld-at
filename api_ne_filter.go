@@ -36,7 +36,7 @@ func handleNEFilterFields(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("X-NE-Notice", NENotice())
 	presets := make([]map[string]string, 0, len(neFiltPresets))
-	for _, p := range neFiltPresets {
+	for _, p := range neFiltPresetsNow() {
 		presets = append(presets, map[string]string{"label": p[0], "f": p[1]})
 	}
 	out := map[string]interface{}{

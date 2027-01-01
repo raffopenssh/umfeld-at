@@ -83,7 +83,7 @@ func neFilterRefHTML() string {
 	}
 	b.WriteString(`</ul></div>`)
 	b.WriteString(`<p class="muted">Presets: `)
-	for i, p := range neFiltPresets {
+	for i, p := range neFiltPresetsNow() {
 		if i > 0 {
 			b.WriteString(" · ")
 		}
@@ -225,7 +225,7 @@ func neFilterRefText() string {
 		}
 	}
 	b.WriteString("    PRESETS")
-	for _, p := range neFiltPresets {
+	for _, p := range neFiltPresetsNow() {
 		b.WriteString("\n      " + p[1] + "  " + p[0])
 	}
 	return b.String()

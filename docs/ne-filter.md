@@ -163,8 +163,10 @@ Pressed = the **chip row** `.glyph-filt` slides in under the view bar (above the
   nothing folds.
 - **Hints**, once each (`setX.h`): first chip → *veiled = does not match · the un-veiled land is
   what you asked for*; first `∨` → *one of these is enough*.
-- **Presets** (three rows at the top of the empty popover, each one link): *steep south-facing
-  farmland* · *tall structures outside settlements* · *N2K land under subsidy claim*. They are
+- **Presets** (rows at the top of the empty popover, each one link; `neFiltPresets`; those about trees lead while trees are on): *steep south-facing
+  farmland* · *tall structures outside settlements* · *N2K land under subsidy claim* …; two for giant forest away from roads: single trees
+  (`hrel>=100`, `bench<=20`) and whole stands (`sth>=30`, `bench<=5`: stricter, also drops gentle ground). `rd` skips
+  forest roads, `bench` drops only the road's own cells. They are
   ordinary expressions (§2) — nothing special in code.
 
 ### 1b. The veil

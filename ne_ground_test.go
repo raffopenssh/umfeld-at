@@ -185,6 +185,9 @@ func TestGroundGoesLive(t *testing.T) {
 	// 2. three of four
 	listed = 3
 	neGndRefresh()
+	if neGndLive("bench") && len(neFiltPresetsNow()) != len(neFiltPresets) {
+		t.Errorf("presets with the ground columns here: %v", neFiltPresetsNow())
+	}
 	if !neGndLive("bench") || !neGndLive("hollow") || neGndLive("micro") {
 		t.Fatalf("after three are listed: %+v note %q", neGndCur.Load(), neGndNote)
 	}
