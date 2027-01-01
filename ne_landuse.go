@@ -409,8 +409,13 @@ func (s *neLUStoreT) apply(raw []json.RawMessage) (*neLUAnswer, []string, error)
 	var gone []neLUPt
 	s.mu.Lock()
 	for id, it := range put {
-		if was := s.items[id]; was != nil {
-			gone = append(gone, was.points()...)
+		if was := s.items[id]; was != nil { // a new wording keeps the extents of the points it still has
+			keep := it.points()
+			for _, k := range was.points() {
+				if !slices.Contains(keep, k) {
+					gone = append(gone, k)
+				}
+			}
 		}
 		s.items[id] = it
 	}
@@ -725,5 +730,5 @@ func neLUStats() interface{} {
 	for k, v := range s.n {
 		cnt[k] = v
 	}
-	return map[string]interface{}{"items": n, "max_items": neLUStoreMax, "cells": c, "bytes": n*640 + t + c*9, "counts": cnt, "places": neLUPlace.stats()}
+	return map[string]interface{}{"items": n, "max_items": neLUStoreMax, "cells": c, "bytes": n*640 + t + c*9, "counts": cnt, "places": neLUPlace.stats(), "reads": neLURd.stats()}
 }

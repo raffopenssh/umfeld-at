@@ -6,7 +6,13 @@ package main
 // the BEV vector tile (CC BY 4.0) under the point, the parcel that holds the point,
 // its pieces in the neighbouring tiles, and the res-12 cells it covers, each with the
 // share of it that lies in the plot: u8 in 1/255, the kg_share of the NE rows, by 49 sample points. No outline and no parcel
-// number is stored or taken from the sender; the RAM copy of the cells lives neLUExtFor.
+// number is stored or taken from the sender.
+//
+// How long the RAM copy lives: a day; for neLUExtKeep it still answers while it is read
+// again behind (places_refreshing, not places_pending), and a tile that does not answer
+// leaves it in place. It goes earlier when an item at the point is deleted or moved, when
+// neLUExtMax or neLUExtCells is reached (the longest unused first), and with a restart:
+// then it is read anew, neLUTileGap a tile. A tile that failed is asked again after neLUExtRetry.
 //
 // For speed a sender may give the cells with a site in the form of the NE reports
 // (cells[] ascending res-12 ids, share[] u8 1/255; share absent = whole, then coarser ids are fine): they
@@ -25,6 +31,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -40,9 +47,10 @@ const (
 	neLUTileFor   = time.Hour
 	neLUTilesPer  = 25 // tiles one parcel may span
 	neLUExtFor    = 24 * time.Hour
+	neLUExtKeep   = 7 * 24 * time.Hour
 	neLUExtRetry  = 10 * time.Minute
 	neLUExtMax    = 30_000    // extents held
-	neLUExtCells  = 2_000_000 // compacted ids held (8 B each)
+	neLUExtCells  = 6_000_000 // compacted ids held (8 B each)
 	neLUExtentMax = 50_000    // res-12 cells of one site (≈ 15 km²): beyond it the place counts as not exact
 	neLUQueueMax  = 5000
 )
@@ -63,8 +71,11 @@ type neLUExt struct {
 	full  []h3.Cell   // cells wholly inside, compacted
 	edge  []neLUShare // the others
 	area  float64     // m², by the shares; 0 = no extent
+	kg    string      // the plot's, to ask when it was read (ne_landuse_read.go); "" = the sender's cells
 	at    time.Time
-	retry bool // the tile did not answer: asked again after neLUExtRetry
+	tried time.Time // a later reading that failed
+	used  time.Time // under neLUPlace.mu only
+	retry bool      // the tile did not answer: asked again after neLUExtRetry
 }
 
 type neLUShare struct {
@@ -148,8 +159,9 @@ func (e *neLUExt) fresh() bool {
 	return time.Since(e.at) < neLUExtFor
 }
 
-// get — the extents at hand; the rest is queued. missing = still to come.
-func (p *neLUPlaceT) get(pts []neLUPt) (out map[neLUPt]*neLUExt, missing int) {
+// get — the extents at hand; the rest is queued. missing = still to come, behind = at
+// hand, but older than neLUExtFor.
+func (p *neLUPlaceT) get(pts []neLUPt) (out map[neLUPt]*neLUExt, missing, behind int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.ext == nil {
@@ -157,11 +169,23 @@ func (p *neLUPlaceT) get(pts []neLUPt) (out map[neLUPt]*neLUExt, missing int) {
 	}
 	out = map[neLUPt]*neLUExt{}
 	for _, k := range pts {
-		if e := p.ext[k]; e != nil && e.fresh() {
+		e := p.ext[k]
+		if e != nil {
+			e.used = time.Now()
+		}
+		if e != nil && e.fresh() {
 			out[k] = e
 			continue
 		}
-		missing++
+		if e != nil && !e.retry && time.Since(e.at) < neLUExtKeep {
+			out[k] = e // and read again behind
+			behind++
+			if time.Since(e.tried) < neLUExtRetry {
+				continue
+			}
+		} else {
+			missing++
+		}
 		if !p.want[k] && len(p.queue) < neLUQueueMax {
 			p.want[k] = true
 			p.queue = append(p.queue, k)
@@ -171,16 +195,16 @@ func (p *neLUPlaceT) get(pts []neLUPt) (out map[neLUPt]*neLUExt, missing int) {
 		p.workers++
 		go p.work()
 	}
-	return out, missing
+	return out, missing, behind
 }
 
 // wait — get, asked again for up to d.
-func (p *neLUPlaceT) wait(ctx context.Context, pts []neLUPt, d time.Duration) (map[neLUPt]*neLUExt, int) {
+func (p *neLUPlaceT) wait(ctx context.Context, pts []neLUPt, d time.Duration) (map[neLUPt]*neLUExt, int, int) {
 	end := time.Now().Add(d)
 	for {
-		out, n := p.get(pts)
+		out, n, behind := p.get(pts)
 		if n == 0 || time.Now().After(end) || ctx.Err() != nil {
-			return out, n
+			return out, n, behind
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -205,19 +229,36 @@ func (p *neLUPlaceT) work() {
 		p.mu.Lock()
 		if p.want[k] { // else: forgotten while it was read
 			delete(p.want, k)
-			p.drop(k)
-			for q, x := range p.ext { // room: the stale first, then any
-				if len(p.ext) < neLUExtMax && p.nCells+e.size() <= neLUExtCells {
-					break
-				}
-				if !x.fresh() || len(p.ext) >= neLUExtMax || p.nCells+e.size() > neLUExtCells {
-					p.drop(q)
-				}
+			if was := p.ext[k]; was != nil && e.retry && !was.retry && time.Since(was.at) < neLUExtKeep {
+				x := *was // readers hold the old one
+				x.tried = time.Now()
+				e = &x
 			}
+			p.drop(k)
+			p.room(e.size())
+			e.used = time.Now()
 			p.ext[k] = e
 			p.nCells += e.size()
 		}
 		p.mu.Unlock()
+	}
+}
+
+// room — for n more ids, held mu: the longest unused go, a tenth at once.
+func (p *neLUPlaceT) room(n int) {
+	if len(p.ext) < neLUExtMax && p.nCells+n <= neLUExtCells {
+		return
+	}
+	l := make([]neLUPt, 0, len(p.ext))
+	for k := range p.ext {
+		l = append(l, k)
+	}
+	sort.Slice(l, func(a, b int) bool { return p.ext[l[a]].used.Before(p.ext[l[b]].used) })
+	for _, k := range l {
+		if len(p.ext) < neLUExtMax*9/10 && p.nCells+n <= neLUExtCells*9/10 {
+			return
+		}
+		p.drop(k)
 	}
 }
 
@@ -250,11 +291,13 @@ func (p *neLUPlaceT) forget(pts []neLUPt) {
 }
 
 func (p *neLUPlaceT) resolve(lon, lat float64) *neLUExt {
-	cells, share, err := p.cells(lon, lat)
+	cells, share, kg, err := p.cells(lon, lat)
 	if err != nil {
 		return &neLUExt{at: time.Now(), retry: !errors.Is(err, errNELUNone)}
 	}
-	return neLUExtOf(cells, share)
+	e := neLUExtOf(cells, share)
+	e.kg = kg
+	return e
 }
 
 func neLUTileXY(lon, lat float64) (x, y float64) {
@@ -262,12 +305,12 @@ func neLUTileXY(lon, lat float64) (x, y float64) {
 	return (lon + 180) / 360 * n, (1 - math.Asinh(math.Tan(lat*math.Pi/180))/math.Pi) / 2 * n
 }
 
-func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, err error) {
+func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, kg string, err error) {
 	fx, fy := neLUTileXY(lon, lat)
 	at := [2]int{int(fx), int(fy)}
 	t, err := p.tile(at)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	key := ""
 	for i := range t.p {
@@ -277,7 +320,7 @@ func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, err 
 		}
 	}
 	if key == "" {
-		return nil, nil, errNELUNone
+		return nil, nil, "", errNELUNone
 	}
 	var parts []neLUParcel
 	seen, todo := map[[2]int]bool{at: true}, [][2]int{at}
@@ -285,7 +328,7 @@ func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, err 
 		k := todo[0]
 		todo = todo[1:]
 		if t, err = p.tile(k); err != nil {
-			return nil, nil, err
+			return nil, nil, "", err
 		}
 		for i := range t.p {
 			q := &t.p[i]
@@ -296,7 +339,7 @@ func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, err 
 			for s, d := range [4][2]int{{-1, 0}, {0, -1}, {1, 0}, {0, 1}} {
 				if nb := [2]int{k[0] + d[0], k[1] + d[1]}; q.edges[s] && !seen[nb] {
 					if len(seen) >= neLUTilesPer {
-						return nil, nil, errNELUNone // larger than the bound: no exact extent
+						return nil, nil, "", errNELUNone // larger than the bound: no exact extent
 					}
 					seen[nb] = true
 					todo = append(todo, nb)
@@ -306,7 +349,7 @@ func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, err 
 	}
 	c0, err := h3.LatLngToCell(h3.NewLatLng(lat, lon), neCellRes)
 	if err != nil {
-		return nil, nil, errNELUNone
+		return nil, nil, "", errNELUNone
 	}
 	set := map[uint64]bool{uint64(c0): true}
 	py := 14.0 / neChgMetresLat // a cell's centre may lie this far outside and the cell still reach in
@@ -314,7 +357,7 @@ func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, err 
 	for i := range parts {
 		q := &parts[i]
 		if (q.box[2]-q.box[0])*(q.box[3]-q.box[1])*neChgMetresLat*neChgMetresLat*math.Cos(lat*math.Pi/180) > 8*307*neLUExtentMax {
-			return nil, nil, errNELUNone
+			return nil, nil, "", errNELUNone
 		}
 		for _, id := range neBBoxCells(q.box[0]-px, q.box[1]-py, q.box[2]+px, q.box[3]+py) {
 			set[id] = true
@@ -344,9 +387,9 @@ func (p *neLUPlaceT) cells(lon, lat float64) (out []h3.Cell, share []uint8, err 
 		}
 	}
 	if len(out) > neLUExtentMax {
-		return nil, nil, errNELUNone
+		return nil, nil, "", errNELUNone
 	}
-	return out, share, nil
+	return out, share, neLUKGOf(key), nil
 }
 
 func (p *neLUPlaceT) tile(k [2]int) (*neLUTile, error) {
@@ -462,5 +505,5 @@ func neLUTileParse(b []byte, k [2]int) (*neLUTile, error) {
 func (p *neLUPlaceT) stats() map[string]interface{} {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return map[string]interface{}{"extents": len(p.ext), "max_extents": neLUExtMax, "cells": p.nCells, "bytes": len(p.ext)*160 + p.nCells*8, "queued": len(p.queue), "tiles": len(p.tiles), "max_tiles": neLUTileMax, "tiles_read": p.fetched, "tiles_failed": p.failed}
+	return map[string]interface{}{"extents": len(p.ext), "max_extents": neLUExtMax, "cells": p.nCells, "bytes": len(p.ext)*240 + p.nCells*8, "queued": len(p.queue), "tiles": len(p.tiles), "max_tiles": neLUTileMax, "tiles_read": p.fetched, "tiles_failed": p.failed}
 }
