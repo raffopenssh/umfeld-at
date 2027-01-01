@@ -869,8 +869,17 @@ look (old ways, terraces, ditches, pits), never proof.
   but 0.5 % / 0.0 % in the Graz hills and at Johnsbach. In three 3 × 3 km windows 48–73 % of the area goes away when
   narrow banks are removed: old river arms and fields behind roads. A higher limit does not help (87 % of the area lies
   in cells above 50). Hence the label; never offer it as a finder of pits in plains.
-- **Open:** presets, plain words and default limits wait until real values were looked at (Marchfeld, Graz,
-  Johnsbach); then the line in the cell card and the QGIS column.
+- **Real values looked at (2027-01-01**, three 0.1° blocks, about 272,000 cells each, cells ≥ 20 % drawn on the BEV 1 m
+  hillshade, four places per field and block):
+
+  | cells ≥ 20 % | Marchfeld | Graz | Johnsbach | what was hit |
+  |---|---|---|---|---|
+  | `bench` | 0.5 % | 5.9 % | 3.5 % | follows forest roads and terraces; also bank tops and edges of pits |
+  | `ditch` | 0.6 % | 5.7 % | 9.6 % | follows ditches, streams, gullies; in the rock of Johnsbach natural furrows everywhere |
+  | `hollow` | 9.1 % | 2.8 % | 0.3 % | whole fields behind banks, on the valley floor near Graz too; pits in part |
+
+  `micro` median 2 / 20 / 40 cm. 20 % is a usable start for `bench` and `ditch`; no limit makes `hollow` a pit finder.
+- **Open:** presets and plain words; the line in the cell card and the QGIS column.
 
 ## 12. The veil near full zoom — vector tile, supersampled picture, two-layer ring (2026-11-04)
 
