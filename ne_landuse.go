@@ -120,6 +120,8 @@ type neLUItem struct {
 	Lat        float64    `json:"lat"`
 	Area       float64    `json:"area_m2,omitempty"`
 	Sites      []neLUSite `json:"sites,omitempty"`
+
+	live bool // not stored: asked for with this request (ne_landuse_live.go)
 }
 
 type neLUIdem struct {
@@ -150,6 +152,7 @@ var (
 func neLULoadConfig() {
 	neLUOnce.Do(func() {
 		neLUConfig(os.Getenv("UMFELD_LANDUSE_PATH"), os.Getenv("UMFELD_LANDUSE_FROM"), os.Getenv("UMFELD_LANDUSE_READERS"))
+		neLULiveEnv() // ne_landuse_live.go
 	})
 }
 
@@ -598,6 +601,11 @@ func neLUDigest(m map[string]interface{}) string {
 }
 
 func neLUParse(raw []byte) (id string, it *neLUItem, del bool, why string) {
+	return neLUParseItem(raw, true)
+}
+
+// neLUParseItem — signed: the digest must be the item's own (a looked-up item carries that of the pushed form).
+func neLUParseItem(raw []byte, signed bool) (id string, it *neLUItem, del bool, why string) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var m map[string]interface{}
@@ -623,7 +631,7 @@ func neLUParse(raw []byte) (id string, it *neLUItem, del bool, why string) {
 		return id, nil, false, "op"
 	}
 	d := str("digest", 64)
-	if d == "" || neLUDigest(m) != d {
+	if signed && (d == "" || neLUDigest(m) != d) {
 		return id, nil, false, "digest"
 	}
 	it = &neLUItem{ID: id, Digest: d, Matter: str("matter", 80), Phase: str("phase", 40), Change: str("change", 40), Title: str("title_plain", 600), Link: str("link", 400),
@@ -730,5 +738,5 @@ func neLUStats() interface{} {
 	for k, v := range s.n {
 		cnt[k] = v
 	}
-	return map[string]interface{}{"items": n, "max_items": neLUStoreMax, "cells": c, "bytes": n*640 + t + c*9, "counts": cnt, "places": neLUPlace.stats(), "reads": neLURd.stats()}
+	return map[string]interface{}{"items": n, "max_items": neLUStoreMax, "cells": c, "bytes": n*640 + t + c*9, "counts": cnt, "places": neLUPlace.stats(), "reads": neLURd.stats(), "lookup": neLULiveStats()}
 }

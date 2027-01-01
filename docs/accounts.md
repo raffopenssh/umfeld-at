@@ -124,6 +124,12 @@ anonymous address (`exportCredOf`). Per route: `billingRoutes` in
   tiles and items they lead to are, each once.
 - **Notes on places** (`/api/v1/notes`) are never billed. An issued key lifts the limits and links the note to
   the account's pseudonym (closing the account cuts it); a free key leaves nothing (`docs/place-notes.md`).
+- **Lookups of an area at a partner that holds official notices** (`ne_landuse_live.go`; named
+  readers and the private tier only) count as kind `notices`, one per account, area and
+  distance in ten minutes, so polls are free. The caller passes its user's key in
+  `X-Export-Key`; without an issued one the calling service itself is the account
+  (`reader:<name>`, in the CSV, not in `acct list`). The partner gets the pseudonym
+  (`X-Reporter-Account`) and a box round the area, widened to 0.01°: no key, no name, no outline.
 - **Offline pack and tree reports** take the key as a header only; no token.
 - The ledger tells apart how a request came: `via` = `{q,p,d}` counts inside
   `exports` (the rest presented the key), `link_fanout` = the most client
@@ -218,7 +224,7 @@ history at the peer — no backfill. `account_warning` in the answer is logged
 
 ## Billing run
 
-    scripts/acct csv --month last > ledger.csv        # period,account,exports,table,tiles,archive,project,features,layers,area,offline,other,bytes,reports,limited,via_links,link_fanout
+    scripts/acct csv --month last > ledger.csv        # period,account,exports,table,tiles,archive,project,features,layers,area,offline,other,bytes,reports,limited,via_links,link_fanout,notices
     scripts/acct statement <id> --month last          # per holder: totals, products, the peer's tree counts, per-day table
 
 Behind it (private tier): `GET $P/api/v1/accounts[/{id}]` with `since=&until=`

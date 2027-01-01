@@ -40,6 +40,9 @@ package main
 //     checked (an address), or a gain larger than the part said to change. The area_m2 of a document is shown and not used.
 //   - by_kind counts dated matters only and leaves removals out: too few for a figure.
 //
+//   - live: what the sender holds and does not push is asked for with the request and
+//     goes through the same rules (ne_landuse_live.go).
+//
 // Nothing here is kept: the only flight holds the outline of the area, which has nothing
 // of an item in it. A deleted item is gone with the next request.
 
@@ -880,6 +883,9 @@ func (m *neAheadMatter) head() map[string]interface{} {
 	if slices.ContainsFunc(m.items, func(it *neLUItem) bool { n, _ := neAheadFence(it); return n }) {
 		out["enclosure"] = true
 	}
+	if slices.ContainsFunc(m.items, func(it *neLUItem) bool { return it.live }) {
+		out["live"] = true
+	}
 	out["hearing_at"], out["deadline"] = neAheadSaid(m.hear), neAheadSaid(m.dead)
 	if m.next > 0 {
 		out["next"] = map[string]interface{}{"kind": m.nextK, "date": neAheadDate(m.next)}
@@ -1099,9 +1105,9 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for k := range q {
 		switch k {
-		case "adm", "sel", "kg", "gemeinde", "near", "state", "limit", "cursor", "sketch", "cells", "token":
+		case "adm", "sel", "kg", "gemeinde", "near", "state", "limit", "cursor", "sketch", "cells", "live", "token":
 		default:
-			apiError(w, "unknown parameter: takes "+neChgAccepted+", near= state= limit= cursor= sketch=1 cells=1", 400)
+			apiError(w, "unknown parameter: takes "+neChgAccepted+", near= state= limit= cursor= sketch=1 cells=1 live=0", 400)
 			return
 		}
 	}
@@ -1166,6 +1172,11 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		apiError(w, "store not readable", 503)
 		return
 	}
+	var live *neLULiveAns
+	if q.Get("live") != "0" {
+		live = neLULookup(r, o.box, tok, near)
+		items = neLULiveJoin(items, live)
+	}
 	now := uint32(time.Now().Unix()) / 86400 * 86400
 	var hits []*neAheadMatter
 	rough, roughN := []map[string]interface{}{}, 0
@@ -1213,10 +1224,11 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		apiError(w, fmt.Sprintf("%d plots to read here, %d at most: take a smaller area or a smaller near=", n, neAheadPlots), 413)
 		return
 	}
+	neLULend(cands)
 	ext, missing, refreshing := neLUPlace.wait(r.Context(), pts, neAreaWait)
-	live, n, behind := neLUPlace.get(sent)
+	had, n, behind := neLUPlace.get(sent)
 	refreshing += n + behind
-	for k, e := range live {
+	for k, e := range had {
 		ext[k] = e
 	}
 	judged, look, perKG := cands[:0], newNELULook(), x.perKG()
@@ -1297,6 +1309,10 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]interface{}{"pending": !done || missing > 0 || refreshing > 0, "places_pending": missing, "places_refreshing": refreshing, "total": total, "count": len(rows), "by_state": by, "by_kind": kinds, "undated_n": undated, "same_change_n": same, "labels": neAheadLabels, "states": neAheadStates, "min_lag_days": neAheadLag, "matters": rows, "place_not_exact": rough, "place_not_exact_n": roughN,
 		"as_of": neChgStamp(x.asOf), "note": neAheadNote, "notes": []string{neAheadPlotAll, neAheadReadBy, neAheadAround, neAheadFrom}, "dates": neChgSeenNote, "notice": NENotice(), "places": BEVNotice()}
+	if live != nil {
+		out["live"] = live
+		out["notes"] = append(out["notes"].([]string), neLULiveNote)
+	}
 	if near >= 0 {
 		out["near_m"] = near
 	} else {
@@ -1324,6 +1340,7 @@ func neAheadLightPlots(r *http.Request, o *neChgOutline, hits []*neAheadMatter) 
 	if len(pts) > neAheadPlots {
 		return 0, 0, fmt.Errorf("%d plots to read for this page, %d at most: take a smaller limit=", len(pts), neAheadPlots)
 	}
+	neLULend(hits)
 	ext, missing, behind := neLUPlace.wait(r.Context(), pts, neAreaWait)
 	for _, m := range hits {
 		if m.light {
@@ -1343,14 +1360,14 @@ func neAheadLLM(r *http.Request) string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n## Announced land use change (private)\nGET %s?adm=|sel=|kg=|gemeinde=[&near=0..%d][&state=][&limit=][&cursor=][&sketch=1][&cells=1]   one row per matter; pending:true → ask again\nstate, the first that fits:\n", tierPrefixFor(r)+neAheadPath, neChgNearMax)
+	fmt.Fprintf(&b, "\n## Announced land use change (private)\nGET %s?adm=|sel=|kg=|gemeinde=[&near=0..%d][&state=][&limit=][&cursor=][&sketch=1][&cells=1][&live=0]   one row per matter; pending:true → ask again\nstate, the first that fits:\n", tierPrefixFor(r)+neAheadPath, neChgNearMax)
 	for _, k := range []string{"arrived", "next_date", "too_early", "other", "not_compared", "waiting"} {
 		fmt.Fprintf(&b, "  %-12s %s\n", k, neAheadStates[k])
 	}
 	fmt.Fprintf(&b, "min_lag_days: rezoning to building land %d, building %d, removal %d. Paper day = doc_date, else posted_from; none = never arrived.\n", neAheadLag["rezoning"], neAheadLag["building"], neAheadLag["loss"])
 	b.WriteString(neAheadRule)
 	b.WriteString("hearing_at (local time) and deadline both as announced; next = the hearing if it is ahead, else the deadline.\n")
-	for _, s := range []string{neAheadPlotAll, neAheadReadBy, neAheadAround, neAheadFrom} {
+	for _, s := range []string{neAheadPlotAll, neAheadReadBy, neAheadAround, neAheadFrom, neLULiveNote} {
 		b.WriteString(s + "\n")
 	}
 	fmt.Fprintf(&b, "Plots read stay in memory for %d h, then answer up to %d days while they are read again (places_refreshing); a restart, or a deleted or moved matter, drops them: places_pending rises and falls again within minutes.\n", int(neLUExtFor.Hours()), int(neLUExtKeep.Hours())/24)

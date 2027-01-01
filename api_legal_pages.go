@@ -186,7 +186,7 @@ Dienst unter dem Konto dieses Schlüssels: Wir speichern je Konto und Tag Zählw
 Browser ein Schlüssel eingetragen, sendet die Karte ihn mit Baummeldungen an diesen Server; an {OBS_NAME} geht dann zusätzlich
 zur Kennung <code>reporter</code> nur ein gleichbleibendes <strong>Pseudonym des Kontos</strong> (HMAC-SHA-256, weder Schlüssel
 noch Name noch Adresse), von dem dort ein gesalzener Hash gespeichert wird; frühere Meldungen derselben Kennung werden dabei
-demselben Konto zugerechnet. Abrufbar sind darüber ausschließlich Zählwerte. Zweck: Abrechnung gegenüber dem Schlüsselinhaber;
+demselben Konto zugerechnet. Fragt ein angeschlossener Dienst mit Ihrem Schlüssel amtliche Kundmachungen zu einem Gebiet ab, erhält der Partnerdienst, der sie führt, dasselbe Pseudonym und ein auf 0,01° vergrößertes Rechteck um das Gebiet – nicht den Schlüssel, nicht den Umriss; gezählt wird nur die Abfrage. Abrufbar sind darüber ausschließlich Zählwerte. Zweck: Abrechnung gegenüber dem Schlüsselinhaber;
 Rechtsgrundlage: Art. 6 Abs. 1 lit. b DSGVO (Vertrag) bzw. lit. f (Abrechnung). Auf Anfrage oder bei Rückgabe des Schlüssels wird
 die Zuordnung gelöscht; die Meldungen selbst bleiben anonym bestehen.</p>
 <p>Wenn Sie in der Karte einen Baum melden, benennen, vermessen oder einen fehlenden Baum ergänzen (Baumkarte; langes Drücken auf die

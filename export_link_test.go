@@ -429,6 +429,7 @@ var billingRoutes = []struct {
 	{"picture tile", "/api/v1/ne/mvt/pic/lu/14/8834/5718.png", "layers", 'p', "handleNEMVTLayer", true},
 	{"offline pack", "/api/v1/ne/glyph/offline?w=500&h=500", "offline", 0, "handleNEGlyphOffline", true},
 	{"large count", "/api/v1/ne/glyph/area?u=adm%3D612&f=ht%3E%3D50", "area", 0, "handleNEGlyphArea", true}, // one unit per cell-exact pass over a large unit, not per poll
+	{"announced matters of an area", "/contrib/api/v1/ne/ahead?adm=612", "", 0, "neLULiveCount", true},      // kind notices: one per area and 10 minutes, not per poll
 	{"tree report", "/api/v1/trees/report", "", 0, "treeReportDo", true},
 }
 
@@ -989,7 +990,7 @@ func TestLinkTokenFanOut(t *testing.T) {
 	// statement and CSV
 	rows := acctLedgerRows("org", 0, 1<<40, true)
 	csv := string(acctCSV(rows))
-	if !strings.HasSuffix(strings.SplitN(csv, "\n", 2)[0], ",limited,via_links,link_fanout") || !strings.Contains(csv, ",100,"+ltItoa(linkFanAddrs)+"\n") {
+	if !strings.HasSuffix(strings.SplitN(csv, "\n", 2)[0], ",limited,via_links,link_fanout,notices") || !strings.Contains(csv, ",100,"+ltItoa(linkFanAddrs)+"\n") {
 		t.Errorf("csv: %s", csv)
 	}
 }

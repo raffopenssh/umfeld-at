@@ -655,8 +655,10 @@ type acctLedgerRow struct {
 	acctDay
 }
 
-// acctKinds — the CSV's product columns, in order.
-var acctKinds = []string{"table", "tiles", "archive", "project", "features", "layers", "area", "offline", "other"}
+// acctKinds — the products. In the CSV `notices` (one lookup of an area, ne_landuse_live.go) is the last column: columns are only ever appended.
+var acctKinds = []string{"table", "tiles", "archive", "project", "features", "layers", "area", "offline", "other", "notices"}
+
+var acctCSVKinds = acctKinds[:len(acctKinds)-1]
 
 // acctLedgerRows — rows of one account ("" = all) per day or month, sorted.
 func acctLedgerRows(id string, since, until int64, byMonth bool) []acctLedgerRow {
@@ -717,17 +719,17 @@ func acctVia(d *acctDay) (n int64) {
 	return
 }
 
-// acctCSV — the ledger as a sheet: period,account,exports,<products…>,bytes,reports,limited,via_links,link_fanout
+// acctCSV — the ledger as a sheet: period,account,exports,<products…>,bytes,reports,limited,via_links,link_fanout,notices
 // (new columns are only ever appended).
 func acctCSV(rows []acctLedgerRow) []byte {
 	var b strings.Builder
-	b.WriteString("period,account,exports," + strings.Join(acctKinds, ",") + ",bytes,reports,limited,via_links,link_fanout\n")
+	b.WriteString("period,account,exports," + strings.Join(acctCSVKinds, ",") + ",bytes,reports,limited,via_links,link_fanout,notices\n")
 	for _, r := range rows {
 		b.WriteString(r.Period + "," + r.ID + "," + strconv.FormatInt(r.Exports, 10))
-		for _, k := range acctKinds {
+		for _, k := range acctCSVKinds {
 			b.WriteString("," + strconv.FormatInt(r.Kinds[k], 10))
 		}
-		b.WriteString("," + strconv.FormatInt(r.Bytes, 10) + "," + strconv.FormatInt(r.Reports, 10) + "," + strconv.FormatInt(r.Limited, 10) + "," + strconv.FormatInt(acctVia(&r.acctDay), 10) + "," + strconv.FormatInt(r.Fan, 10) + "\n")
+		b.WriteString("," + strconv.FormatInt(r.Bytes, 10) + "," + strconv.FormatInt(r.Reports, 10) + "," + strconv.FormatInt(r.Limited, 10) + "," + strconv.FormatInt(acctVia(&r.acctDay), 10) + "," + strconv.FormatInt(r.Fan, 10) + "," + strconv.FormatInt(r.Kinds["notices"], 10) + "\n")
 	}
 	return []byte(b.String())
 }
