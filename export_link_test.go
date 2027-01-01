@@ -990,7 +990,7 @@ func TestLinkTokenFanOut(t *testing.T) {
 	// statement and CSV
 	rows := acctLedgerRows("org", 0, 1<<40, true)
 	csv := string(acctCSV(rows))
-	if !strings.HasSuffix(strings.SplitN(csv, "\n", 2)[0], ",limited,via_links,link_fanout,notices") || !strings.Contains(csv, ",100,"+ltItoa(linkFanAddrs)+"\n") {
+	if !strings.HasSuffix(strings.SplitN(csv, "\n", 2)[0], ",limited,via_links,link_fanout,notices") || !strings.Contains(csv, ",100,"+ltItoa(linkFanAddrs)+",0\n") {
 		t.Errorf("csv: %s", csv)
 	}
 }
