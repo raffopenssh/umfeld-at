@@ -45,7 +45,7 @@ func luLive(t *testing.T) *luSender {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	neLULiveConfig(srv.URL, "")
+	neLULiveConfig(srv.URL, "hub-token", "door-token")
 	return s
 }
 
@@ -78,6 +78,9 @@ func TestLandUseLive(t *testing.T) {
 	u := s.last().URL.String()
 	if !strings.Contains(u, "bbox=14.49,47.59,14.51,47.61&") || strings.Contains(u, strings.TrimPrefix(area, "adm=")) {
 		t.Errorf("asked: %s", u)
+	}
+	if h := s.last().Header; h.Get("Authorization") != "Bearer hub-token" || h.Get("X-Exedev-Authorization") != "Bearer door-token" || strings.Contains(u, "token") {
+		t.Errorf("credentials: %v", h)
 	}
 	// nothing of it is kept
 	all, _ := neLU.all()
@@ -174,9 +177,9 @@ func TestLandUseLiveAccount(t *testing.T) {
 }
 
 func TestLandUseLiveConfig(t *testing.T) {
-	defer neLULiveConfig("", "")
+	defer neLULiveConfig("", "", "")
 	for u, on := range map[string]bool{"": false, "https://a.example": true, "http://a.example": false, "http://127.0.0.1:9": true, "https://u:p@a.example": false, "ftp://a.example": false} {
-		neLULiveConfig(u, "")
+		neLULiveConfig(u, "", "")
 		if neLULiveStats()["on"].(bool) != on {
 			t.Errorf("%q", u)
 		}

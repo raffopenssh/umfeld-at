@@ -6,7 +6,9 @@ package main
 // per request of /ne/ahead. They then pass through the same matter, place and state rules as
 // what is stored. OFF without UMFELD_LANDUSE_LOOKUP, the base URL of the sender's API
 // (https, or http on loopback); UMFELD_LANDUSE_LOOKUP_TOKEN goes as Bearer where the
-// platform does not vouch for us.
+// platform does not vouch for us, UMFELD_LANDUSE_LOOKUP_EXE_TOKEN as X-Exedev-Authorization
+// where its proxy stands before the API (a private VM of another account). Request headers
+// only: never in a URL, a log line or an answer.
 //
 //	GET {base}/api/v1/ahead/items?bbox=w,s,e,n&by=site&lean=1&format=ndjson     one item a line
 //	    by=site  every paper of a matter with ANY site in the box; the answer says so with
@@ -58,6 +60,7 @@ var neLULive = struct {
 	mu       sync.Mutex
 	base     string
 	token    string
+	door     string // for the proxy before the API
 	until    time.Time // not asked before: it failed, or said so
 	limited  bool
 	warned   time.Time
@@ -74,14 +77,14 @@ var neLULive = struct {
 var neLULiveClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func neLULiveEnv() {
-	neLULiveConfig(os.Getenv("UMFELD_LANDUSE_LOOKUP"), os.Getenv("UMFELD_LANDUSE_LOOKUP_TOKEN"))
+	neLULiveConfig(os.Getenv("UMFELD_LANDUSE_LOOKUP"), os.Getenv("UMFELD_LANDUSE_LOOKUP_TOKEN"), os.Getenv("UMFELD_LANDUSE_LOOKUP_EXE_TOKEN"))
 }
 
-func neLULiveConfig(base, token string) {
+func neLULiveConfig(base, token, door string) {
 	c := &neLULive
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.base, c.token, c.until, c.limited = "", strings.TrimSpace(token), time.Time{}, false
+	c.base, c.token, c.door, c.until, c.limited = "", strings.TrimSpace(token), strings.TrimSpace(door), time.Time{}, false
 	if base = strings.TrimRight(strings.TrimSpace(base), "/"); base == "" {
 		return
 	}
@@ -165,7 +168,7 @@ func neLULiveCount(id, area string, near int) {
 func neLULookup(r *http.Request, box [4]float64, area string, near int) *neLULiveAns {
 	c := &neLULive
 	c.mu.Lock()
-	base, token, pause, limited := c.base, c.token, time.Until(c.until), c.limited
+	base, token, door, pause, limited := c.base, c.token, c.door, time.Until(c.until), c.limited
 	c.mu.Unlock()
 	if base == "" {
 		return nil
@@ -188,7 +191,7 @@ func neLULookup(r *http.Request, box [4]float64, area string, near int) *neLULiv
 	ctx, cancel := context.WithTimeout(r.Context(), neLULiveWait)
 	defer cancel()
 	start := time.Now()
-	wait, err := neLULiveGet(ctx, a, fmt.Sprintf("%s/api/v1/ahead/items?bbox=%.2f,%.2f,%.2f,%.2f&by=site&lean=1&format=ndjson", base, b[0], b[1], b[2], b[3]), token, acctPseudonym(id))
+	wait, err := neLULiveGet(ctx, a, fmt.Sprintf("%s/api/v1/ahead/items?bbox=%.2f,%.2f,%.2f,%.2f&by=site&lean=1&format=ndjson", base, b[0], b[1], b[2], b[3]), token, door, acctPseudonym(id))
 	a.MS = time.Since(start).Milliseconds()
 	if r.Context().Err() != nil {
 		return a // the caller left: says nothing about the sender
@@ -222,7 +225,7 @@ func neLULookup(r *http.Request, box [4]float64, area string, near int) *neLULiv
 }
 
 // neLULiveGet — errors never carry the address: a box may be where somebody lives.
-func neLULiveGet(ctx context.Context, a *neLULiveAns, u, token, pseud string) (wait time.Duration, err error) {
+func neLULiveGet(ctx context.Context, a *neLULiveAns, u, token, door, pseud string) (wait time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return 0, errors.New("request not made")
@@ -230,6 +233,9 @@ func neLULiveGet(ctx context.Context, a *neLULiveAns, u, token, pseud string) (w
 	req.Header.Set("User-Agent", peerUserAgent("umfeld-at/lookup"))
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if door != "" {
+		req.Header.Set("X-Exedev-Authorization", "Bearer "+door)
 	}
 	if pseud != "" {
 		req.Header.Set("X-Reporter-Account", pseud)

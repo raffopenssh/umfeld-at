@@ -71,7 +71,7 @@ func luTestEnv(t *testing.T, on bool) *luTest {
 	neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
 	luReads(t, "2026-10-01T08:00:00Z", "2026-12-20T08:00:00Z")
 	neLUOnce.Do(func() {})
-	neLULiveConfig("", "")
+	neLULiveConfig("", "", "")
 	if on {
 		neLUConfig(luTestPath, "sender-a,sender-a:sender-token-0123456789", "reader-a,reader-t:reader-token-0123456789,short:abc")
 	} else {
@@ -82,7 +82,7 @@ func luTestEnv(t *testing.T, on bool) *luTest {
 		neLUTileURL, neLUDir = url, dir
 		neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
 		neLUConfig("", "", "")
-		neLULiveConfig("", "")
+		neLULiveConfig("", "", "")
 	})
 	return env
 }
