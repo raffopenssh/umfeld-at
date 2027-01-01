@@ -1119,7 +1119,7 @@ func neReportsWalk(claimed bool) map[string]interface{} {
 		for n := 1; n <= neEverDepthMax; n++ {
 			ks.Chunks += d[n]
 		}
-		ks.RefBBox = daily.kgRefBBox[kg]
+		ks.RefBBox, ks.FullAt = daily.kgRefBBox[kg], daily.kgFull[kg]
 		kgStats[kg] = ks
 	}
 	neReportsScanMemo.Lock()
@@ -1220,6 +1220,7 @@ type neDailyAgg struct {
 	// (capped at neEverDepthMax), written by closeKG from kgPass.
 	kgDepth   map[string]*[neEverDepthMax + 1]int
 	kgRefBBox map[string]string    // neBBoxKey of the report that last replaced the KG's set
+	kgFull    map[string]string    // day of the latest report for the whole set (≥ neDoneShare)
 	kgPass    map[string]*neKGPass // open KGs only
 }
 
@@ -1243,7 +1244,7 @@ func (a *neDailyAgg) dayIndex(day string) (uint16, bool) {
 	}
 	if a.chunks == nil {
 		a.chunks, a.dayKGs, a.hex, a.kgDepth = map[string]map[uint64]neChunkObs{}, map[uint16]map[string]bool{}, map[string]uint64{}, map[string]*[neEverDepthMax + 1]int{}
-		a.kgRefBBox, a.kgPass = map[string]string{}, map[string]*neKGPass{}
+		a.kgRefBBox, a.kgFull, a.kgPass = map[string]string{}, map[string]string{}, map[string]*neKGPass{}
 		a.first = t
 	}
 	if t.Before(a.first) {
@@ -1311,6 +1312,7 @@ type neKGPassClass struct {
 	gen     uint32
 	size    int       // chunks stamped with gen
 	refBBox []float64 // bbox of the report that last replaced the set
+	full    string    // day of the latest report for the whole set
 }
 
 type neKGChunkObs struct {
@@ -1458,6 +1460,9 @@ func (a *neDailyAgg) add(kg string, s neStoredReport) {
 			}
 		}
 	}
+	if day := s.ReceivedAt[:10]; !lossy && float64(len(keys)) >= neDoneShare*float64(kc.size) && day > kc.full {
+		kc.full = day
+	}
 	for _, k := range keys {
 		// national: distinct land per day (chart, glyph)
 		o, seen := chunks[k]
@@ -1502,7 +1507,7 @@ func (a *neDailyAgg) closeKG(kg string) {
 			depth[min(int(o.n), neEverDepthMax)]++
 		}
 	}
-	a.kgDepth[kg] = depth
+	a.kgDepth[kg], a.kgFull[kg] = depth, kc.full
 	if k := neBBoxKey(kc.refBBox); k != "" {
 		a.kgRefBBox[kg] = k
 	}

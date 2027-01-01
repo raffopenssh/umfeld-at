@@ -94,6 +94,7 @@ type neKGReportStat struct {
 	// chunks of legacy layouts are out), stripped unchanged reports included.
 	Depth   [neEverDepthMax + 1]int
 	Chunks  int
+	FullAt  string // day of the latest report that stands for the whole current set
 	RefBBox string // neBBoxKey of the full report that defines the current set ("" = LastBBox)
 }
 

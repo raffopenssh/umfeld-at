@@ -7,7 +7,13 @@ package main
 // ne_landuse.go is switched on; else the 404 of an unknown path. One row per matter (its documents share `matter`).
 //
 //   - Place: a site sent as exact is a point in a plot; the plot is read from the live
-//     cadastre tiles (ne_landuse_place.go) and joined by its cells. Distance runs from them, not from the item's one point. The rest is listed as place_not_exact.
+//     cadastre tiles (ne_landuse_place.go) and joined by its cells. Distance runs from them, not from the item's one point. The rest is listed as place_not_exact,
+//     with the distance of its point.
+//   - Nothing expected on any plot (a fish pass, a solar field, a fence): the announced
+//     point gives the distance and no plot is read, so these do not count against
+//     neAheadPlots. cells=1 and sketch=1 read the plots of the page. place_from says which.
+//   - enclosure: a fence or an enclosure is named. Alone it is no building and expects
+//     nothing; it is marked, as land closed off is a change of its own.
 //   - expects: per PLOT, what the documents, read from the latest back, let one expect in
 //     the declared layer (neAheadRead: the whole rule). A matter may expect different things
 //     on different plots; a cell is judged by the plot that holds most of it.
@@ -21,7 +27,11 @@ package main
 //     too_early  the expected change is there, but before the paper day or inside that lag
 //     other      cannot be checked: nothing is expected in the building figures, the
 //                documents do not say, or none has a day (not_checked says which)
+//     not_compared  the register was not read on two different days at half of the cells
+//                that count (ne_landuse_read.go): a change could not show
 //     waiting    the rest
+//   - hearing_at and deadline: of the latest document with one ahead, else the latest that
+//     has one. next = the hearing if it is ahead, else the deadline: that is mostly the day before.
 //   - one register change (touching cells first seen the same day), several matters: the one
 //     with the fewest plots, then the earliest paper, keeps it. The others carry
 //     same_change_as, are counted in same_change_n and not in by_state.arrived.
@@ -37,6 +47,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -57,6 +68,10 @@ const (
 	neAheadPlots   = 4000    // plots read per answer
 	neAheadDraw    = 400     // shapes per sketch
 	neAheadNote    = "Most entries are applications, not permits. No entry does not mean that nothing is planned. `arrived` = the declared layer gained (or lost) building area at this place long enough after the first document: it fits, it does not say that one caused the other."
+	neAheadPlotAll = "`today` counts the cells of the whole plot, not of the building site: tall trees on most of them do not mean that trees are felled."
+	neAheadReadBy  = "`register_compared` = first and latest day the register was read at these cells; null = not read on two different days, so no change could show. Changes since `to` are not known yet."
+	neAheadAround  = "`register_around` = confirmed changed cells in the cadastral municipality of the plots since our first read, building_cells_n of them with building area gained or lost. None or next to none = the register itself hardly moved there although it was read: waiting then says little about what is built."
+	neAheadFrom    = "`place_from`: live cadastre = cells of the plot as it is today; announced point = nothing expected here, distance_m is from the point and no plot was read (cells=1 or sketch=1 reads it)."
 	neAheadTall    = "ht>=20" // named word tall-trees
 	neAheadOrg     = "bio"    // organic farmland
 	neAheadN2K     = "n2k"    // Natura 2000
@@ -86,6 +101,35 @@ var neAheadKinds = map[string]struct {
 	"loss":     {neAheadExpLoss, "loss", "Abbruch"},
 }
 
+// neAheadZoning — object types that say nothing of what is built, or too little.
+var neAheadZoning = map[string]bool{"": true, "widmung": true, "bebauungsplan": true, "entwicklungskonzept": true, "sonstiges": true, "abbruch": true}
+
+var (
+	neAheadFenceRe = regexp.MustCompile(`gehege|gatter|einfried|umzäun|einzäun|umzaun|einzaun|pferch|zaunanlage|zaunbau|schutzzaun|(^|[^a-zäöü])(wild)?(zaun|zäune?n?)([^a-zäöü]|$)`)
+	neAheadHouseRe = regexp.MustCompile(`haus|häus|gebäude|stall|ställe|halle|garage|carport|hütte|schuppen|dach|dächer|unterstand|scheune|stadel|silo|lager|raum|räume|werkstatt|büro|zubau|umbau|neubau|wohn|terrasse|pavillon|container`)
+)
+
+// neAheadFence — a fence or an enclosure is named; alone = and no building beside it.
+func neAheadFence(it *neLUItem) (named, alone bool) {
+	t := strings.ToLower(it.Title)
+	named = neAheadFenceRe.MatchString(t)
+	switch it.ObjectType {
+	case "tierhaltung", "nebengebaeude", "landwirtschaftsbau":
+		alone = named && !neAheadHouseRe.MatchString(t)
+	}
+	return named, alone
+}
+
+// neAheadShows — would it show as building area. Keeping animals under forest or farm
+// law is an enclosure or a feeding place; a stable comes under building law.
+func neAheadShows(it *neLUItem) bool {
+	_, fence := neAheadFence(it)
+	return neAheadBuildings[it.ObjectType] && !fence && !(it.ObjectType == "tierhaltung" && it.Category == "land_forst")
+}
+
+// neAheadOther — about something known that is neither a building nor zoning.
+func neAheadOther(it *neLUItem) bool { return !neAheadZoning[it.ObjectType] && !neAheadShows(it) }
+
 var neAheadLabels = map[string]map[string]string{
 	"kind": {"rezoning": neAheadKinds["rezoning"].label, "release": neAheadKinds["release"].label, "building": neAheadKinds["building"].label, "loss": neAheadKinds["loss"].label},
 	"zone": {"bauland": "Bauland, Nutzung nicht genannt", "vorbehalt": "Aufschließungsgebiet oder Vorbehalt"},
@@ -97,46 +141,54 @@ var neAheadStands = map[string]string{"announced": "announced", "applied": "anno
 
 // neAheadStates — goes with every answer: the public guide has no word of this route.
 var neAheadStates = map[string]string{
-	"arrived":   "the expected change is confirmed in the register and was first seen at least min_lag_days after the first document",
-	"next_date": "a hearing or a deadline is ahead",
-	"too_early": "the expected change is there, but from before the first document or inside min_lag_days",
-	"other":     "cannot be checked: would not show as a building in the register, not stated, or no document has a day (not_checked)",
-	"waiting":   "the expected change is not in the register yet",
+	"arrived":      "the expected change is confirmed in the register and was first seen at least min_lag_days after the first document",
+	"next_date":    "a hearing or a deadline is ahead",
+	"too_early":    "the expected change is there, but from before the first document or inside min_lag_days",
+	"not_compared": "the register was read only once at this place so far: a change could not show",
+	"other":        "cannot be checked: would not show as a building in the register, not stated, or no document has a day (not_checked)",
+	"waiting":      "the expected change is not in the register yet",
 }
 
 // neAheadRule — neAheadRead in words, for the private guide.
 const neAheadRule = `What is expected, plot by plot. Read the documents of the matter from the latest back; the first that says something about the plot decides.
   1. A document speaks of the plots it names exactly; one that names none exactly speaks of the whole matter.
   2. change=remove → loss. change=new|extend → building if object_type is a building, else nothing. alter, owner, unknown → next document.
+     A fence or an enclosure without a building is no building, whatever its object_type (enclosure:true).
   3. change=status, and some site of the document has a role or a class: only this plot's own two classes count.
      One or both missing (or two that contradict) → not stated: next document, where the item's pair no longer counts for this plot.
   4. change=status, and no site has a role or a class: the item's pair; one missing → next document.
   5. A pair: to bauland* from vorbehalt → release; to bauland* from any other class but bauland* → rezoning; all else → nothing.
-  No document left → not stated.
+  No document left → nothing, if all of them were about something that is neither a building nor zoning; else not stated.
 A release and a rezoning expect a building gain, with the same min_lag_days.
 `
 
 var neAheadBuf = map[string]float64{"klein": 250, "mittel": 1000, "gross": 5000}
 
 type neAheadMatter struct {
-	id     string
-	items  []*neLUItem
-	rep    *neLUItem // the latest document
-	exact  []*neLUSite
-	rough  int
-	buf    float64
-	paper  uint32 // day of the first document
-	last   uint32 // of the latest
-	next   uint32
-	nextK  string
-	dist   float64
-	inside int
-	cells  []uint64         // res 12, sorted, each once: share >= 128, or the fullest of a small plot
-	share  map[uint64]uint8 // every cell the plots touch
-	sent   bool             // some extent is still the sender's
-	area   float64
-	cut    bool // a document has more sites than were sent
-	plots  int  // distinct points named
+	id               string
+	items            []*neLUItem
+	rep              *neLUItem // the latest document
+	exact            []*neLUSite
+	rough            int
+	buf              float64
+	paper            uint32 // day of the first document
+	last             uint32 // of the latest
+	next             uint32
+	nextK            string
+	hear             string // as sent: local time
+	dead             string
+	light            bool // nothing expected: placed by its points
+	seenN, seenOf    int  // cells read on two days, of those that count
+	seenFrom, seenTo uint32
+	around           map[string]interface{} // nil = the KG is not known
+	dist             float64
+	inside           int
+	cells            []uint64         // res 12, sorted, each once: share >= 128, or the fullest of a small plot
+	share            map[uint64]uint8 // every cell the plots touch
+	sent             bool             // some extent is still the sender's
+	area             float64
+	cut              bool // a document has more sites than were sent
+	plots            int  // distinct points named
 
 	on []*neAheadPlot // each plot once
 	at map[uint64]int // cell → the plot in `on` that holds most of it
@@ -159,7 +211,8 @@ type neAheadPlot struct {
 	was, part  float64 // as announced; 0 = not stated
 	area       float64
 	live       bool
-	got        int // m² arrived, in the direction expected
+	kg         string // "" = not known
+	got        int    // m² arrived, in the direction expected
 	hit, early bool
 }
 
@@ -190,6 +243,7 @@ func neAheadZones(from, to string) neAheadSay {
 // neAheadRead — the rule (neAheadRule has it in words) for one plot; nil = a matter
 // without an exact place. items: the oldest first.
 func neAheadRead(items []*neLUItem, plot *neLUPt) neAheadSay {
+	other, vague := false, false
 	open := false // a later document went plot by plot and left this one open
 	for i := len(items) - 1; i >= 0; i-- {
 		it := items[i]
@@ -210,13 +264,14 @@ func neAheadRead(items []*neLUItem, plot *neLUPt) neAheadSay {
 		case "remove":
 			return neAheadSay{kind: "loss", said: true}
 		case "new", "extend":
-			if neAheadBuildings[it.ObjectType] {
+			if neAheadShows(it) {
 				return neAheadSay{kind: "building", said: true}
 			}
 			return neAheadSay{said: true}
 		case "status":
 			if !each {
 				if open || it.FromClass == "" || it.ToClass == "" {
+					other, vague = other || neAheadOther(it), vague || !neAheadOther(it)
 					continue
 				}
 				return neAheadZones(it.FromClass, it.ToClass)
@@ -234,10 +289,12 @@ func neAheadRead(items []*neLUItem, plot *neLUPt) neAheadSay {
 			if o.said && !clash {
 				return o
 			}
-			open = true
+			open, vague = true, true
+		default:
+			other, vague = other || neAheadOther(it), vague || !neAheadOther(it)
 		}
 	}
-	return neAheadSay{}
+	return neAheadSay{said: other && !vague}
 }
 
 // read — the plots before their extents are known, one per point.
@@ -292,6 +349,8 @@ func (m *neAheadMatter) stateOf(hit, early, expects bool) string {
 		return "too_early"
 	case !expects || m.paper == 0:
 		return "other"
+	case !m.compared():
+		return "not_compared"
 	}
 	return "waiting"
 }
@@ -349,11 +408,13 @@ func neAheadMatters(items []*neLUItem, today uint32) []*neAheadMatter {
 				m.paper = d
 			}
 			m.buf = max(m.buf, neAheadBuf[it.Scale])
-			for _, x := range [2][2]string{{"hearing", it.HearingAt}, {"deadline", it.Deadline}} {
-				if d := neAheadDay(x[1]); d >= today && (m.next == 0 || d < m.next) {
-					m.next, m.nextK = d, x[0]
+			later := func(was *string, s string) { // the oldest document first
+				if d := neAheadDay(s); d > 0 && (d >= today || neAheadDay(*was) < today) {
+					*was = s
 				}
 			}
+			later(&m.hear, it.HearingAt)
+			later(&m.dead, it.Deadline)
 			m.cut = m.cut || it.Truncated
 			for i := range it.Sites {
 				pts[neLUPtOf(it.Sites[i].Lon, it.Sites[i].Lat)] = true
@@ -363,6 +424,11 @@ func neAheadMatters(items []*neLUItem, today uint32) []*neAheadMatter {
 					m.rough++
 				}
 			}
+		}
+		if d := neAheadDay(m.hear); d >= today {
+			m.next, m.nextK = d, "hearing"
+		} else if d := neAheadDay(m.dead); d >= today {
+			m.next, m.nextK = d, "deadline"
 		}
 		m.plots = len(pts)
 		if m.buf == 0 {
@@ -384,6 +450,30 @@ func (m *neAheadMatter) close(o *neChgOutline, lim float64) bool {
 		}
 	}
 	return false
+}
+
+// point — metres from a point to the outline: 0 = inside, +Inf = beyond lim.
+func (o *neChgOutline) point(lon, lat, lim float64) float64 {
+	if o.inside(lon, lat) {
+		return 0
+	}
+	return max(1, math.Round(o.dist(lon, lat, max(lim, 1))))
+}
+
+// nothing — every plot is known to expect nothing.
+func (m *neAheadMatter) nothing() bool {
+	on, _ := m.read()
+	return len(on) > 0 && !slices.ContainsFunc(on, func(p *neAheadPlot) bool { return !p.said || p.kind != "" })
+}
+
+// placeLight — by the announced points alone; false = beyond lim.
+func (m *neAheadMatter) placeLight(o *neChgOutline, lim float64) bool {
+	m.light, m.dist = true, math.Inf(1)
+	for _, s := range m.exact {
+		m.dist = min(m.dist, o.point(s.Lon, s.Lat, lim))
+	}
+	m.state = m.stateOf(false, false, false)
+	return !math.IsInf(m.dist, 1)
 }
 
 // place — the cells of the plots and their distance to the outline. ready = false: an
@@ -423,7 +513,7 @@ func (m *neAheadMatter) place(o *neChgOutline, lim float64, ext map[neLUPt]*neLU
 			m.rough++
 			continue
 		}
-		p.area = e.area
+		p.area, p.kg = e.area, e.kg
 		var kids []h3.Cell
 		if len(e.full) > 0 { // h3 panics on an empty list
 			var err error
@@ -787,6 +877,10 @@ func (m *neAheadMatter) head() map[string]interface{} {
 	if r.ZoneFrom != "" || r.ZoneTo != "" {
 		out["zone_from"], out["zone_to"] = r.ZoneFrom, r.ZoneTo
 	}
+	if slices.ContainsFunc(m.items, func(it *neLUItem) bool { n, _ := neAheadFence(it); return n }) {
+		out["enclosure"] = true
+	}
+	out["hearing_at"], out["deadline"] = neAheadSaid(m.hear), neAheadSaid(m.dead)
 	if m.next > 0 {
 		out["next"] = map[string]interface{}{"kind": m.nextK, "date": neAheadDate(m.next)}
 	}
@@ -795,7 +889,18 @@ func (m *neAheadMatter) head() map[string]interface{} {
 
 func (m *neAheadMatter) row(x *neChgIdx, sketch, cells bool) map[string]interface{} {
 	out := m.head()
-	out["state"], out["changed"], out["fit"] = m.state, m.changed, m.fit()
+	out["state"], out["changed"], out["fit"] = m.state, m.changed, nil
+	if !m.light {
+		out["fit"] = m.fit()
+	}
+	out["register_around"] = nil
+	if m.around != nil {
+		out["register_around"] = m.around
+	}
+	out["register_compared"] = nil
+	if m.compared() {
+		out["register_compared"] = map[string]interface{}{"from": neAheadDate(m.seenFrom), "to": neAheadDate(m.seenTo), "cells_compared": m.seenN, "cells_of": m.seenOf}
+	}
 	if m.hit != nil {
 		out["arrived"] = m.hit
 	}
@@ -807,6 +912,9 @@ func (m *neAheadMatter) row(x *neChgIdx, sketch, cells bool) map[string]interfac
 	}
 	out["distance_m"], out["cells_n"], out["cells_inside"] = m.dist, len(m.cells), m.inside
 	out["sites_area_m2"], out["sites_not_exact"] = math.Round(m.area), m.rough
+	if m.light && len(m.cells) == 0 { // not read, which is not none
+		out["cells_n"], out["cells_inside"], out["sites_area_m2"] = nil, nil, nil
+	}
 	own := 0.0
 	for _, it := range m.items {
 		own = max(own, it.Area)
@@ -815,6 +923,9 @@ func (m *neAheadMatter) row(x *neChgIdx, sketch, cells bool) map[string]interfac
 		out["area_m2"] = own // as the document has it: maybe the whole plan's
 	}
 	l := m.judged()
+	if m.light {
+		l = nil
+	}
 	some := func(f func(*neAheadPlot) bool) bool { return slices.ContainsFunc(l, f) }
 	switch {
 	case some((*neAheadPlot).shrunk):
@@ -833,6 +944,12 @@ func (m *neAheadMatter) row(x *neChgIdx, sketch, cells bool) map[string]interfac
 	out["place_from"] = "live cadastre"
 	if m.sent {
 		out["place_from"] = "sender, live cadastre being read"
+	}
+	if m.light {
+		out["place_from"] = "announced point"
+		if cells = cells && len(m.cells) > 0; len(m.cells) > 0 {
+			out["place_from"] = "announced point, cells from the live cadastre"
+		}
 	}
 	if cells { // the columns of the NE rows
 		ids := make([]uint64, 0, len(m.share))
@@ -1017,9 +1134,9 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 	}
 	want := q.Get("state")
 	switch want {
-	case "", "arrived", "next_date", "too_early", "other", "waiting":
+	case "", "arrived", "next_date", "too_early", "other", "not_compared", "waiting":
 	default:
-		apiError(w, "state= arrived | next_date | too_early | other | waiting", 400)
+		apiError(w, "state= arrived | next_date | too_early | other | not_compared | waiting", 400)
 		return
 	}
 	curD, curID := -1.0, ""
@@ -1052,7 +1169,7 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 	now := uint32(time.Now().Unix()) / 86400 * 86400
 	var hits []*neAheadMatter
 	rough, roughN := []map[string]interface{}{}, 0
-	by := map[string]int{"arrived": 0, "next_date": 0, "too_early": 0, "other": 0, "waiting": 0}
+	by := map[string]int{"arrived": 0, "next_date": 0, "too_early": 0, "other": 0, "not_compared": 0, "waiting": 0}
 	limOf := func(m *neAheadMatter) float64 {
 		if near >= 0 {
 			return float64(near)
@@ -1060,24 +1177,28 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		return m.buf
 	}
 	asRough := func(m *neAheadMatter) {
-		d := 0.0
-		if !o.inside(m.rep.Lon, m.rep.Lat) {
-			if d = o.dist(m.rep.Lon, m.rep.Lat, max(limOf(m), 1)); math.IsInf(d, 1) {
-				return
-			}
+		d := o.point(m.rep.Lon, m.rep.Lat, limOf(m))
+		if math.IsInf(d, 1) {
+			return
 		}
 		if roughN++; len(rough) < neAheadRough {
 			h := m.head()
-			h["precision"], h["point_distance_m"], h["place"] = m.rep.Precision, math.Round(d), "place not exact"
+			h["precision"], h["distance_m"], h["place"] = m.rep.Precision, d, "place not exact"
 			rough = append(rough, h)
 		}
 	}
-	var cands []*neAheadMatter
+	var cands, lights []*neAheadMatter
 	var pts, sent []neLUPt // sent: the sender gave cells, nobody waits for these
 	for _, m := range neAheadMatters(items, now) {
 		if len(m.exact) == 0 {
 			asRough(m)
-		} else if m.close(o, limOf(m)) {
+		} else if !m.close(o, limOf(m)) {
+			continue
+		} else if m.nothing() {
+			if m.placeLight(o, limOf(m)) {
+				lights = append(lights, m)
+			}
+		} else {
 			cands = append(cands, m)
 			for _, s := range m.exact {
 				if k := neLUPtOf(s.Lon, s.Lat); len(s.Cells) > 0 {
@@ -1092,12 +1213,13 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		apiError(w, fmt.Sprintf("%d plots to read here, %d at most: take a smaller area or a smaller near=", n, neAheadPlots), 413)
 		return
 	}
-	ext, missing := neLUPlace.wait(r.Context(), pts, neAreaWait)
-	live, refreshing := neLUPlace.get(sent)
+	ext, missing, refreshing := neLUPlace.wait(r.Context(), pts, neAreaWait)
+	live, n, behind := neLUPlace.get(sent)
+	refreshing += n + behind
 	for k, e := range live {
 		ext[k] = e
 	}
-	judged := cands[:0]
+	judged, look, perKG := cands[:0], newNELULook(), x.perKG()
 	for _, m := range cands {
 		hit, ready := m.place(o, limOf(m), ext)
 		if !ready {
@@ -1109,15 +1231,18 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		if !hit {
 			continue
 		}
+		m.compare(look)
+		m.around = neAheadAroundOf(m, perKG)
 		m.judge(x)
 		judged = append(judged, m)
 	}
 	neAheadSame(x, judged)
+	judged = append(judged, lights...)
 	same, undated := 0, 0
 	kinds := map[string]map[string]int{}
 	for k := range neAheadKinds {
 		if k != "loss" {
-			kinds[k] = map[string]int{"arrived": 0, "next_date": 0, "too_early": 0, "waiting": 0}
+			kinds[k] = map[string]int{"arrived": 0, "next_date": 0, "too_early": 0, "not_compared": 0, "waiting": 0}
 		}
 	}
 	for _, m := range judged {
@@ -1153,6 +1278,14 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		next = fmt.Sprintf("%.0f.%s", hits[limit-1].dist, hits[limit-1].id)
 	}
 	today, done := neAheadGround(hits)
+	if q.Get("sketch") == "1" || q.Get("cells") == "1" {
+		n, behind, err := neAheadLightPlots(r, o, hits)
+		if err != nil {
+			apiError(w, err.Error(), 413)
+			return
+		}
+		missing, refreshing = missing+n, refreshing+behind
+	}
 	rows := make([]map[string]interface{}, 0, len(hits))
 	for _, m := range hits {
 		row := m.row(x, q.Get("sketch") == "1", q.Get("cells") == "1")
@@ -1163,7 +1296,7 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 	out := map[string]interface{}{"pending": !done || missing > 0 || refreshing > 0, "places_pending": missing, "places_refreshing": refreshing, "total": total, "count": len(rows), "by_state": by, "by_kind": kinds, "undated_n": undated, "same_change_n": same, "labels": neAheadLabels, "states": neAheadStates, "min_lag_days": neAheadLag, "matters": rows, "place_not_exact": rough, "place_not_exact_n": roughN,
-		"as_of": neChgStamp(x.asOf), "note": neAheadNote, "dates": neChgSeenNote, "notice": NENotice(), "places": BEVNotice()}
+		"as_of": neChgStamp(x.asOf), "note": neAheadNote, "notes": []string{neAheadPlotAll, neAheadReadBy, neAheadAround, neAheadFrom}, "dates": neChgSeenNote, "notice": NENotice(), "places": BEVNotice()}
 	if near >= 0 {
 		out["near_m"] = near
 	} else {
@@ -1175,6 +1308,35 @@ func handleNEAhead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+// neAheadLightPlots — for the sketch and the cells of a page: the plots of the matters
+// placed by their point. The distance stays the point's.
+func neAheadLightPlots(r *http.Request, o *neChgOutline, hits []*neAheadMatter) (missing, behind int, err error) {
+	var pts []neLUPt
+	for _, m := range hits {
+		if m.light {
+			_, p := m.read()
+			pts = append(pts, p...)
+		}
+	}
+	if len(pts) == 0 {
+		return 0, 0, nil
+	}
+	if len(pts) > neAheadPlots {
+		return 0, 0, fmt.Errorf("%d plots to read for this page, %d at most: take a smaller limit=", len(pts), neAheadPlots)
+	}
+	ext, missing, behind := neLUPlace.wait(r.Context(), pts, neAreaWait)
+	for _, m := range hits {
+		if m.light {
+			d := m.dist
+			if _, ready := m.place(o, 0, ext); !ready {
+				m.cells, m.share, m.on, m.area, m.sent = nil, nil, nil, 0, false
+			}
+			m.dist = d
+		}
+	}
+	return missing, behind, nil
+}
+
 // neAheadLLM — llm.txt's part about this route, for who may use it.
 func neAheadLLM(r *http.Request) string {
 	if !neAheadAllowed(r) {
@@ -1182,11 +1344,16 @@ func neAheadLLM(r *http.Request) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n## Announced land use change (private)\nGET %s?adm=|sel=|kg=|gemeinde=[&near=0..%d][&state=][&limit=][&cursor=][&sketch=1][&cells=1]   one row per matter; pending:true → ask again\nstate, the first that fits:\n", tierPrefixFor(r)+neAheadPath, neChgNearMax)
-	for _, k := range []string{"arrived", "next_date", "too_early", "other", "waiting"} {
-		fmt.Fprintf(&b, "  %-10s %s\n", k, neAheadStates[k])
+	for _, k := range []string{"arrived", "next_date", "too_early", "other", "not_compared", "waiting"} {
+		fmt.Fprintf(&b, "  %-12s %s\n", k, neAheadStates[k])
 	}
 	fmt.Fprintf(&b, "min_lag_days: rezoning to building land %d, building %d, removal %d. Paper day = doc_date, else posted_from; none = never arrived.\n", neAheadLag["rezoning"], neAheadLag["building"], neAheadLag["loss"])
 	b.WriteString(neAheadRule)
+	b.WriteString("hearing_at (local time) and deadline both as announced; next = the hearing if it is ahead, else the deadline.\n")
+	for _, s := range []string{neAheadPlotAll, neAheadReadBy, neAheadAround, neAheadFrom} {
+		b.WriteString(s + "\n")
+	}
+	fmt.Fprintf(&b, "Plots read stay in memory for %d h, then answer up to %d days while they are read again (places_refreshing); a restart, or a deleted or moved matter, drops them: places_pending rises and falls again within minutes.\n", int(neLUExtFor.Hours()), int(neLUExtKeep.Hours())/24)
 	b.WriteString("by_kind counts dated matters, one with two kinds under both; removals are listed, not counted: too few. standing = announced | decided, no state hangs on it.\n")
 	b.WriteString("same_change_as = another matter keeps this register change; such rows are in same_change_n, not in by_state. It fits, it does not say that one caused the other.\n")
 	return b.String()

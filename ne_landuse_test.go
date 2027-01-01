@@ -69,6 +69,7 @@ func luTestEnv(t *testing.T, on bool) *luTest {
 	url, dir := neLUTileURL, neLUDir
 	neLUTileURL, neLUDir = srv.URL+"/%d/%d/%d.pbf", filepath.Join(t.TempDir(), "landuse")
 	neLU, neLUPlace = &neLUStoreT{}, &neLUPlaceT{}
+	luReads(t, "2026-10-01T08:00:00Z", "2026-12-20T08:00:00Z")
 	neLUOnce.Do(func() {})
 	if on {
 		neLUConfig(luTestPath, "sender-a,sender-a:sender-token-0123456789", "reader-a,reader-t:reader-token-0123456789,short:abc")
@@ -136,6 +137,46 @@ func (e *luTest) area() string {
 		e.t.Fatalf("upload %d", rr.Code)
 	}
 	return "adm=" + up["r"].(string)
+}
+
+// luReads — the chunk log of the test KG: the same rows round the test point, read on these days.
+func luReads(t *testing.T, days ...string) {
+	t.Helper()
+	os.Remove(neChangeLogPath("99001"))
+	neChangeLRU.drop("99001")
+	neLURd = &neLUReadT{}
+	c, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 10)
+	disk, _ := c.GridDisk(2)
+	var its []neChangeItem
+	aps := map[string]string{}
+	for _, ch := range disk {
+		kids, _ := ch.Children(12)
+		ids := make([]uint64, 0, 49)
+		for _, k := range kids {
+			ids = append(ids, uint64(k))
+		}
+		sortU64(ids)
+		var b []byte
+		for _, id := range ids {
+			r := make([]byte, neLURowBytes)
+			binary.LittleEndian.PutUint64(r, id)
+			r[8], r[15] = 255, 255
+			b = append(b, r...)
+		}
+		ap := neAPDigest(b)
+		its = append(its, neChangeItem{Chunk: neCellHex(uint64(ch)), Digest: ap, AP: ap, Rows: b})
+		aps[neCellHex(uint64(ch))] = ap
+	}
+	for i, d := range days {
+		v := neChunkVersion{Observer: "obs-a", Source: "bevdirect-0.4.0", At: d}
+		var l []neChangeItem
+		if l = its; i > 0 {
+			l, v.Chunks = nil, aps
+		}
+		if err := neChangeAppend("99001", v, l); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // luGain — a confirmed gain of building area on one cell, first seen on a day.
@@ -582,7 +623,7 @@ func TestLandUseStates(t *testing.T) {
 			}
 			j := e.ahead(area + "&state=" + c.state)
 			by := j["by_state"].(map[string]interface{})
-			if j["total"] != 1.0 || len(by) != 5 || by[c.state] != 1.0 {
+			if j["total"] != 1.0 || len(by) != 6 || by[c.state] != 1.0 {
 				t.Fatalf("filter and counts: %v %v", j["total"], by)
 			}
 		})
@@ -653,8 +694,8 @@ func TestLandUseNoPage(t *testing.T) {
 func TestLandUseGuide(t *testing.T) {
 	e := luTestEnv(t, true)
 	d := e.guide("/k/api/v1/docs/llm.txt")
-	for _, w := range []string{"arrived", "next_date", "too_early", "other", "waiting", "365", "120", "60", "plot by plot", "release"} {
-		if !strings.Contains(d.Body.String()[max(0, d.Body.Len()-4000):], w) {
+	for _, w := range []string{"arrived", "next_date", "too_early", "other", "not_compared", "waiting", "365", "120", "60", "plot by plot", "release"} {
+		if !strings.Contains(d.Body.String()[max(0, d.Body.Len()-7000):], w) {
 			t.Errorf("the private guide lacks %q", w)
 		}
 	}
@@ -817,5 +858,210 @@ func TestLandUseNewFields(t *testing.T) {
 	e.post("same-out", M{"id": "00001/a", "op": "retract", "reason": "removed"})
 	if j := e.ahead(area); j["total"] != 0.0 || j["place_not_exact_n"] != 0.0 || neLUPlace.stats()["extents"] != 0 {
 		t.Fatalf("%v", j)
+	}
+}
+
+// Read once is not "waiting": a change could not show. Two reads on one day are one.
+func TestLandUseNotCompared(t *testing.T) {
+	e := luTestEnv(t, true)
+	area := e.area()
+	e.post("r", luItem("00001/a", nil))
+	id, _ := h3.LatLngToCell(h3.NewLatLng(luLat, luLon), 12)
+	far, _ := h3.LatLngToCell(h3.NewLatLng(luLat+0.01, luLon), 12)
+	for name, c := range map[string]struct {
+		days  []string
+		full  string
+		state string
+		to    interface{}
+	}{
+		"never":                     {nil, "", "not_compared", nil},
+		"once":                      {[]string{"2026-10-01T08:00:00Z"}, "2026-12-30", "not_compared", nil},
+		"twice on a day":            {[]string{"2026-10-01T08:00:00Z", "2026-10-01T19:00:00Z"}, "", "not_compared", nil},
+		"twice":                     {[]string{"2026-10-01T08:00:00Z", "2026-11-05T08:00:00Z"}, "", "waiting", "2026-11-05"},
+		"and a later, whole report": {[]string{"2026-10-01T08:00:00Z", "2026-11-05T08:00:00Z"}, "2026-12-30", "waiting", "2026-12-30"},
+	} {
+		luReads(t, c.days...)
+		luGain(t, uint64(far), 120, "2026-10-01T00:00:00Z", "2026-12-09T00:00:00Z") // elsewhere in the KG
+		neReportsScanMemo.Lock()
+		was, dir := neReportsScanMemo.kgs, neReportsScanMemo.dir
+		neReportsScanMemo.kgs, neReportsScanMemo.dir = map[string]neKGReportStat{"99001": {FullAt: c.full}}, neDir
+		neReportsScanMemo.Unlock()
+		j := e.ahead(area)
+		neReportsScanMemo.Lock()
+		neReportsScanMemo.kgs, neReportsScanMemo.dir = was, dir
+		neReportsScanMemo.Unlock()
+		m := j["matters"].([]interface{})[0].(map[string]interface{})
+		rc, _ := m["register_compared"].(map[string]interface{})
+		if m["state"] != c.state || rc["to"] != c.to || (rc != nil && rc["from"] != "2026-10-01") || j["by_state"].(map[string]interface{})[c.state] != 1.0 ||
+			j["by_kind"].(map[string]interface{})["building"].(map[string]interface{})[c.state] != 1.0 {
+			t.Errorf("%s: %v %v %v", name, m["state"], rc, j["by_state"])
+		}
+		if a := m["register_around"].(map[string]interface{}); a["cells_n"] != 1.0 || a["building_cells_n"] != 1.0 {
+			t.Errorf("around: %v", a)
+		}
+	}
+	luReads(t)
+	luGain(t, uint64(id), 120, "2026-10-01T00:00:00Z", "2026-12-09T00:00:00Z")
+	if m := e.one(area); m["state"] != "arrived" {
+		t.Errorf("what is there counts: %v", m["state"])
+	}
+}
+
+// The hearing is next, not the deadline the day before it; both are given.
+func TestLandUseDates(t *testing.T) {
+	type M = map[string]interface{}
+	e := luTestEnv(t, true)
+	area := e.area()
+	for i, c := range []struct {
+		docs             []M
+		kind, date, h, d interface{}
+	}{
+		{[]M{{"hearing_at": "2099-01-18T09:30", "deadline": "2099-01-17"}}, "hearing", "2099-01-18", "2099-01-18T09:30", "2099-01-17"},
+		{[]M{{"hearing_at": "2020-01-18T09:30", "deadline": "2099-01-17"}}, "deadline", "2099-01-17", "2020-01-18T09:30", "2099-01-17"},
+		{[]M{{"hearing_at": "2099-01-18T09:30"}, {"doc_date": "2026-07-01", "hearing_at": "2099-02-20T10:00"}}, "hearing", "2099-02-20", "2099-02-20T10:00", nil}, // moved
+		{[]M{{"hearing_at": "2099-01-18T09:30"}, {"doc_date": "2026-07-01", "hearing_at": "2020-02-20T10:00"}}, "hearing", "2099-01-18", "2099-01-18T09:30", nil},
+		{[]M{{"deadline": "2020-01-17"}}, nil, nil, nil, "2020-01-17"},
+	} {
+		neLU = &neLUStoreT{}
+		os.RemoveAll(neLUDir)
+		var its []M
+		for k, d := range c.docs {
+			its = append(its, luItem(fmt.Sprintf("00001/%d", k), d))
+		}
+		e.post("d", its...)
+		m := e.one(area)
+		n, _ := m["next"].(M)
+		if n["kind"] != c.kind || n["date"] != c.date || m["hearing_at"] != c.h || m["deadline"] != c.d || (m["state"] == "next_date") != (c.kind != nil) {
+			t.Errorf("%d: %v %v %v %v", i, n, m["hearing_at"], m["deadline"], m["state"])
+		}
+	}
+}
+
+// What expects no building is placed by its point: no plot read, no count against the limit.
+func TestLandUseNothingExpected(t *testing.T) {
+	type M = map[string]interface{}
+	e := luTestEnv(t, true)
+	area := e.area() // ± 0.002 degree: the edge is 222 m north of the test point
+	north := []interface{}{M{"kind": "plot", "lon": luLon, "lat": luLat + 0.003, "exact": true}}
+	e.post("n", luItem("00001/a", M{"object_type": "photovoltaik", "lat": luLat + 0.003, "sites": north}),
+		luItem("00001/b", M{"matter": "m2", "object_type": "wasserkraft", "change": "alter", "deadline": "2999-01-31"}),
+		luItem("00001/c", M{"matter": "m3", "precision": "address", "object_type": "photovoltaik", "lat": luLat + 0.003, "sites": []interface{}{}}))
+	j := e.ahead(area + "&near=300")
+	if e.tiles.Load() != 0 || j["total"] != 2.0 || j["by_state"].(M)["other"] != 1.0 || j["by_state"].(M)["next_date"] != 1.0 {
+		t.Fatalf("%d tiles, %v", e.tiles.Load(), j)
+	}
+	for _, k := range j["by_kind"].(M) {
+		for s, n := range k.(M) {
+			if n != 0.0 {
+				t.Errorf("by_kind %s %v", s, n)
+			}
+		}
+	}
+	l := j["matters"].([]interface{})
+	in, out := l[0].(M), l[1].(M)
+	if d := out["distance_m"].(float64); in["distance_m"] != 0.0 || math.Abs(d-111) > 3 || out["state"] != "other" || out["expects"] != nil || out["not_checked"] != "nothing expected" ||
+		out["place_from"] != "announced point" || out["cells_n"] != nil || out["plot"] != nil || in["not_checked"] != "nothing expected" {
+		t.Fatalf("%v\n%v", in, out)
+	}
+	if r := j["place_not_exact"].([]interface{}); len(r) != 1 || math.Abs(r[0].(M)["distance_m"].(float64)-111) > 3 {
+		t.Fatalf("not exact: %v", r)
+	}
+	if j = e.ahead(area + "&near=100"); j["total"] != 1.0 || j["place_not_exact_n"] != 0.0 {
+		t.Fatalf("beyond near=: %v", j)
+	}
+	if m := e.one(area + "&near=0&cells=1&sketch=1"); e.tiles.Load() == 0 || m["cells"] == nil || m["sketch"] == nil || m["cells_n"].(float64) < 5 || m["distance_m"] != 0.0 || m["place_from"] != "announced point, cells from the live cadastre" {
+		t.Fatalf("with cells: %v", m)
+	}
+	e.post("gone", M{"id": "00001/a", "op": "retract"}, M{"id": "00001/b", "op": "retract"}, M{"id": "00001/c", "op": "retract"})
+	if j = e.ahead(area + "&near=300"); j["total"] != 0.0 || j["place_not_exact_n"] != 0.0 || neLUPlace.stats()["extents"] != 0 {
+		t.Fatalf("after the retract: %v", j)
+	}
+	if fs, _ := os.ReadDir(neLUDir); len(fs) != 0 {
+		t.Fatal("files left")
+	}
+}
+
+// A fence or an enclosure is no building; it is marked. A stable is one.
+func TestLandUseEnclosure(t *testing.T) {
+	for _, c := range []struct {
+		typ, cat, title string
+		shows, named    bool
+	}{
+		{"tierhaltung", "land_forst", "Invented game enclosure", false, false},
+		{"tierhaltung", "bauverfahren", "Wildgehege, Errichtung", false, true},
+		{"tierhaltung", "bauverfahren", "Rinderstall mit Gatter", true, true},
+		{"tierhaltung", "bauverfahren", "Zubau Rinderstall", true, false},
+		{"nebengebaeude", "bauverfahren", "Einfriedung und Stützmauer", false, true},
+		{"nebengebaeude", "bauverfahren", "Zaun, Musterort", false, true},
+		{"nebengebaeude", "bauverfahren", "Umbau in der Zaunergasse", true, false},
+		{"wohngebaeude", "bauverfahren", "Neubau mit Einfriedung", true, true},
+	} {
+		it := &neLUItem{ObjectType: c.typ, Category: c.cat, Title: c.title, Change: "new"}
+		named, _ := neAheadFence(it)
+		if s := neAheadRead([]*neLUItem{it}, nil); (s.kind == "building") != c.shows || !s.said || named != c.named {
+			t.Errorf("%s: %+v, named %v", c.title, s, named)
+		}
+	}
+}
+
+// Extents: a new wording keeps them, an old one answers while it is read again, the
+// longest unused goes first, and a tile that fails takes nothing away.
+func TestLandUseExtents(t *testing.T) {
+	e := luTestEnv(t, true)
+	area := e.area()
+	e.post("x1", luItem("00001/a", nil))
+	e.one(area)
+	n := e.tiles.Load()
+	e.post("x2", luItem("00001/a", map[string]interface{}{"title_plain": "Another wording"}))
+	if e.one(area); e.tiles.Load() != n {
+		t.Fatalf("read again after a new wording: %d, %d", n, e.tiles.Load())
+	}
+	k, url := neLUPtOf(luLon, luLat), neLUTileURL
+	p := neLUPlace
+	old := func() {
+		p.mu.Lock()
+		x := *p.ext[k]
+		x.at = time.Now().Add(-25 * time.Hour)
+		p.ext[k] = &x
+		clear(p.tiles)
+		p.mu.Unlock()
+	}
+	old()
+	neLUTileURL = "http://127.0.0.1:1/%d/%d/%d"
+	out, missing, behind := p.get([]neLUPt{k})
+	if out[k] == nil || missing != 0 || behind != 1 {
+		t.Fatalf("a day old: %v %d %d", out, missing, behind)
+	}
+	idle := func() {
+		for i := 0; i < 200; i++ {
+			p.mu.Lock()
+			w := p.workers
+			p.mu.Unlock()
+			if w == 0 {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("still at work")
+	}
+	idle()
+	if e := p.ext[k]; e == nil || e.area == 0 || e.tried.IsZero() {
+		t.Fatalf("a failed tile took it: %+v", e)
+	}
+	neLUTileURL = url
+	old()
+	p.ext[k].tried = time.Time{}
+	p.get([]neLUPt{k})
+	if idle(); !p.ext[k].fresh() {
+		t.Fatal("not read again")
+	}
+	p.mu.Lock()
+	p.ext[neLUPt{1, 1}] = &neLUExt{at: time.Now(), used: time.Now().Add(-time.Hour)}
+	p.nCells += neLUExtCells
+	p.room(1)
+	_, first := p.ext[neLUPt{1, 1}]
+	p.mu.Unlock()
+	if first {
+		t.Fatal("the longest unused stays")
 	}
 }
