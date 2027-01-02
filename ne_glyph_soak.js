@@ -816,6 +816,9 @@ export async function ux(o) {
       if (kind === 'named') { await until(() => said(n.name) > 0, 6000); want(T + 'its name stands on the map, once', said(n.name) === 1, said(n.name)); }
       const h1 = k.hash, v1 = G.state().vb.slice(); await go(h1); await until(() => look().ring, 8000); await sleep(1700); k = look(); const v2 = G.state().vb;
       want(T + 'its own link brings the same view and card', k.only && k.hash === h1 && Math.abs(v1[2] - v2[2]) / v1[2] < .01 && Math.abs(v1[0] - v2[0]) < .7 /* at= is in whole units */, { h1, h2: k.hash, v1, v2 });
+      /* as a reader does it: the link opened into this tab, in full screen (popstate + hashchange), then the same note once more by another link */
+      location.hash = '#note=' + n.n + ';screen;z=90'; await sleep(300); await until(() => look().ring && look().only, 8000); await sleep(1900); k = look(); want(T + 'opened over itself, full screen: still up', k.only && k.pn === 1 && !!k.ring && !!k.tip && q('.glyph-tip').classList.contains('on'), k);
+      location.hash = '#note=' + n.n + ';screen;relief'; await sleep(300); await until(() => look().ring && look().only, 8000); await sleep(1900); k = look(); want(T + 'and once more from full screen', k.only && k.pn === 1 && !!k.ring && q('.glyph-tip').classList.contains('on'), k); await go(h1); await until(() => look().ring, 8000); await sleep(900);
       q('.glyph-more').click(); await sleep(500); k = look(); want(T + 'the chevron brings the rest of the card', !k.only && k.pn >= 1 && qa('.glyph-tip .rw,.glyph-tip .lg12').some(e => e.getBoundingClientRect().height > 0), k);
     }
     const n = ns.find(x => x.id); if (n) { const f4 = v => v.toFixed(4), fb = [n.lon - .012, n.lat + .002, n.lon + .008, n.lat + .014].map(f4).join();

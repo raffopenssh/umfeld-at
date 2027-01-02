@@ -363,7 +363,7 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   `HP_Z` = `HI_MIN`×1.06, the widest view that is still full resolution, so the reader sees the largest
   area at res 12 before it turns into res-7 hexagons. Model: coming up from under water. Surface tension =
   the view gives ≤ 4 % under the hand (`HP_R`, saturating) and settles back to `HP_Z` (220 ms, one-time hint)
-  if the hand stops; pushing on — travel `T` in log-zoom (wheel .6, keys .3, pinch .25) and ≥ `HP_DWELL`
+  if the hand stops; pushing on — travel `T` in log-zoom (wheel .8 = three notches of a mouse, keys .3, pinch .25) and ≥ `HP_DWELL`
   200 ms — or zooming out a second time breaks the surface: the withheld travel is given back over
   ~3×`HP_TAU` (`hpRel`; a pinch decays an offset inside `hpW`, wheel/keys add the remainder per frame), so
   the view rises to where the hand is. One wheel notch never clears it (first contact capped at T/2).
