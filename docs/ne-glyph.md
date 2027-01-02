@@ -350,6 +350,11 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   **Cut lines open in place**: a card line ending in … (`.rw>.vl`, `.sub`, `.hd>b`) wraps on tap / click and
   folds back on the next (`wrEl`, classes `w-dec|w-ob|w-chg|w-sb|w-sub|w-hd` on the card, reset per subject).
   A future filter component = build `{idx, a, row, d, b}` the same way and call `drawSelD` + `showSel`.
+  **How fast the zoom goes** (`whStep`, `WH_N`, 2027-01): a mouse notch is ×1.4 and glides there under the cursor (`WH_TAU`
+  55 ms), a trackpad is followed directly (two fingers .5 % per px, its pinch 1 %), double tap ×2, pinch 1:1. Turning back drops
+  what is left of the way out. It was ×2.05 per notch in one jump. **Tiles are ordered where a zoom rests** (`hiView` `vf`): a zoom
+  under way, whatever drives it, orders no level it only passes through (still for 220 ms, 260 under fingers, 1.5 s at most; zooming out
+  within one level 0.6 s at most). Moves that are no gesture (links, find) are ordered at once.
   Wheel zoom is coalesced per frame (`whl`/`wheelFlush`): deltas of one frame are summed, one
   `zoomAt` per rAF, events older than 250 ms dropped — slow office PCs otherwise replay a stale
   backlog after the hand stopped or reversed, which looked like inverted zoom.
@@ -358,7 +363,7 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   `HP_Z` = `HI_MIN`×1.06, the widest view that is still full resolution, so the reader sees the largest
   area at res 12 before it turns into res-7 hexagons. Model: coming up from under water. Surface tension =
   the view gives ≤ 4 % under the hand (`HP_R`, saturating) and settles back to `HP_Z` (220 ms, one-time hint)
-  if the hand stops; pushing on — travel `T` in log-zoom (wheel .8, keys .3, pinch .25) and ≥ `HP_DWELL`
+  if the hand stops; pushing on — travel `T` in log-zoom (wheel .6, keys .3, pinch .25) and ≥ `HP_DWELL`
   200 ms — or zooming out a second time breaks the surface: the withheld travel is given back over
   ~3×`HP_TAU` (`hpRel`; a pinch decays an offset inside `hpW`, wheel/keys add the remainder per frame), so
   the view rises to where the hand is. One wheel notch never clears it (first contact capped at T/2).
@@ -366,6 +371,14 @@ combos at LOD 2 and 0) through `layers()`, whose expectations are read off the h
   approach; `zoomTo` (find, reset, links, ⤢) drops it — programmatic moves never meet it. Rubber stays
   ≥ `HI_MIN`, so `hiOff` cannot fire inside the band. Haptic tick (`navigator.vibrate(6)`) on pinch
   contact where the browser has it. `neGlyph.hump()` → `{z,arm,v,n}`.
+- **The map comes first** (full screen on a phone / with a docked card; 2027-01). What lies over the map or takes its height rests as
+  ONE line and opens on the reader's ask. *Conditions* (`fltFold`): chips that would wrap (`fltWraps`, estimated from the words) fold to the
+  pill `.gf-s`, which reads them all; tap = chips, chevron `.gf-fd` or a press on the map (`fltRest`) = back; × on the folded line = filter off
+  but held. An edit and a note about assumed terms keep the row open. The fit that follows keeps the picture's TOP (`fsTop`), so nothing moves under
+  the eye. *Card*: never higher than half the map (`--fs-cap`, `fsFit`). `mnAf` says why it is folded: `''` = the reader's hand, the only
+  fold a link writes (`;min`); `link` (a link to a place opens on its map), `load`, `rest` (a closed card leaves one line), `read` (the 9 s fold, or the
+  reader moving the map on). A card the reader opened with the chevron is theirs and stays. Named things (cell, tree, `;open`) arrive unfolded.
+  With the keyboard up for a condition the card and the view buttons step aside. Soak: `ux` 6b.
 - **Two folds, every card the same** (`ne_glyph_hot.go`: `ivcDeco`, `ivcSet`, `mnDeco`; legend sheet, cell, KG, area, frame):
   (1) the **in-view part** — the first heading that is not a title (`.ivc-h`, "in view · …") opens with a disclosure chevron on its
   LEFT (down = open, right = folded; the whole heading is the target, 2 em on touch); class `ivc` on the card, so redraws keep it;
@@ -1927,7 +1940,7 @@ A rare match (say `ht>=50` over a Land: 3.4 k of 53 M cells) cannot be seen far 
 - **Place names** (`;names`): roads → roads + names → off on the roads button, whose icon is lucide
   *route* for roads and lucide *signpost* for roads with names (`tnIcon`); the title says what is on and what the
   next tap does (`rdTitle`), and `hiBtn` re-syncs icon and names when the button comes into reach. Names follow the roads' zooms:
-  far out the button is off and no name is drawn (`tnCan`). Sources: Gemeinde/KG names off the frame and
+  far out a handful of names at most, like the roads at every zoom; where the button is off no name is drawn (`tnCan`). Sources: Gemeinde/KG names off the frame and
   toponyms (`GET /api/v1/toponyms/view?bbox=`, `api_toponyms_view.go`: towns, summits with height, ranges,
   waters, Riede — depth by width, grid-thinned, ≤ 160). With a selection only names inside it are drawn;
   a name a spike label already says is skipped.

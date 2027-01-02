@@ -720,6 +720,15 @@ var (
 	neFidxSweepStat [3]atomic.Int64 // sweeps, files removed, bytes on disk after the last
 )
 
+// neFidxDiskSweep's view of the free disk; a variable so the tests do not depend on how full the machine is
+var neFidxDiskAvail = func(dir string) (int64, bool) {
+	var fs syscall.Statfs_t
+	if syscall.Statfs(dir, &fs) != nil {
+		return 0, false
+	}
+	return int64(fs.Bavail) * int64(fs.Bsize), true
+}
+
 func neFidxDiskSweep() {
 	if !neFidxSweepMu.TryLock() {
 		return
@@ -759,12 +768,9 @@ func neFidxDiskSweep() {
 	if sz > neFidxDiskCap {
 		target = neFidxDiskCap * 9 / 10
 	}
-	var fs syscall.Statfs_t
-	if syscall.Statfs(neFidxDiskDir, &fs) == nil {
-		if free := int64(fs.Bavail) * int64(fs.Bsize); free < neFidxDiskFree {
-			if t := sz - (neFidxDiskFree - free); target < 0 || t < target {
-				target = max(t, 0)
-			}
+	if free, ok := neFidxDiskAvail(neFidxDiskDir); ok && free < neFidxDiskFree {
+		if t := sz - (neFidxDiskFree - free); target < 0 || t < target {
+			target = max(t, 0)
 		}
 	}
 	if target >= 0 {

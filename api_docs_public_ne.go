@@ -1450,6 +1450,11 @@ func neContribChartHTML() string {
 	daily, _ := c["daily"].([]neDayStat)
 	ever, _ := c["chunks_ever"].(map[string]int)
 	obsDaily, _ := c["obs_daily"].(map[string]neObsDay)
+	return neContribChartOf(daily, ever, obsDaily)
+}
+
+// neContribChartOf — the same block from given rows (the test's entry: no reports on disk needed).
+func neContribChartOf(daily []neDayStat, ever map[string]int, obsDaily map[string]neObsDay) string {
 	if len(daily) == 0 && !neLandingReady() {
 		// the text stands from the start; chart and caption keep their final size (the dots wrap like the caption will)
 		return neContribIntro + `

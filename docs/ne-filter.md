@@ -135,6 +135,7 @@ Pressed = the **chip row** `.glyph-filt` slides in under the view bar (above the
 [ ⛉ filter ]  [ height ≥ 8 m ×]  [ slope 15–30° ×]  ( or ) [ N2K ×]   [+ add]   ⟳ 12 % of cells · 1 034 ha   [clear]
 ```
 
+- **On a phone** chips that would wrap rest as one pill that reads them all (`fltFold`, docs/ne-glyph.md *The map comes first*).
 - **A chip = one term.** Click a chip → its popover opens anchored to the chip (edit the range in
   place); `×` removes it; drag a chip across the `( or )` divider to move it between groups.
 - **Groups:** the chip row is `A ∧ B ∧ …` by default. Tapping the hairline `∧` between two chips

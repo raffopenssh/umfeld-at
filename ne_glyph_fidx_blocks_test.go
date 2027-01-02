@@ -80,7 +80,8 @@ func TestFidxBlocksManifestGenMovesBinState(t *testing.T) {
 	if neFidxState(469, 1882) != other1 {
 		t.Fatal("state of a bin in an untouched block moved")
 	}
-	if _, ok := neFidxSrtmBlk.get("469/1878"); ok {
+	// the refresh pool may already have put the new gen's block back: only the OLD one must be gone
+	if b, ok := neFidxSrtmBlk.get("469/1878"); ok && b.gen == "aaaa" {
 		t.Fatal("parsed block of the old gen still served")
 	}
 	if n := neFidxBlocksRefresh.Load() - q0; n != 1 { // the held bin, and only it (the pool may already have taken it)

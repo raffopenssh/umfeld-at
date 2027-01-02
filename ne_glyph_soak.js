@@ -412,7 +412,7 @@ async function layersOf(X, P, s, e) {
       want(P + ' cache ≤ budget', load <= Math.max(s.mem.keep, onLoad) + 0.01, { load, tiles: s.tiles.length, keep: s.mem.keep, on: onN });
     } else X.warn.push(P + ' state().mem missing — stale page script');
     /* hash carries the state */
-    const h = ';' + s.hash.replace(/^#/, ''); want(P + ' hash tokens', (s.view ? h.indexOf(';v=' + s.view) >= 0 : !/;v=/.test(h)) && /;change/.test(h) === !!s.change && /;diff(=raw)?(;|$)/.test(h) === !!s.diff && /;full/.test(h) === s.full && /;trees/.test(h) === !!s.trees && /;relief/.test(h) === !!s.relief && /;ortho(=[\d.]+)?(;|$)/.test(h) === !!s.ortho && /;roads(=[\d.]+)?(;|$)/.test(h) === !!s.roads && /;subsidy/.test(h) === !!s.subsidy, h);
+    const h = ';' + s.hash.replace(/^#/, ''); want(P + ' hash tokens', (s.view ? h.indexOf(';v=' + s.view) >= 0 : !/;v=(obs|chg)/.test(h) /* v=lu is the land use's place in the order of the looks */) && /;change/.test(h) === !!s.change && /;diff(=raw)?(;|$)/.test(h) === !!s.diff && /;full/.test(h) === s.full && /;trees/.test(h) === !!s.trees && /;relief/.test(h) === !!s.relief && /;ortho(=[\d.]+)?(;|$)/.test(h) === !!s.ortho && /;roads(=[\d.]+)?(;|$)/.test(h) === !!s.roads && /;subsidy/.test(h) === !!s.subsidy, h);
   }
 }
 
@@ -759,7 +759,7 @@ export async function ux(o) {
 
   /* ── 2. ;spots — the spike map of the finished count ── */
   const tree0 = G.state().trees; if (hb('t')) hb('t').click(); F = await fw(true); await sleep(500); let sp = G.spots(); s = G.state();
-  const hov = q('svg.glyph-hov'), spk = () => hov ? hov.querySelectorAll('g.hot path').length : 0, lv = sp.levels, nSt = lv.length ? lv[lv.length - 1][1] : 0;
+  const hov = q('svg.glyph-hov'), spk = () => hov ? hov.querySelectorAll('g.hot path.sr').length /* one per spike; the group also holds the shadows, the sheen and the outline */ : 0, lv = sp.levels, nSt = lv.length ? lv[lv.length - 1][1] : 0;
   want(P + 'spots on: ;spots in the link, exact list, levels res 5→10 never shrinking', sp.on && sp.loaded && sp.exact && /;spots(;|$)/.test(hNow()) && lv.length >= 2 && lv.every((l, i) => !i || (l[0] > lv[i - 1][0] && l[1] >= lv[i - 1][1])), { sp, hash: hNow() });
   want(P + 'spots drawn in their own sheet above the map (not in the map\u2019s SVG)', !!hov && !hov.closest('svg.glyph') && spk() > 0 && (sp.drawn > 0 || sp.paths > 0) && !sp.faded, { paths: spk(), sp });
   want(P + 'spots of a tree filter bring the tree sheet as their floor', tree0 || s.trees === true, { tree0, trees: s.trees });
@@ -788,17 +788,17 @@ export async function ux(o) {
   } else warn.push('ux: no cell of ' + A + ' passes sl>=40 — terrain spots skipped');
   G.spots(false); G.filter(''); await sleep(300);
 
-  /* ── 3. ;names — roads → roads + names → off on the roads button ── */
+  /* ── 3. ;names — roads, the look with names, a tap takes both off ── */
   s = await go(`#${A};full;roads;z=30`); const rb = q('.gv-rd');
-  want(P + 'roads button says its next tap', G.state().roads && !rb.classList.contains('nm') && /tap: add place names/.test(rb.title), rb.className + '|' + rb.title);
-  rb.click(); await until(() => G.spots().nameN > 0, 8000); await sleep(400); sp = G.spots(); const nt = qa('svg.glyph g.tnm text');
-  want(P + 'names on: ;names in the link, signpost state, names inside the selection', sp.names && rb.classList.contains('nm') && /place names are on/.test(rb.title) && /;names(;|$)/.test(hNow()) && /;roads(;|$)/.test(hNow()) && sp.nameN > 0 && nt.length > 0, { sp, cls: rb.className, hash: hNow() });
+  want(P + 'roads button says what a tap does', G.state().roads && !rb.classList.contains('nm') && /take the roads off/.test(rb.title), rb.className + '|' + rb.title);
+  G.spots(undefined, true); /* the look *names* of the panel (a hold on the button) */ await until(() => G.spots().nameN > 0, 8000); await sleep(400); sp = G.spots(); const nt = qa('svg.glyph g.tnm text');
+  want(P + 'names on: ;names in the link, signpost state, names inside the selection', sp.names && rb.classList.contains('nm') && /roads and names off/.test(rb.title) && /;names(;|$)/.test(hNow()) && /;roads(;|$)/.test(hNow()) && sp.nameN > 0 && nt.length > 0, { sp, cls: rb.className, hash: hNow() });
   want(P + 'names: toponyms italic, administrative names upright', nt.every(t => (getComputedStyle(t).fontStyle === 'italic') === !!t.getAttribute('class') || /\bg\b/.test(t.getAttribute('class') || '')) && sp.nameT === nt.filter(t => t.getAttribute('class') && !/\bg\b/.test(t.getAttribute('class'))).length, nt.slice(0, 8).map(t => (t.getAttribute('class') || '-') + ':' + getComputedStyle(t).fontStyle + ':' + t.textContent));
   { const g = G.geo ? G.geo() : null, tv = await J('/api/v1/toponyms/view?bbox=14.9,47.0,15.2,47.3'); want(P + '/toponyms/view answers a bounded list', tv.s === 200 && tv.j && JSON.stringify(tv.j).length > 50 && JSON.stringify(tv.j).length < 200000, tv.s); }
   s = await go(`#${A};roads;names;z=1`); await sleep(600); sp = G.spots();
-  want(P + 'names far out: token kept, nothing drawn, button off', /;names(;|$)/.test(hNow()) && sp.names && sp.nameN === 0 && rb.classList.contains('off'), { sp, cls: rb.className, hash: hNow() });
+  want(P + 'names far out: token kept, the button on, a handful of names at most', /;names(;|$)/.test(hNow()) && sp.names && sp.nameN <= 12 && !rb.classList.contains('off'), { sp, cls: rb.className, hash: hNow() });
   s = await go(`#${A};full;roads;names;z=30`); await until(() => G.spots().nameN > 0, 8000); rb.click(); await until(() => !/;names|;roads/.test(hNow()), 5000); await sleep(300);
-  want(P + 'third tap: roads and names off', !G.state().roads && !G.spots().names && !/;names|;roads/.test(hNow()) && !rb.classList.contains('nm') && G.spots().nameN === 0, { hash: hNow(), cls: rb.className, sp: G.spots() });
+  want(P + 'a tap: roads and names off', !G.state().roads && !G.spots().names && !/;names|;roads/.test(hNow()) && !rb.classList.contains('nm') && G.spots().nameN === 0, { hash: hNow(), cls: rb.className, sp: G.spots() });
 
   /* ── 4. long counts: a Bezirk × a filter says how long instead of “…”; a Land asks for a key ── */
   if (o.long !== false) {
@@ -846,6 +846,19 @@ export async function ux(o) {
       want(P + 'full screen: the scale is inside the picture and not under the card', a.width > 60 && a.top >= fr.top - 1 && a.bottom <= fr.bottom + 1 && a.left >= fr.left - 1 && !hit, { scale: [a.left, a.top, a.right, a.bottom], card: b && [b.left, b.top, b.right, b.bottom], fig: [fr.top, fr.bottom] }); }
     fx.click(); await until(() => !fig.classList.contains('fs'), 4000); await sleep(300);
     want(P + 'full screen × leaves it: no fs, no ;screen', !fig.classList.contains('fs') && !/;screen/.test(hNow()), { cls: fig.className, hash: hNow() });
+  }
+  /* ── 6b. the map comes first (docs/ne-glyph.md): in full screen on a phone the conditions rest as one pill and the card of a link's place as one line; the pill opens in place, a fold brings the line back ── */
+  if (matchMedia('(max-width:640px),(hover:none) and (pointer:coarse)').matches && innerHeight > innerWidth && innerWidth <= 640) {
+    s = await go(`#${A};full;screen;z=200;f=d=wald+gruen,sl>=10,rd>=100,bench<=20`); await sleep(900);
+    const fr = q('.glyph-filt'), sv = q('svg.glyph'), tp = q('.glyph-tip'), H = el => el.getBoundingClientRect().height, box = () => ({ cls: fr.className, row: H(fr), map: H(sv), fig: H(q('figure.glyph')), tip: H(tp), tipc: tp.className });
+    want(P + 'map first: conditions on one line, chips still in the DOM', fr.classList.contains('fd') && H(q('.gf-s')) > 20 && H(q('.gf-s')) < 50 && document.querySelectorAll('.gf-c').length === 4, { ...box(), pill: H(q('.gf-s')), chips: document.querySelectorAll('.gf-c').length });
+    want(P + 'map first: the map has more than half the screen', H(sv) > H(q('figure.glyph')) * .55, box());
+    want(P + 'map first: the card of the place waits as one line, the link does not say ;min', tp.classList.contains('min') && !/;min/.test(hNow()), { ...box(), hash: hNow() });
+    const v0 = window.neGlyph.state().vb.slice(0, 3), m0 = H(sv); q('.gf-s').click(); await sleep(500); const v1 = window.neGlyph.state().vb.slice(0, 3);
+    want(P + 'map first: the pill opens the chips, the picture stays where it was', !fr.classList.contains('fd') && H(q('.gf-chips')) > 30 && H(sv) < m0 && v0.every((x, i) => Math.abs(x - v1[i]) < v0[2] * .002), { ...box(), v0, v1 });
+    q('.glyph-mn').click(); await sleep(600); want(P + 'map first: an open card leaves half the map free', !tp.classList.contains('min') && H(tp) <= Math.max(97, H(sv) / 2 + 1), box());
+    q('.gf-fd').click(); await sleep(500); want(P + 'map first: the chevron folds the row again', fr.classList.contains('fd') && Math.abs(H(sv) - m0) < 2, box());
+    q('.glyph-fsx').click(); await until(() => !q('figure.glyph').classList.contains('fs'), 4000); await sleep(300);
   }
 
   /* ── press: a control of the card answers the FIRST press, and the card holds still (2026-12-08) ──
