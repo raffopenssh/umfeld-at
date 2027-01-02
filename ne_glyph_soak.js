@@ -23,7 +23,7 @@
      jump(kg?, o?)                                zoom-out jumps from deep in with fades running: the page must keep its animation frames (svg.jmp). run() includes it unless {jump:false}.
      ux(o?)                                       the reader-facing features of 2026-12: one result for selection × filter (page = area = unit stats), the where line + ;spots spike map
                                                   (floor, levels, walk, order, labels, hand-over), ;names on the roads button, long counts (Bezirk bar / giant key note),
-                                                  export menu links (no key), full screen (×, height scale). run() includes it unless {ux:false}; {long:false} skips the Bezirk/Land part.
+                                                  export menu links (no key), full screen (×, height scale), links to a note (;note=N; {note:false} skips them). run() includes it unless {ux:false}; {long:false} skips the Bezirk/Land part.
      offline(hash?, o?)                           fail-soft: injects faults via neGlyph.fault ('offline' = every fetch rejects, '5xx' = every
                                                   fetch answers 503, 'peer' = only cross-origin peers 503), interacts (pin, view, pan, trees,
                                                   subsidy), and checks: no uncaught error, no busy button left, the card shows the muted
@@ -799,6 +799,30 @@ export async function ux(o) {
   want(P + 'names far out: token kept, nothing drawn, button off', /;names(;|$)/.test(hNow()) && sp.names && sp.nameN === 0 && rb.classList.contains('off'), { sp, cls: rb.className, hash: hNow() });
   s = await go(`#${A};full;roads;names;z=30`); await until(() => G.spots().nameN > 0, 8000); rb.click(); await until(() => !/;names|;roads/.test(hNow()), 5000); await sleep(300);
   want(P + 'third tap: roads and names off', !G.state().roads && !G.spots().names && !/;names|;roads/.test(hNow()) && !rb.classList.contains('nm') && G.spots().nameN === 0, { hash: hNow(), cls: rb.className, sp: G.spots() });
+
+  /* ── 3b. a link to a note (;note=N): the card says the note alone, its place is marked once and lies beside the card, the spikes' frame with it ── */
+  if (o.note !== false) {
+    const nl = await J('/api/v1/notes?bbox=14.5,47.5,14.8,47.7'), ns = nl.s === 200 && nl.j && nl.j.data && nl.j.data.notes || [];
+    const box = e => { const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left, r.top, r.right, r.bottom].map(Math.round) : null; }, over = (a, b) => a && b && a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const look = () => { const t = q('.glyph-tip'), r = box(q('g.nbg circle.nsel')), m = box(q('svg.glyph')); return { only: !!t.querySelector('.ntk'), pn: qa('.glyph-tip .pn').length, rest: qa('.glyph-tip .ntk~:not(.pn)').filter(e => e.getBoundingClientRect().height > 0).length, min: t.classList.contains('min'), ring: r, tip: box(t), map: m, clear: !!r && !over(r, box(t)) && !!over(r, m), hash: hNow() }; };
+    const said = nm => qa('g.nbt text,g.tnm text,g.hotl text').filter(t => t.textContent.replace(/[\u2022\u25b4\u202f]/g, '').trim() === nm && t.getBoundingClientRect().width > 0).length;
+    for (const [kind, n] of [['named', ns.find(x => x.id && x.name.length < 24)], ['bare', ns.find(x => !x.id)]]) {
+      if (!n) { warn.push('ux: no ' + kind + ' note in the box \u2014 its link was not checked'); continue; }
+      const T = P + 'note link (' + kind + ', ' + n.n + '): ';
+      await go('#note=' + n.n); await until(() => look().ring, 8000); await sleep(1900); let k = look();
+      want(T + 'the note alone, unfolded, the rest of the card waits', k.only && k.pn === 1 && k.rest === 0 && !k.min, k);
+      want(T + 'its place is ringed and lies beside the card', k.clear, k);
+      want(T + 'full resolution, h3= and note= in the link', G.state().full && /^#h3=[0-9a-f]{15};note=/.test(k.hash) && k.hash.indexOf('note=' + n.n + ';') > 0, k.hash);
+      if (kind === 'named') { await until(() => said(n.name) > 0, 6000); want(T + 'its name stands on the map, once', said(n.name) === 1, said(n.name)); }
+      const h1 = k.hash, v1 = G.state().vb.slice(); await go(h1); await until(() => look().ring, 8000); await sleep(1700); k = look(); const v2 = G.state().vb;
+      want(T + 'its own link brings the same view and card', k.only && k.hash === h1 && Math.abs(v1[2] - v2[2]) / v1[2] < .01 && Math.abs(v1[0] - v2[0]) < .7 /* at= is in whole units */, { h1, h2: k.hash, v1, v2 });
+      q('.glyph-more').click(); await sleep(500); k = look(); want(T + 'the chevron brings the rest of the card', !k.only && k.pn >= 1 && qa('.glyph-tip .rw,.glyph-tip .lg12').some(e => e.getBoundingClientRect().height > 0), k);
+    }
+    const n = ns.find(x => x.id); if (n) { const f4 = v => v.toFixed(4), fb = [n.lon - .012, n.lat + .002, n.lon + .008, n.lat + .014].map(f4).join();
+      await go('#note=' + n.n + ';f=' + TF.replace('50', '30') + ';spots=' + fb + ';box=' + fb); await until(() => G.spots().loaded && look().ring, 20000); await sleep(1900); const k = look(), fr = box(q('.hotfr'));
+      want(P + 'note link with a frame: spikes on, the place beside the card', G.spots().on && k.only && k.clear && k.hash.indexOf('spots=' + fb) > 0, { k, fr, sp: G.spots().on }); }
+    await go('#note=9999999'); await sleep(600); want(P + 'note link, unknown number: said, and the map is there', /not published/.test((q('.glyph-hint,.gt-h') || {}).textContent || document.body.innerText) && !/note=/.test(hNow()) && !look().only, hNow());
+  }
 
   /* ── 4. long counts: a Bezirk × a filter says how long instead of “…”; a Land asks for a key ── */
   if (o.long !== false) {

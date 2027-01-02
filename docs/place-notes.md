@@ -169,6 +169,17 @@ day or reporter id; no text in the journal (`TestPlaceNotesPrivacy`). Rejected, 
 - Names are the names layer's (`;names`) **and** the labels of the spikes (`;spots`, large change): same dot, same tap
   (`nbLabels`). On the words = the place,
   ahead of a crown under them, note or not; on the spike = closes in, as before.
+- **A link to a note: `#note=N`** (`nbLand`; the page writes it beside `h3=` whenever the pinned cell's card speaks of a
+  note, so a page that does not know the token still opens the cell). It does what a tap on the place does (`nbPin`), plus:
+  - full resolution and place names on; the card says **the note alone** (`nb.only`, `.ntk` + CSS, no second card): its
+    chevron brings the rest of the cell, then it is the detail chevron as ever. No load fold for it (`lfSync`).
+  - the view: the note (≥ 250 m round it), `box=w,s,e,n` if the link has one, else the spikes' frame (`;spots=w,s,e,n`),
+    together in the part of the map the card leaves free (`nbSeat`, `nbFree4`; on a desktop the card goes to the right,
+    `nbSide`). Set again at 0.4 and 1.5 s if the card has grown, never after a hand on the map. With `at=` the view is the link's.
+  - a **named** place arrived at so (`a.ln`) wears what a bare spot does: dot, ring, bold title; its plain label steps
+    aside (`tnPaint`), the spikes' words keep off (`lblKeep`, `nbLnBox`). Said once, never twice.
+  - unknown or unpublished number: a hint, then the `h3=` cell if there is one.
+  - soak: `ux` §3b (`{note:false}` skips it). To tie a list to notes: `#h3=CELL;note=N;…;spots=w,s,e,n;fn=NAME;box=w,s,e,n`.
 - On a phone's sheet (full screen) the map moves up when the tapped name would lie under its card (`nbClear`).
 - The name a card speaks of is drawn full and bold from the tap until the card goes (`nbMark`).
 - *edit* under an unfolded note: its words in the box, a line for the why; *v2 · day · why* under

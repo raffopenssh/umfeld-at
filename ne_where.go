@@ -122,6 +122,8 @@ func neWhereParseShare(raw string) neWhereView {
 			v.Flags = append(v.Flags, k+"="+val)
 		case k == "spots" && val == "at": // the spikes over all of Austria (ne_glyph_hot_at.go)
 			v.Flags = append(v.Flags, "spots=at")
+		case k == "note": // a note on a place (ne_glyph_place.go): h3= beside it is its cell
+			v.Flags = append(v.Flags, "note="+val)
 		case k == "f":
 			f := val
 			if d, err := url.QueryUnescape(val); err == nil {
