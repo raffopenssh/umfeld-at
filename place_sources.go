@@ -257,6 +257,24 @@ func placeSourceTidy(n *placeNote, get func(string) *placeSource) (rep []string)
 // middle of the sentence.
 var placeCutRe = regexp.MustCompile(`(?:^|\s)\pL \[[^\[\]]{2,400}\]\. ?\pL+`)
 
+// placeUnitRe — a letter behind a number that is a unit, not an abbreviation: "at 1,350 m [AZ 7]. Next" ends a sentence.
+var placeUnitRe = regexp.MustCompile(`\d\s?$`)
+
+// placeCuts — the places of a text where placeCutRe is right, at most max.
+func placeCuts(t string, max int) []string {
+	var out []string
+	for _, m := range placeCutRe.FindAllStringIndex(t, -1) {
+		s := strings.TrimSpace(t[m[0]:m[1]])
+		if strings.IndexByte("mglth", s[0]) >= 0 && placeUnitRe.MatchString(t[:m[0]]) {
+			continue
+		}
+		if out = append(out, s); len(out) == max {
+			break
+		}
+	}
+	return out
+}
+
 // placeResolve — fills sources[] (numbered in reading order) and, where the text has brackets, parts[].
 func placeResolve(n *placeNote, get func(string) *placeSource) {
 	n.Sources, n.Parts, n.PartsL = nil, nil, nil

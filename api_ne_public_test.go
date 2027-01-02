@@ -533,7 +533,7 @@ func TestNEContribChart(t *testing.T) {
 	if strings.Count(svg, "<title>") != 13 {
 		t.Fatalf("svg titles: %s", svg)
 	}
-	html := neContribChartHTML()
+	html := neContribChartOf(rows[:13], map[string]int{"once": 4}, nil) // given rows: a machine without peer reports tests the chart too
 	if !strings.Contains(html, `class="contrib-tip"`) || !strings.Contains(html, `class="day" data-day=`) || !strings.Contains(html, "<script>") || !strings.Contains(html, `id="ne-contrib-data">{"obs_name":"{OBS_NAME}","unit_km2":0.0150475,"bands":["1st","2nd","3rd–4th","5th–9th","10th+"],"groups":{"structure":["buildings",`) {
 		t.Fatalf("contrib block lacks hover/pin tip: %s", html)
 	}
@@ -553,7 +553,7 @@ func TestNEContribChart(t *testing.T) {
 	if bad := nePublicBannedWords(html); len(bad) > 0 || strings.Contains(html, "/k/") {
 		t.Fatalf("contrib block: %v %q", bad, html)
 	}
-	if page := publicDocsHTMLText(); strings.Contains(page, "{CONTRIB}") || !strings.Contains(page, "Declared layer digested by peers") {
+	if page := publicDocsHTMLText(); strings.Contains(page, "{CONTRIB}") || !(strings.Contains(page, "Declared layer digested by peers") || strings.Contains(page, "no observer report yet")) {
 		t.Fatal("landing page must splice the tracker")
 	}
 }

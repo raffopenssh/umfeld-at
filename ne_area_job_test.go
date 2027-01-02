@@ -99,6 +99,9 @@ func TestNEFidxDiskSweepAge(t *testing.T) {
 	oldBin := put("s1/1_2.zst", neFidxDiskAge+time.Hour)
 	tmp := put("s2/3_4.zst.tmp", time.Hour)
 	keep := put("s2/3_4.zst", time.Hour)
+	avail := neFidxDiskAvail
+	defer func() { neFidxDiskAvail = avail }()
+	neFidxDiskAvail = func(string) (int64, bool) { return neFidxDiskFree, true }
 	neFidxDiskSweep()
 	if _, err := os.Stat(oldBin); err == nil {
 		t.Fatal("an old bin stayed")
@@ -111,6 +114,12 @@ func TestNEFidxDiskSweepAge(t *testing.T) {
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatal("a fresh bin went")
+	}
+	// a full disk takes fresh bins too
+	neFidxDiskAvail = func(string) (int64, bool) { return 0, true }
+	neFidxDiskSweep()
+	if _, err := os.Stat(keep); err == nil {
+		t.Fatal("a full disk kept its bins")
 	}
 }
 

@@ -230,7 +230,7 @@ func placeAllWords(n *placeNote) string {
 	return all
 }
 
-// placeNoteFlags — what the reviewer should look at.
+// placeNoteFlags — what the reviewer should look at. n is resolved (placeResolve).
 func placeNoteFlags(n *placeNote) []string {
 	var f []string
 	all := placeAllWords(n)
@@ -241,14 +241,14 @@ func placeNoteFlags(n *placeNote) []string {
 		f = append(f, "register word: "+w)
 	}
 	for _, t := range n.allText() {
-		for _, m := range placeCutRe.FindAllString(t, 3) {
-			f = append(f, "bracket inside a sentence: "+strings.TrimSpace(m))
+		for _, m := range placeCuts(t, 3) {
+			f = append(f, "bracket inside a sentence: "+m)
 		}
 	}
 	if placeNoteURLRe.MatchString(n.Source) {
 		f = append(f, "link in source")
 	}
-	if n.Source == "" && placeBare(n.Text) == n.Text {
+	if n.Source == "" && n.Parts == nil { // parts: a bracket of the text names a source, a listed short name too
 		f = append(f, "no source")
 	}
 	if n.TopoID != "" && n.Row == 0 {
@@ -1190,8 +1190,8 @@ func placeNotesInsert(db *sql.DB, items []placeIn, receiptHash, acct, via string
 				hint = strings.TrimPrefix(hint+" · ", " · ") + "source repeated what the brackets name (" + strings.Join(rep, ", ") + "): left out"
 			}
 			for _, t := range n.allText() {
-				if m := placeCutRe.FindString(t); m != "" {
-					hint = strings.TrimPrefix(hint+" · ", " · ") + "a bracket stands inside a sentence, put it at its end: " + strings.TrimSpace(m)
+				if m := placeCuts(t, 1); m != nil {
+					hint = strings.TrimPrefix(hint+" · ", " · ") + "a bracket stands inside a sentence, put it at its end: " + m[0]
 					break
 				}
 			}
